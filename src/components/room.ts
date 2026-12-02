@@ -104,6 +104,8 @@ const SPEED = 1.5;
 const KEY = new THREE.Vector3(-5, 6, 2.5);
 const ROAM_GESTURES: Gesture[] = ['wave', 'stretch', 'inspect', 'cheer'];
 const SHADOW_MS = 500;
+// Rim light on the character, in linear RGB. It stands in for the cool glow of the screens.
+const RIM = new THREE.Color(0.12, 0.14, 0.26);
 // The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
 // The wall is at z = -1.88, the laptop lid reaches y = 0.96 and the record ledge starts at x = 1.43.
 const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
@@ -279,7 +281,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   };
   loader.load(new URL('models/character.glb', baseUrl).href, (gltf) => {
     if (disposed) { release(gltf.scene); return; }
-    toonify(gltf.scene);
+    toonify(gltf.scene, RIM);
     gltf.scene.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshToonMaterial)) return;
       node.material.emissive.copy(node.material.color).multiplyScalar(0.28);

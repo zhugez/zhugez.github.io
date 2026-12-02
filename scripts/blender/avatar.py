@@ -1,5 +1,6 @@
-"""Build the life-size avatar from assets/character-reference-full-pack.zip: 1.70 m, 50 kg, black zip hoodie, white tee, dark slim jeans,
-white sneakers, </> necklace, wristband, sticker laptop (hidden until picked up). Backpack is a separate asset in the reference.
+"""Build the life-size avatar from assets/avatar/reference.png and assets/character-reference-full-pack.zip: 1.70 m, 50 kg,
+black zip hoodie with the sleeves pushed up, white tee, dark slim jeans, white sneakers, </> necklace, wristband, sticker laptop
+(hidden until picked up). Backpack is a separate asset in the reference.
 
 Usage: blender -b --factory-startup --python scripts/blender/avatar.py -- <out.glb> <front.png> <side.png>
 Pivot empties (body, head, leg_l/r, knee_l/r, arm_l/r, elbow_l/r) sit at the joints; the web app rotates them to walk and swaps
@@ -20,8 +21,10 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 collection = scene.collection
 world_of = {}
-FACE = (0.0, 0.0, 1.585), (0.074, 0.092, 0.112)
-CAP = (0.0, 0.014, 1.612), (0.083, 0.104, 0.102)
+FACE = (0.0, 0.0, 1.585), (0.074, 0.092, 0.114)
+CAP = (0.0, 0.024, 1.626), (0.088, 0.1, 0.106)
+JAW = 0.22  # how much the lower half of the face narrows toward the chin
+BOXY = 0.8  # below 1 the torso moves from an egg toward a rounded box
 
 
 def srgb(hex_color):
@@ -49,17 +52,17 @@ def textured(name, path):
 
 
 M = {
-    "skin": material("skin", "d7b9a3"),
-    "skin_shade": material("skin_shade", "c49f88"),
-    "hair": material("hair", "0f0f12"),
-    "hair_light": material("hair_light", "202024"),
-    "jacket": material("jacket", "141417"),
-    "jacket_trim": material("jacket_trim", "1f1f22"),
+    "skin": material("skin", "e6c2aa"),
+    "skin_shade": material("skin_shade", "cb9f87"),
+    "hair": material("hair", "111114"),
+    "hair_light": material("hair_light", "26262c"),
+    "jacket": material("jacket", "17181d"),
+    "jacket_trim": material("jacket_trim", "26272e"),
     "piping": material("piping", "d9dbe0"),
-    "zip": material("zip", "3a3b40", 0.4),
-    "string": material("string", "2b2b30"),
-    "tee": material("tee", "ededed"),
-    "trousers": material("trousers", "26272b"),
+    "zip": material("zip", "6b6e78", 0.4),
+    "string": material("string", "9a9da6"),
+    "tee": material("tee", "f0f0f0"),
+    "trousers": material("trousers", "202229"),
     "sneaker": material("sneaker", "ededed"),
     "sneaker_sole": material("sneaker_sole", "c8ccd3"),
     "sneaker_air": material("sneaker_air", "9ca3af"),
@@ -70,11 +73,20 @@ M = {
     "lid": textured("laptop_lid_stickers", lid_png),
     "lash": material("lash", "121214"),
     "sclera": material("sclera", "f2efec"),
-    "iris": material("iris", "2b211d"),
+    "iris": material("iris", "3a281f"),
     "pupil": material("pupil", "0d0b0b"),
     "shine": material("shine_eye", "ffffff"),
-    "mouth": material("mouth", "b07f72"),
+    "mouth": material("mouth", "b9796c"),
 }
+
+
+def taper(w):
+    """Width factor of the face at unit height w (-1 chin, 1 crown)."""
+    return 1 - JAW * w * w if w < 0 else 1.0
+
+
+def squared(co, power):
+    return Vector([math.copysign(abs(c) ** power, c) for c in co])
 
 
 def pivot(name, loc, parent=None):
@@ -107,7 +119,7 @@ def sphere(name, loc, scale, mat, parent, rot=(0, 0, 0), detail=(16, 9)):
     return finish(obj, name, loc, mat, parent, rot)
 
 
-def shell(name, loc, scale, mat, parent, keep, thick=0.006):
+def shell(name, loc, scale, mat, parent, keep, thick=0.006, power=1.0):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=16, radius=1)
     obj = bpy.context.active_object
     bm = bmesh.new()
@@ -115,6 +127,8 @@ def shell(name, loc, scale, mat, parent, keep, thick=0.006):
     centers = [(face, face.calc_center_median()) for face in bm.faces]
     doomed = [face for face, c in centers if not keep(abs(math.degrees(math.atan2(c.x, -c.y))), loc[2] + c.z * scale[2])]
     bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    for v in bm.verts:
+        v.co = squared(v.co, power)
     bm.to_mesh(obj.data)
     bm.free()
     obj.scale = scale
@@ -197,7 +211,9 @@ def lock(name, points, width, thick, mat, steps=10, sides=8):
 
 def face_decal(name, x, z, size, lift, mat, tilt=0.0):
     (cx, cy, cz), (a, b, c) = FACE
-    u, w = (x - cx) / a, (z - cz) / c
+    w = (z - cz) / c
+    a, b = a * taper(w), b * taper(w)
+    u = (x - cx) / a
     y = cy - b * max(0.0, 1 - u * u - w * w) ** 0.5
     normal = Vector(((x - cx) / a ** 2, (y - cy) / b ** 2, (z - cz) / c ** 2)).normalized()
     rot = (normal.to_track_quat("-Y", "Z") @ Matrix.Rotation(tilt, 4, "Y").to_quaternion()).to_euler()
@@ -228,16 +244,19 @@ for side, x in (("l", 1), ("r", -1)):
 
 pivot("body", (0, 0, 0.88), "character")
 sphere("hips", (0, 0.008, 0.945), (0.155, 0.11, 0.095), M["trousers"], "body", detail=(28, 14))
-sphere("tee", (0, 0, 1.2), (0.155, 0.1, 0.265), M["tee"], "body", detail=(32, 18))
-shell("jacket", (0, 0, 1.2), (0.172, 0.112, 0.285), M["jacket"], "body", lambda lon, z: lon > 24 and z > 0.96)
-shell("jacket_placket", (0, 0, 1.2), (0.174, 0.114, 0.287), M["jacket_trim"], "body",
-      lambda lon, z: 24 < lon < 30 and z > 0.96, 0.004)
-shell("jacket_hem", (0, 0, 1.2), (0.176, 0.116, 0.289), M["jacket_trim"], "body",
-      lambda lon, z: lon > 30 and 0.96 < z < 1.0, 0.005)
-sphere("hood", (0, 0.098, 1.405), (0.118, 0.042, 0.105), M["jacket"], "body", (0.18, 0, 0), (24, 12))
-ring("hood_collar", (0, 0.014, 1.45), 0.075, 0.018, M["jacket"], "body", (-0.22, 0, 0), (1.25, 1, 1))
+tee = sphere("tee", (0, 0.006, 1.2), (0.15, 0.09, 0.262), M["tee"], "body", detail=(32, 18))
+for v in tee.data.vertices:
+    v.co = squared(v.co, BOXY)
+shell("jacket", (0, 0, 1.2), (0.184, 0.116, 0.288), M["jacket"], "body", lambda lon, z: lon > 12 and z > 0.93, power=BOXY)
+shell("jacket_placket", (0, 0, 1.2), (0.186, 0.118, 0.29), M["jacket_trim"], "body",
+      lambda lon, z: 12 < lon < 20 and z > 0.93, 0.004, BOXY)
+shell("jacket_hem", (0, 0, 1.2), (0.189, 0.121, 0.292), M["jacket_trim"], "body",
+      lambda lon, z: lon > 20 and 0.93 < z < 0.985, 0.006, BOXY)
+sphere("hood", (0, 0.108, 1.41), (0.13, 0.058, 0.115), M["jacket"], "body", (0.2, 0, 0), (24, 12))
+ring("hood_collar", (0, 0.026, 1.44), 0.078, 0.015, M["jacket"], "body", (-0.36, 0, 0), (1.3, 1, 1))
 for side, x in (("l", 1), ("r", -1)):
-    tube(f"drawstring_{side}", (0.058 * x, -0.088, 1.43), (0.063 * x, -0.108, 1.28), 0.0035, 0.0035, M["string"], "body")
+    tube(f"drawstring_{side}", (0.06 * x, -0.094, 1.43), (0.066 * x, -0.118, 1.25), 0.004, 0.004, M["string"], "body")
+    sphere(f"drawstring_tip_{side}", (0.066 * x, -0.118, 1.244), (0.0055, 0.0055, 0.01), M["zip"], "body", detail=(8, 6))
     tube(f"necklace_cord_{side}", (0.036 * x, -0.05, 1.468), (0, -0.088, 1.37), 0.0018, 0.0018, M["cord"], "body")
 box("necklace_pendant", (0, -0.09, 1.355), (0.012, 0.004, 0.014), M["cord"], "body")
 box("pendant_mark", (0, -0.0945, 1.355), (0.006, 0.0006, 0.0018), M["print"], "body", bevel=0.2)
@@ -255,8 +274,9 @@ for side, x in (("l", 1), ("r", -1)):
     tube(f"{arm}_piping", (0.15 * x, -0.04, 1.17), (0.19 * x, -0.024, 1.29), 0.0022, 0.0022, M["piping"], arm)
     pivot(elbow, (0.168 * x, 0, 1.07), arm)
     sphere(f"{elbow}_joint", (0.168 * x, 0, 1.07), (0.04, 0.04, 0.04), M["jacket"], elbow)
-    tube(f"{elbow}_sleeve", (0.174 * x, -0.004, 0.87), (0.168 * x, 0, 1.07), 0.034, 0.04, M["jacket"], elbow)
-    ring(f"{arm}_cuff", (0.174 * x, -0.004, 0.87), 0.031, 0.011, M["jacket_trim"], elbow, (0, 0.03 * x, 0))
+    tube(f"{elbow}_sleeve", (0.171 * x, -0.002, 0.975), (0.168 * x, 0, 1.07), 0.044, 0.041, M["jacket"], elbow)
+    ring(f"{arm}_cuff", (0.171 * x, -0.002, 0.972), 0.035, 0.013, M["jacket_trim"], elbow, (0, 0.03 * x, 0))
+    tube(f"{arm}_forearm", (0.174 * x, -0.004, 0.86), (0.171 * x, -0.002, 0.98), 0.026, 0.031, M["skin"], elbow)
     sphere(f"{arm}_hand", (0.176 * x, -0.006, 0.815), (0.014, 0.04, 0.05), M["skin"], elbow, detail=(16, 10))
     for finger, y, length in (("index", -0.027, 0.079), ("middle", -0.009, 0.0864), ("ring", 0.009, 0.081), ("pinky", 0.026, 0.066)):
         tube(f"{arm}_{finger}", (0.175 * x, y, 0.775), (0.169 * x, y * 1.08, 0.775 - length), 0.0085, 0.0065, M["skin"], elbow)
@@ -273,57 +293,64 @@ lid_rot = Matrix(((0, 0, -1), (-1, 0, 0), (0, 1, 0))).to_euler()
 finish(lid, "laptop_lid", (-0.2377, -0.02, 0.82), M["lid"], "laptop", lid_rot)
 
 pivot("head", (0, 0, 1.49), "body")
-sphere("face", FACE[0], FACE[1], M["skin"], "head", detail=(32, 18))
+face = sphere("face", FACE[0], FACE[1], M["skin"], "head", detail=(40, 22))
+for v in face.data.vertices:
+    v.co.x *= taper(v.co.z)
+    v.co.y *= taper(v.co.z)
 sphere("hair_cap", CAP[0], CAP[1], M["hair"], "head", detail=(32, 18))
-sphere("hair_nape", (0, 0.035, 1.565), (0.075, 0.079, 0.095), M["hair"], "head", detail=(24, 12))
-sphere("nose", (0, -0.089, 1.553), (0.006, 0.008, 0.011), M["skin_shade"], "head", detail=(10, 6))
-face_decal("mouth", 0.0, 1.522, (0.01, 0.0022), 0.0007, M["mouth"])
-EYE_Z = 1.578
+sphere("hair_nape", (0, 0.036, 1.565), (0.078, 0.082, 0.095), M["hair"], "head", detail=(24, 12))
+sphere("nose", (0, -0.088, 1.553), (0.005, 0.007, 0.011), M["skin_shade"], "head", detail=(10, 6))
+face_decal("mouth", 0.0, 1.522, (0.0095, 0.002), 0.0007, M["mouth"])
+# Almond eyes under a dark lid, and straight brows, as in the reference. A round eye with white all around looks startled.
+EYE_X, EYE_Z = 0.031, 1.578
 for side, x in (("l", 1), ("r", -1)):
-    sphere(f"ear_{side}", (0.073 * x, 0.008, 1.57), (0.01, 0.014, 0.027), M["skin"], "head", detail=(12, 8))
-    face_decal(f"lash_{side}", 0.031 * x, EYE_Z + 0.005, (0.018, 0.016), 0.0009, M["lash"], 0.08 * x)
-    face_decal(f"sclera_{side}", 0.031 * x, EYE_Z, (0.016, 0.014), 0.0018, M["sclera"])
-    face_decal(f"iris_{side}", 0.031 * x, EYE_Z + 0.0005, (0.0105, 0.0125), 0.0027, M["iris"])
-    face_decal(f"pupil_{side}", 0.031 * x, EYE_Z + 0.0008, (0.005, 0.006), 0.0036, M["pupil"])
-    face_decal(f"shine_{side}", 0.031 * x + 0.004, EYE_Z + 0.005, (0.0028, 0.0032), 0.0045, M["shine"])
-    face_decal(f"brow_{side}", 0.033 * x, 1.606, (0.019, 0.0042), 0.0011, M["lash"], -0.1 * x)
+    sphere(f"ear_{side}", (0.072 * x, 0.008, 1.57), (0.01, 0.014, 0.027), M["skin"], "head", detail=(12, 8))
+    face_decal(f"sclera_{side}", EYE_X * x, EYE_Z, (0.0135, 0.0098), 0.0018, M["sclera"])
+    face_decal(f"iris_{side}", EYE_X * x, EYE_Z - 0.0003, (0.0078, 0.0088), 0.0027, M["iris"])
+    face_decal(f"pupil_{side}", EYE_X * x, EYE_Z - 0.0005, (0.0036, 0.0042), 0.0036, M["pupil"])
+    face_decal(f"shine_{side}", EYE_X * x + 0.003, EYE_Z + 0.003, (0.0022, 0.0025), 0.0045, M["shine"])
+    face_decal(f"lash_{side}", (EYE_X + 0.0005) * x, EYE_Z + 0.0072, (0.0152, 0.0034), 0.0048, M["lash"], -0.04 * x)
+    face_decal(f"brow_{side}", (EYE_X + 0.001) * x, EYE_Z + 0.0225, (0.0165, 0.0034), 0.0011, M["lash"], -0.05 * x)
 
+# Hair, as in the reference: thick and loose, a fringe that parts a little to the right of the centre and stops above
+# the brows, locks over the temples, and tufts that break the outline on top.
 K, F = CAP, FACE
 FRINGE = (
-    ((K, -25, 62, 0.99), (K, 5, 40, 1.12), (F, 22, 34, 1.15), (F, 34, 13, 1.08), 0.03, "hair"),
-    ((K, -10, 70, 0.99), (K, 35, 45, 1.12), (F, 52, 32, 1.14), (F, 58, 10, 1.08), 0.03, "hair_light"),
-    ((K, -30, 58, 0.99), (K, -12, 36, 1.12), (F, -2, 32, 1.15), (F, 8, 16, 1.09), 0.026, "hair_light"),
-    ((K, -35, 62, 0.99), (K, -40, 38, 1.12), (F, -36, 32, 1.15), (F, -26, 14, 1.09), 0.027, "hair"),
-    ((K, -40, 66, 0.99), (K, -62, 42, 1.12), (F, -60, 30, 1.14), (F, -52, 10, 1.08), 0.029, "hair"),
-    ((K, 20, 75, 0.99), (K, 80, 45, 1.12), (F, 88, 25, 1.14), (F, 82, -14, 1.07), 0.027, "hair"),
-    ((K, -50, 72, 0.99), (K, -88, 44, 1.12), (F, -92, 25, 1.14), (F, -84, -14, 1.07), 0.027, "hair"),
-    ((K, 0, 76, 0.99), (K, 18, 52, 1.14), (F, 12, 38, 1.16), (F, 20, 18, 1.09), 0.028, "hair_light"),
-    ((K, -18, 72, 0.99), (K, -26, 50, 1.14), (F, -18, 36, 1.16), (F, -10, 18, 1.09), 0.028, "hair"),
-    ((K, 30, 68, 0.99), (K, 62, 48, 1.14), (F, 72, 30, 1.15), (F, 70, 6, 1.08), 0.026, "hair"),
-    ((K, -45, 66, 0.99), (K, -74, 46, 1.14), (F, -78, 28, 1.15), (F, -72, 6, 1.08), 0.026, "hair_light"),
+    ((K, -6, 72, 0.99), (K, 2, 56, 1.1), (F, 8, 48, 1.16), (F, 12, 30, 1.09), 0.026, "hair"),
+    ((K, -4, 74, 0.99), (K, 16, 56, 1.1), (F, 26, 46, 1.16), (F, 32, 22, 1.09), 0.030, "hair_light"),
+    ((K, 2, 76, 0.99), (K, 34, 56, 1.1), (F, 46, 42, 1.16), (F, 52, 26, 1.09), 0.030, "hair"),
+    ((K, 6, 76, 0.99), (K, 46, 56, 1.1), (F, 64, 36, 1.15), (F, 70, 10, 1.08), 0.030, "hair_light"),
+    ((K, 12, 78, 0.99), (K, 62, 56, 1.1), (F, 80, 30, 1.14), (F, 86, -4, 1.07), 0.030, "hair"),
+    ((K, -12, 72, 0.99), (K, -18, 56, 1.1), (F, -22, 48, 1.16), (F, -24, 28, 1.09), 0.026, "hair"),
+    ((K, -16, 74, 0.99), (K, -32, 56, 1.1), (F, -40, 44, 1.16), (F, -46, 20, 1.09), 0.030, "hair_light"),
+    ((K, -22, 76, 0.99), (K, -50, 56, 1.1), (F, -62, 38, 1.15), (F, -68, 14, 1.08), 0.030, "hair"),
+    ((K, -30, 78, 0.99), (K, -72, 56, 1.1), (F, -86, 28, 1.14), (F, -90, -6, 1.07), 0.030, "hair"),
 )
 for i, (*path, width, mat) in enumerate(FRINGE):
-    lock(f"fringe_{i}", [on(*p) for p in path], width * 1.15, 0.016, M[mat], steps=14)
+    lock(f"fringe_{i}", [on(*p) for p in path], width * 1.15, 0.015, M[mat], steps=14)
 BACK = (
-    ((170, 80, 0.98), (92, 60, 1.13), (100, 14, 1.12), 0.032, "hair"),
-    ((170, 80, 0.98), (-98, 60, 1.13), (-106, 12, 1.12), 0.032, "hair"),
-    ((170, 78, 0.98), (146, 40, 1.12), (150, -16, 1.09), 0.032, "hair"),
-    ((170, 78, 0.98), (-150, 40, 1.12), (-154, -18, 1.09), 0.032, "hair_light"),
-    ((170, 76, 0.98), (180, 20, 1.1), (182, -36, 1.07), 0.032, "hair"),
-    ((118, 24, 0.98), (126, -16, 1.06), (132, -46, 1.09), 0.024, "hair"),
-    ((-118, 24, 0.98), (-128, -16, 1.06), (-134, -44, 1.09), 0.024, "hair"),
-    ((0, 86, 0.98), (60, 72, 1.14), (112, 50, 1.14), 0.03, "hair_light"),
-    ((0, 86, 0.98), (-62, 72, 1.14), (-116, 48, 1.14), 0.03, "hair"),
-    ((180, 86, 0.98), (140, 66, 1.14), (118, 40, 1.12), 0.028, "hair"),
-    ((-20, 78, 1.0), (20, 88, 1.1), (80, 74, 1.13), 0.01, "hair"),
-    ((60, 60, 0.98), (78, 34, 1.12), (86, 4, 1.1), 0.03, "hair"),
-    ((-60, 60, 0.98), (-80, 34, 1.12), (-88, 4, 1.1), 0.03, "hair"),
-    ((150, 82, 0.98), (110, 60, 1.15), (96, 30, 1.13), 0.03, "hair_light"),
-    ((-150, 82, 0.98), (-112, 60, 1.15), (-98, 30, 1.13), 0.03, "hair"),
-    ((30, 88, 0.98), (-10, 76, 1.16), (-40, 62, 1.15), 0.028, "hair_light"),
+    ((170, 80, 0.98), (92, 60, 1.1), (100, 14, 1.09), 0.036, "hair"),
+    ((170, 80, 0.98), (-98, 60, 1.1), (-106, 12, 1.09), 0.036, "hair"),
+    ((170, 78, 0.98), (146, 40, 1.1), (150, -16, 1.07), 0.036, "hair"),
+    ((170, 78, 0.98), (-150, 40, 1.1), (-154, -18, 1.07), 0.036, "hair_light"),
+    ((170, 76, 0.98), (180, 20, 1.08), (182, -36, 1.06), 0.036, "hair"),
+    ((118, 24, 0.98), (126, -16, 1.05), (132, -46, 1.07), 0.026, "hair"),
+    ((-118, 24, 0.98), (-128, -16, 1.05), (-134, -44, 1.07), 0.026, "hair"),
+    ((0, 86, 0.98), (60, 72, 1.1), (112, 50, 1.1), 0.034, "hair_light"),
+    ((0, 86, 0.98), (-62, 72, 1.1), (-116, 48, 1.1), 0.034, "hair"),
+    ((180, 86, 0.98), (140, 66, 1.1), (118, 40, 1.09), 0.03, "hair"),
+    ((60, 60, 0.98), (78, 34, 1.1), (86, 4, 1.08), 0.032, "hair"),
+    ((-60, 60, 0.98), (-80, 34, 1.1), (-88, 4, 1.08), 0.032, "hair"),
+    ((150, 82, 0.98), (110, 60, 1.1), (96, 30, 1.09), 0.032, "hair_light"),
+    ((-150, 82, 0.98), (-112, 60, 1.1), (-98, 30, 1.09), 0.032, "hair"),
+    ((84, 36, 0.98), (88, 6, 1.07), (84, -24, 1.03), 0.022, "hair"),
+    ((-84, 36, 0.98), (-88, 6, 1.07), (-84, -24, 1.03), 0.022, "hair"),
+    ((40, 56, 1.0), (62, 66, 1.1), (92, 62, 1.14), 0.02, "hair_light"),
+    ((-60, 54, 1.0), (-88, 62, 1.1), (-118, 56, 1.14), 0.02, "hair"),
+    ((160, 52, 1.0), (138, 62, 1.1), (110, 58, 1.14), 0.02, "hair"),
 )
 for i, (*path, width, mat) in enumerate(BACK):
-    lock(f"lock_{i}", [on(K, *p) for p in path], width * 1.15, 0.017, M[mat], steps=12)
+    lock(f"lock_{i}", [on(K, *p) for p in path], width * 1.15, 0.016, M[mat], steps=12)
 
 for obj in scene.objects:
     if obj.type == "MESH" and obj.name != "laptop_lid":
@@ -376,7 +403,7 @@ laptop_inner = max(x_range[name][1] for name in ("laptop_shell", "laptop_lid"))
 leg_outer = min(low for name, (low, _) in x_range.items() if name.startswith("leg_r"))
 skull = max((bpy.data.objects["face"].matrix_world @ v.co).z for v in bpy.data.objects["face"].data.vertices)
 assert 1.69 <= skull <= 1.71, skull
-assert top <= 1.74, top
+assert top <= 1.78, top  # the hair of the reference stands about 6 cm above the skull
 assert laptop_inner < leg_outer, (laptop_inner, leg_outer)
 head = skull - box_of["face"][0].z
 crotch = box_of["hips"][0].z
