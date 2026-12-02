@@ -65,6 +65,7 @@ const ITEMS: [string, string, number, string, Kind, string[]?][] = [
   ['atk_ace68_air', 'ATK ACE68 Air', 1, '', 'gear'],
   ['atk_x1_ultimate', 'ATK Blazing Sky X1 Ultimate', 1, '', 'gear'],
   ['nj81', 'NJ81', 1, '', 'gear'],
+  ['pegboard', 'Pegboard', 1, 'Wall pegboard with TANCHJIM RITA headphones', 'gear'],
   ['secondary_laptop', 'MSI Modern 14', 1, 'Secondary laptop', 'laptop'],
   ['asus_nuc_15_pro_plus', 'ASUS NUC 15 Pro+', 1, 'Mini PC under the monitor', 'gear'],
   ['keylab_essential_88_mk3', 'Arturia KeyLab Essential 88 mk3', 2, '', 'piano'],
@@ -103,6 +104,9 @@ const SPEED = 1.5;
 const KEY = new THREE.Vector3(-5, 6, 2.5);
 const ROAM_GESTURES: Gesture[] = ['wave', 'stretch', 'inspect', 'cheer'];
 const SHADOW_MS = 500;
+// The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
+// The wall is at z = -1.88, the laptop lid reaches y = 0.96 and the record ledge starts at x = 1.43.
+const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
 const RADIUS = 0.17;
 const REACH = 0.6;
 const MOVES: Record<string, string> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
@@ -1493,13 +1497,32 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     .then((data) => Promise.all([
       loader.parseAsync(data, new URL('.', modelUrl).href),
       loader.loadAsync(new URL('adele-30.glb', modelUrl).href).catch((error) => { console.error('Vinyl set:', error); return null; }),
+      // Props in their own files (scripts/prepare-props.sh): a new prop does not need a new export of the room.
+      ...['nj81-kana.glb', 'pegboard.glb'].map((file) => loader.loadAsync(new URL(file, modelUrl).href).catch((error) => { console.error('Studio prop:', error); return null; })),
     ]))
-    .then(([gltf, vinyl]) => {
-      if (disposed && vinyl) release(vinyl.scene);
-      if (disposed) { release(gltf.scene); return; }
+    .then(([gltf, vinyl, keyboard, pegboard]) => {
+      if (disposed) { for (const loaded of [gltf, vinyl, keyboard, pegboard]) if (loaded) release(loaded.scene); return; }
       model = gltf.scene;
       const required = ['studio_desk', 'turntable', 'vinyl_record', 'tonearm', 'lg_screen'];
       if (required.some((name) => !model!.getObjectByName(name))) throw new Error('Room asset is missing interaction targets');
+      // ponytail: the old NJ81 stays in studio-room.glb and is emptied here. Delete it from the room source at the next room export.
+      const nj81 = model.getObjectByName('nj81');
+      if (keyboard && nj81) {
+        model.updateMatrixWorld(true);
+        const was = new THREE.Box3().setFromObject(nj81);
+        nj81.clear();
+        nj81.add(keyboard.scene);
+        nj81.updateMatrixWorld(true);
+        const now = new THREE.Box3().setFromObject(keyboard.scene);
+        // Same centre and the same desk height as the keyboard that it replaces.
+        const shift = was.getCenter(new THREE.Vector3()).sub(now.getCenter(new THREE.Vector3())).setY(was.min.y - now.min.y);
+        keyboard.scene.position.copy(nj81.worldToLocal(shift.add(nj81.getWorldPosition(new THREE.Vector3()))));
+      }
+      if (pegboard) {
+        pegboard.scene.name = 'pegboard';
+        pegboard.scene.position.copy(PEGBOARD);
+        model.add(pegboard.scene);
+      }
       world.add(model);
       model.updateMatrixWorld(true);
       bounds.setFromObject(model);
