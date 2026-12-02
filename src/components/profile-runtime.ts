@@ -55,6 +55,7 @@ export class ProfileRuntime {
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
   _typeT: any; _loadT: any; _sfxStop: any;
   _roomAsked = false; _roomEager = false; _roomReady = false; _liftBoot: (() => void) | null = null; _capT: any;
+  _listZone = -1; _scrollZone = -1; _roomZone = -1; _zoneIO: any;
   _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any; _raf: any; _pRaf: any;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
   _pResize: any;
@@ -245,7 +246,7 @@ export class ProfileRuntime {
       set('stars', stars);
     }).catch(() => {});
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); clearTimeout(this._mascotTimer); if (this._mascotIdle) window.cancelIdleCallback?.(this._mascotIdle); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); clearTimeout(this._mascotTimer); if (this._mascotIdle) window.cancelIdleCallback?.(this._mascotIdle); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._zoneIO) this._zoneIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -315,14 +316,34 @@ export class ProfileRuntime {
     this._sung = sung;
   }
   auroraRef = (el: any) => { if (el && !this._aurora) this._aurora = mountAurora(el, () => this.state.hue, () => [this._tx || 0, this._ty || 0]); };
+  // Three things pick the zone: a pointer on a studio object, a pointer on a list item, and the list item on the centre line of the viewport.
+  // The studio camera follows only the list, so a pointer on the studio does not move the object under it.
+  _syncZone() {
+    const zone = this._roomZone >= 0 ? this._roomZone : this._listZone >= 0 ? this._listZone : this._scrollZone;
+    if (zone !== this.state.zone) this.setState({ zone });
+  }
+  onZone = (index: number) => { this._listZone = index; this._syncZone(); };
+  makeRef = (el: any) => {
+    if (!el || this._zoneIO || !('IntersectionObserver' in window)) return;
+    const items = [...el.children];
+    this._zoneIO = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const index = items.indexOf(entry.target);
+        if (entry.isIntersecting) this._scrollZone = index;
+        else if (this._scrollZone === index) this._scrollZone = -1;
+      }
+      this._syncZone();
+    }, { rootMargin: '-50% 0px -50% 0px' });
+    items.forEach((item) => this._zoneIO.observe(item));
+  };
   roomRef = (el: any) => {
     if (!el || this._roomAsked) return;
     this._roomAsked = true;
     const load = () => import('./room').then((m) => {
         if (this._disposed || !el.isConnected) return;
         this._room = m.mountRoom(el, {
-          get: () => ({ active: this.state.zone }),
-          onHover: (z) => this.setState({ zone: z }),
+          get: () => ({ active: this.state.zone, cam: this._listZone >= 0 ? this._listZone : this._scrollZone }),
+          onHover: (z) => { this._roomZone = z; this._syncZone(); },
                     onVinyl: (vinyl) => {
             if (vinyl?.line && (vinyl.lyricKey !== this._lyricKey || (vinyl.sung ?? 0) < this._sung)) this._floatLyric(vinyl.words ?? [], vinyl.lyricKey ?? '', vinyl.wordTimes ?? [], vinyl.lyricAt ?? 0, vinyl.lineEnd ?? 0);
             if (!vinyl?.line) this._clearLyrics();

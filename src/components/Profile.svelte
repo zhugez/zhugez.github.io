@@ -110,8 +110,8 @@
             <Rise as="h2" id="make-title" tabindex={-1} chars class="display" text="Inside the studio." />
             <div class="make-grid">
             <div class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="img" aria-label="Isometric studio with a two-tier producer desk, MIDI controller, record player and server rack"></div>
-            <ol class="make-list">
-              {#each MAKE as m, i}<li class={state.zone === i ? 'on' : ''} onpointerenter={() => runtime.setState({ zone: i })} onpointerleave={() => runtime.setState({ zone: -1 })}>
+            <ol class="make-list" {@attach (element) => { untrack(() => runtime.makeRef(element)); }}>
+              {#each MAKE as m, i}<li class={state.zone === i ? 'on' : ''} aria-current={state.zone === i ? 'true' : undefined} onpointerenter={() => runtime.onZone(i)} onpointerleave={() => runtime.onZone(-1)}>
                   <span class="make-n">{'0' + (i + 1)}</span>
                   <Rise as="h3" chars class="make-t" text={m[0]} />
                   <Rise class="make-d" text={m[1]} />

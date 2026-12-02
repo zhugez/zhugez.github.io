@@ -39,7 +39,8 @@ export type RoomContext = {
   readonly accent: THREE.Color;
   readonly works: string[];
   readonly links: [string, string][];
-  readonly shared: { ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; deck?: DeckRemote };
+  /** level: the loudest speaker, 0 to 1, for anything that moves with the music. */
+  readonly shared: { ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote };
   readonly player: THREE.Object3D;
   isLight(): boolean;
   still(): boolean;

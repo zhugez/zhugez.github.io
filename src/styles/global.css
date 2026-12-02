@@ -337,6 +337,15 @@ html.room-locked{overflow:hidden;}
 .make-list .make-n{grid-column:1;grid-row:1;padding-top:6px;}
 .make-list li:focus-within,.make-list li.on{background:var(--accent-soft);}
 .make-list li.on .make-t{color:var(--accent);}
+/* Wide screens: the studio stays in view while the list scrolls past it. The item on the centre line of the viewport is the
+   active one (makeRef in profile-runtime.ts) and the studio camera frames its zone. Opacity marks it, not colour alone. */
+@media (min-width:1101px) and (min-height:640px){
+  .make-grid:not(:has(.room-off)){align-items:start;}
+  .make-grid:not(:has(.room-off)) .room{position:sticky;top:max(16px,calc(50svh - 300px));}
+  .make-grid:not(:has(.room-off)) .make-list li{min-height:60svh;align-content:center;transition:opacity .35s ease;}
+  .make-grid:not(:has(.room-off)) .make-list:has(li.on) li:not(.on){opacity:.5;}
+  .make-grid:not(:has(.room-off)) .make-list li.on{background:none;}
+}
 .make-n,.step-n{font:.75rem 'JetBrains Mono',monospace;color:var(--accent);}
 .make-t,.step-t{margin:0;font:700 1.5rem/1.15 'Hanken Grotesk',sans-serif;color:var(--t1);}
 .make-d,.step-d{margin:0;font-size:.9375rem;line-height:1.6;color:var(--t2);}

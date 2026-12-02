@@ -120,6 +120,7 @@ export function createSpeakers(ctx: RoomContext, media: HTMLMediaElement) {
         if (woofer) woofer.position.z = wooferRest[i] + meter.level * EXCURSION;
         if (meter.level > 0) busy = true;
       });
+      ctx.shared.level = Math.max(0, ...meters.map((meter) => meter.level));
       if (led) {
         const blink = state.muted && Math.floor(performance.now() / 600) % 2 === 0;
         led.material.emissive.set(state.muted ? (blink ? 0xff2a2a : 0x000000) : led.color);

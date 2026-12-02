@@ -13,9 +13,11 @@ import { FEATURES } from './room-features';
 import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
+import { createEntrance } from './room-entrance';
 
 type Opts = {
-  get: () => { active: number };
+  /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
+  get: () => { active: number; cam?: number };
   onHover: (zone: number) => void;
   art?: string;
   gear?: string[];
@@ -98,6 +100,9 @@ const OFFSET = new THREE.Vector3(-7.5, 6.5, 8);
 const UP = new THREE.Vector3(0, 1, 0);
 const YAW = 0.45;
 const SPEED = 1.5;
+const KEY = new THREE.Vector3(-5, 6, 2.5);
+const ROAM_GESTURES: Gesture[] = ['wave', 'stretch', 'inspect', 'cheer'];
+const SHADOW_MS = 500;
 const RADIUS = 0.17;
 const REACH = 0.6;
 const MOVES: Record<string, string> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
@@ -113,6 +118,11 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
+  // Real shadows from the key light. A device that the frame-rate probe marks slow drops them.
+  // ponytail: the shadow map redraws every SHADOW_MS, not every frame, because a redraw doubles the draw calls.
+  // A small moving part (tonearm, laptop lid) can show a shadow that is SHADOW_MS old. Lower SHADOW_MS if that shows.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   host.appendChild(canvas);
   host.dataset.roomState = 'loading';
 
@@ -158,13 +168,39 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const sky = new THREE.HemisphereLight();
   scene.add(sky);
   const key = new THREE.DirectionalLight();
-  key.position.set(-5, 6, 2.5);
-  scene.add(key);
+  key.position.copy(KEY);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0005;
+  key.shadow.normalBias = 0.03;
+  key.shadow.intensity = 0.65;
+  key.shadow.autoUpdate = false;
+  scene.add(key, key.target);
   const pendants = new THREE.PointLight(0xffb070, 0, 4.2, 2);
   const screenGlow = new THREE.PointLight(0x9fb2ff, 0, 2.6, 2);
   const deskGlow = new THREE.PointLight(0x9f8cff, 0, 2, 2);
   const deskKey = new THREE.PointLight(0xffd2a0, 0, 3.2, 2);
   scene.add(pendants, screenGlow, deskGlow, deskKey);
+  // ponytail: fake bloom. One additive sprite for each practical light, with the colour and the level of that light.
+  // The canvas is transparent over the page and a bloom pass does not keep alpha. Use UnrealBloomPass if the stage becomes opaque.
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = haloCanvas.height = 64;
+  const haloContext = haloCanvas.getContext('2d')!;
+  const haloGradient = haloContext.createRadialGradient(32, 32, 0, 32, 32, 32);
+  haloGradient.addColorStop(0, 'rgba(255,255,255,.9)');
+  haloGradient.addColorStop(0.3, 'rgba(255,255,255,.3)');
+  haloGradient.addColorStop(1, 'rgba(255,255,255,0)');
+  haloContext.fillStyle = haloGradient;
+  haloContext.fillRect(0, 0, 64, 64);
+  const haloTexture = new THREE.CanvasTexture(haloCanvas);
+  // [light, size in metres, strength, the intensity of the light at which the halo has its full strength]
+  const halos = ([[pendants, 1.5, 0.45, 2.6], [screenGlow, 1.4, 0.4, 2.2], [deskGlow, 1.2, 0.4, 1.6]] as const).map(([light, size, strength, full]) => {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
+    sprite.scale.setScalar(size);
+    sprite.raycast = () => {};
+    scene.add(sprite);
+    return { light, sprite, strength, full };
+  });
   const wallColor = new THREE.Color(), floorTint = new THREE.Color(), woodTint = new THREE.Color();
   const floorSat = { value: 0.35 }, woodSat = { value: 0.6 };
   const walls: THREE.MeshStandardMaterial[] = [];
@@ -192,6 +228,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   let yaw = 0, yawGoal = 0, zoom = 1, zoomGoal = 1;
   let disposed = false, loaded = false, visible = false, slow = false;
   let frame = 0, drawn = 0, lastTime = 0, probeStart = 0, probeFrames = 0;
+  let exposure = 1, pendantBase = 0, deskKeyBase = 0, camZone = -1, roamTimer = 0, roamUntil = 0, shadowAt = -Infinity;
+  // seen: half of the studio has been in the viewport. The entrance waits for that, so it does not play below the fold.
+  let entrance: ReturnType<typeof createEntrance> | null = null, seen = false;
   let lastPlaying = false, lastActive = -1, lastNote = '';
   let hovered: Target | null = null, focused: Target | null = null, hoverAt: { x: number; y: number } | null = null;
   let press: { id: number; x: number; y: number; yaw: number } | null = null, dragging = false, suppressClick = false;
@@ -218,7 +257,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const movie = createMovie([...(opts.works ?? []), new URL('media/scene.webp', baseUrl).href], 'ZHUGEZ · ARTWORKS');
   let screenKey = '';
   let features: RoomFeature[] = [];
-  const shared: RoomContext['shared'] = { ledMode: 'sync', vinyl: false, nowPlaying: '', lyric: '' };
+  const shared: RoomContext['shared'] = { ledMode: 'sync', vinyl: false, nowPlaying: '', lyric: '', level: 0 };
   let carrying = false, framePending = false;
   const isLight = () => host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
 
@@ -285,7 +324,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     const hsl = accent.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
-    renderer.toneMappingExposure = light ? 1.08 : 1.14;
+    exposure = light ? 1.08 : 1.14;
+    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     sky.color.setHSL(h, light ? 0.3 : 0.24, light ? 0.92 : 0.8, srgb);
     sky.groundColor.setHSL(0.07, 0.35, light ? 0.55 : 0.16, srgb);
     sky.intensity = light ? 1.6 : 0.95;
@@ -301,8 +341,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     screenGlow.color.setHSL(h, 0.7, 0.75, srgb);
     deskGlow.color.set(cssColor('--accent2', '#a48af0'));
     if (light) deskGlow.color.offsetHSL(0, 0, 0.3);
-    pendants.intensity = light ? 0.9 : 2.6;
-    deskKey.intensity = light ? 0.7 : 2.6;
+    pendants.intensity = pendantBase = light ? 0.9 : 2.6;
+    deskKey.intensity = deskKeyBase = light ? 0.7 : 2.6;
     glowBase = light ? 0.6 : 2.2;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = shared.ledMode === 'off' ? 0 : light ? 0.4 : 1.6;
@@ -796,6 +836,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     else player.position.set(px, floorY + (pose?.lift ?? 0), pz);
     shadow.visible = k < 0.5;
     const settling = Math.abs(delta) > 0.01 || stride > 0.01 || (!!seat && sitting !== sitGoal) || !!pose?.busy;
+    // Idle life in the embedded view moves the character only. The prompt and the camera follow belong to play mode.
+    // The idle breath of the rig does not count as motion here: a still room must stop drawing.
+    if (!exploring) return moving || Math.abs(delta) > 0.01 || stride > 0.01 || route.length > 0 || performance.now() < roamUntil;
 
     let best: Target | null = null;
     if (!seat) {
@@ -860,6 +903,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   function enterExplore() {
     if (!loaded || exploring || !grid) return;
     exploring = true;
+    route = [];
+    routeTarget = null;
+    if (entrance) { entrance.update(Infinity); entrance = null; }
     restoreFocus = document.activeElement as HTMLElement | null;
     const themed = host.closest<HTMLElement>('[data-theme]');
     if (themed) {
@@ -1043,6 +1089,36 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     screen.style.transform = `matrix(${(bx - ax) / w},${(by - ay) / w},${(cx - ax) / h},${(cy - ay) / h},${ax},${ay})`;
   }
 
+  /** The embedded camera frames every target of one zone, or the whole room for -1. */
+  function frameZone(zone: number) {
+    const box = new THREE.Box3();
+    if (zone >= 0) for (const target of targets) if (target.zone === zone) box.union(target.box);
+    if (box.isEmpty()) { lookGoal.copy(center); zoomGoal = 1; yawGoal = 0; return; }
+    const size = box.getSize(new THREE.Vector3());
+    box.getCenter(lookGoal);
+    // A push-in, not a close-up: most of the room stays in the frame.
+    zoomGoal = THREE.MathUtils.clamp(camera.top / (Math.max(size.x, size.y, size.z) * 1.1), 1.15, 1.7);
+    yawGoal = (zone % 2 ? 1 : -1) * 0.16;
+  }
+
+  const roams = () => spawned && !!rig && !motion.matches && !slow;
+  // A gesture in the embedded view: keep drawing for as long as the longest gesture lasts.
+  const act = (gesture: Gesture) => { if (rig?.trigger(gesture)) roamUntil = performance.now() + 1800; start(); };
+
+  // Idle life: in the embedded view the character does a gesture or walks to a free spot now and then.
+  function roam() {
+    roamTimer = window.setTimeout(roam, 7000 + Math.random() * 7000);
+    if (!visible || exploring || document.hidden || entrance || !grid || !roams()) return;
+    if (Math.random() < 0.4) { act(ROAM_GESTURES[Math.floor(Math.random() * ROAM_GESTURES.length)]); return; }
+    for (let tries = 0; tries < 20; tries++) {
+      const cell = Math.floor(Math.random() * grid.free.length);
+      if (!grid.free[cell]) continue;
+      const [x, z] = grid.center(cell);
+      walkTo(null, new THREE.Vector3(x, 0, z));
+      return;
+    }
+  }
+
   function focus(target: Target | null) {
     focused = target;
     if (target) {
@@ -1067,13 +1143,17 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     if (now - drawn < cap) { schedule(); return; }
     const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
     lastTime = now;
-    const { active } = opts.get();
+    const { active, cam = -1 } = opts.get();
     const playing = shared.vinyl;
     const animate = !motion.matches && !slow;
     const ease = animate ? 1 - Math.exp(-dt * 10) : 1;
     let busy = false;
 
-    if (exploring) {
+    if (cam !== camZone && !entrance) {
+      camZone = cam;
+      if (!exploring && !focused && !activity) frameZone(cam);
+    }
+    if (exploring || roams()) {
       const steps = Math.max(1, Math.ceil(dt / 0.05));
       for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate)) busy = true;
     }
@@ -1130,6 +1210,21 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
+    if (entrance && (seen || exploring)) {
+      if (entrance.update(animate ? dt : Infinity)) busy = true;
+      else { entrance = null; shadowAt = -Infinity; if (roams()) act('wave'); }
+    }
+    if (key.castShadow && (entrance || now - shadowAt >= SHADOW_MS)) { key.shadow.needsUpdate = true; shadowAt = now; }
+    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
+    // The room breathes with the music: the speakers report the level, the warm lights follow it.
+    const beat = animate && playing ? shared.level : 0;
+    pendants.intensity = pendantBase * (1 + 0.5 * beat);
+    deskKey.intensity = deskKeyBase * (1 + 0.3 * beat);
+    for (const { light, sprite, strength, full } of halos) {
+      sprite.position.copy(light.position);
+      sprite.material.color.copy(light.color);
+      sprite.material.opacity = light.visible ? Math.min(1.4, light.intensity / full) * strength : 0;
+    }
 
     const continuous = playing && animate;
     if (hovered?.deck && playing !== lastPlaying) tip.textContent = label(hovered);
@@ -1148,6 +1243,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
           const fps = probeFrames / ((now - probeStart) / 1000);
           if (fps < 15) {
             slow = true;
+            key.castShadow = false;
             host.dataset.roomQuality = 'still';
             resize();
           }
@@ -1160,17 +1256,19 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   }
 
   const pollState = window.setInterval(() => {
-    if (opts.get().active !== lastActive) start();
+    const { active, cam = -1 } = opts.get();
+    if (active !== lastActive || cam !== camZone) start();
   }, 100);
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   const intersection = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
+    if (entry.intersectionRatio >= 0.5) seen = true;
     lastTime = 0;
     if (probeStart > 0) { probeStart = 0; probeFrames = 0; }
     if (visible) start();
     else if (!exploring) { cancelAnimationFrame(frame); frame = 0; }
-  });
+  }, { threshold: [0, 0.5] });
   intersection.observe(host);
   let themeKey = '';
   const themeObserver = new MutationObserver(() => {
@@ -1640,6 +1738,27 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       features.forEach((feature) => feature.ready?.());
       readAccent();
 
+      model.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        node.receiveShadow = true;
+        // A see-through glow plane must not put a solid shadow on the wall.
+        node.castShadow = !(Array.isArray(node.material) ? node.material : [node.material]).some((material) => material.transparent);
+      });
+      const reach = bounds.getBoundingSphere(new THREE.Sphere()).radius;
+      key.target.position.copy(center);
+      key.position.copy(center).add(KEY.clone().setLength(reach * 2));
+      Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
+      key.shadow.camera.updateProjectionMatrix();
+
+      if (!motion.matches) {
+        const inside = (node: THREE.Object3D, root: THREE.Object3D) => { for (let parent = node.parent; parent; parent = parent.parent) if (parent === root) return true; return false; };
+        // A piece inside another piece rides with it. Lights do not drop in: the exposure brings them up.
+        const pieces = targets.filter((target) => target.label && target.kind !== 'light' && !targets.some((other) => other !== target && !!other.label && inside(target.object, other.object)));
+        entrance = createEntrance(pieces, new THREE.Vector3(bounds.min.x, floorY, bounds.min.z));
+        renderer.toneMappingExposure = exposure * entrance.light;
+      }
+      roamTimer = window.setTimeout(roam, 9000);
+
       loaded = true;
       canvas.style.cursor = 'grab';
       host.dataset.roomState = 'ready';
@@ -1675,6 +1794,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       cancelAnimationFrame(frame);
       clearInterval(pollState);
       clearTimeout(tipTimer);
+      clearTimeout(roamTimer);
       motion.removeEventListener('change', start);
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('pointerdown', onDown);
