@@ -23,6 +23,9 @@ type Opts = {
   works?: string[];
   links?: [string, string][];
   onVinyl?: (state: VinylState | null) => void;
+  onReady?: () => void;
+  /** True while something hides the page, so GPU warm-up cannot stall what the user sees. */
+  warm?: () => boolean;
 };
 
 type Kind = 'deck' | 'lamp' | 'gear' | 'solid' | 'piano' | 'computer' | 'seat' | 'tv' | 'laptop' | 'light' | 'speaker' | 'rack' | 'plant';
@@ -1642,6 +1645,15 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       host.dataset.roomState = 'ready';
       status.remove();
       resize();
+      // Warm the GPU behind the boot overlay: shaders compile off the main thread where the driver allows it,
+      // then one frame uploads the textures. The first scroll into view then has nothing left to wait for.
+      // Without the overlay the warm-up would stall the visible page, so the first frame in view does it instead.
+      if (!opts.warm?.()) { opts.onReady?.(); return; }
+      renderer.compileAsync(scene, camera).catch(() => {}).then(() => {
+        if (disposed) return;
+        renderer.render(scene, camera);
+        opts.onReady?.();
+      });
     })
     .catch((error: Error) => {
       if (disposed || error.name === 'AbortError') return;

@@ -1,6 +1,10 @@
 import { mountAurora } from './aurora';
 import type { VinylState } from './room-feature';
 
+// The boot overlay waits for the studio so a scroll down does not meet a loading room.
+// This is the limit of that wait, in ms from navigation start. Raise it for a slower target network.
+const ROOM_WAIT_MS = 6000;
+
 const GEAR = [
   { ic: '🖱️', name: 'ATK Blazing Sky X1 Ultimate', desc: 'Wireless mouse · PAW3950 8K', variation: 'X1 Ultimate · White', img: '', url: 'https://shopee.vn/-S%E1%BA%B4N-GIAO-Chu%E1%BB%99t-kh%C3%B4ng-d%C3%A2y-ATK-Blazing-Sky-X1-Ultra-X1-Promax-X1-Pro-X1-SE-PAW3950-8K-(T%E1%BA%B7ng-k%C3%A8m-dongle-8K)-i.113486214.27651954149' },
   { ic: '⌨️', name: 'ATK ACE68 Air', desc: 'Mechanical keyboard', variation: 'White', img: '', url: '' },
@@ -50,6 +54,7 @@ export class ProfileRuntime {
   _float: HTMLElement[] = []; _fi = 0; _sung = 0; _roomIO: any; _aurora: any;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
   _typeT: any; _loadT: any; _sfxStop: any;
+  _roomAsked = false; _roomEager = false; _roomReady = false; _liftBoot: (() => void) | null = null; _capT: any;
   _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any; _raf: any; _pRaf: any;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
   _pResize: any;
@@ -183,7 +188,10 @@ export class ProfileRuntime {
     // performance.now() counts from navigation start, so a slow load adds no extra wait.
     // No hold under reduced motion, or when a reload restored the scroll below the hero.
     const hold = (this._rm || window.scrollY > 80) ? 0 : Math.max(300, 1500 - performance.now());
-    this._loadT = setTimeout(() => {
+    // The overlay lifts when the greeting is done and the studio is ready, or at ROOM_WAIT_MS.
+    let greeted = false, roomDone = !hold || !this._roomEager || this._roomReady;
+    const lift = () => {
+      if (!greeted || !roomDone || !this._loading) return;
       this._loading = false;
       this.setState({ boot: 1 });
       this._bootT = setTimeout(() => {
@@ -191,7 +199,14 @@ export class ProfileRuntime {
         const idle = (window as any).requestIdleCallback as ((cb: () => void, o: { timeout: number }) => number) | undefined;
         if (idle) this._mascotIdle = idle(this._loadMascot, { timeout: 2500 }); else this._mascotTimer = setTimeout(this._loadMascot, 600);
       }, 1000);
-    }, hold);
+    };
+    this._loadT = setTimeout(() => { greeted = true; lift(); }, hold);
+    if (roomDone) return;
+    const limit = Math.max(hold, ROOM_WAIT_MS - performance.now());
+    // The CSS failsafe lifts the overlay at 4 s when no script runs. This script runs, so move the failsafe behind the limit.
+    document.documentElement.style.setProperty('--bail', Math.round(performance.now() + limit + 1000) + 'ms');
+    this._liftBoot = () => { roomDone = true; lift(); };
+    this._capT = setTimeout(this._liftBoot, limit);
   }
   // ---- ⌘K command palette ----
   _commands() {
@@ -230,7 +245,7 @@ export class ProfileRuntime {
       set('stars', stars);
     }).catch(() => {});
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); clearTimeout(this._mascotTimer); if (this._mascotIdle) window.cancelIdleCallback?.(this._mascotIdle); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); clearTimeout(this._mascotTimer); if (this._mascotIdle) window.cancelIdleCallback?.(this._mascotIdle); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -301,11 +316,9 @@ export class ProfileRuntime {
   }
   auroraRef = (el: any) => { if (el && !this._aurora) this._aurora = mountAurora(el, () => this.state.hue, () => [this._tx || 0, this._ty || 0]); };
   roomRef = (el: any) => {
-    if (!el || this._roomIO || !('IntersectionObserver' in window)) return;
-    this._roomIO = new IntersectionObserver((en) => {
-      if (!en[0].isIntersecting) return;
-      this._roomIO.disconnect();
-      import('./room').then((m) => {
+    if (!el || this._roomAsked) return;
+    this._roomAsked = true;
+    const load = () => import('./room').then((m) => {
         if (this._disposed || !el.isConnected) return;
         this._room = m.mountRoom(el, {
           get: () => ({ active: this.state.zone }),
@@ -320,9 +333,19 @@ export class ProfileRuntime {
           gear: GEAR.map((g) => g.name),
           details: Object.fromEntries(GEAR.map((g) => [g.name, g.desc])),
           works: window.ARISE_WORKS || [],
-          links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string])
+          links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string]),
+          onReady: () => { this._roomReady = true; this._liftBoot?.(); },
+          warm: () => this._loading
         });
       }).catch(() => el.classList.add('room-off'));
+    // Eager: the studio loads behind the boot overlay (see _startLoader). Data saver keeps the load on scroll.
+    this._roomEager = !(navigator as any).connection?.saveData;
+    if (this._roomEager) { load(); return; }
+    if (!('IntersectionObserver' in window)) return;
+    this._roomIO = new IntersectionObserver((en) => {
+      if (!en[0].isIntersecting) return;
+      this._roomIO.disconnect();
+      load();
     }, { rootMargin: '600px' });
     this._roomIO.observe(el);
   };

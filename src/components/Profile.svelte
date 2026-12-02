@@ -16,7 +16,7 @@
 <div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page">
 
         <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="auto"></audio>
-        {#if v.boot < 2}<div class="boot" style={style(v.boot ? 'opacity:0;pointer-events:none;' : '')}></div>{/if}
+        {#if v.boot < 2}<div class="boot" style={style(v.boot ? 'opacity:0;pointer-events:none;' : '')}><p class="boot-note" role="status">Loading your studio…</p></div>{/if}
 
         <canvas {@attach (element) => { untrack(() => runtime.auroraRef(element)); }} class="aurora" aria-hidden="true"></canvas>
         <picture class="scene" aria-hidden="true">

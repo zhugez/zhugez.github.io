@@ -73,7 +73,9 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 /* ---- hero. The wordmark and mascot are the intro: with .intro they sit centred above the boot overlay,
    and dropping the class lets the transform transition carry them home. Positions are viewport-unit vars so
    the centre offset can be computed in CSS before any script runs. ---- */
-.boot{position:fixed;inset:0;z-index:90;background:var(--bg);transition:opacity .8s ease;animation:pf-bail .6s 4s forwards;}
+.boot{position:fixed;inset:0;z-index:90;background:var(--bg);transition:opacity .8s ease;animation:pf-bail .6s var(--bail,4s) forwards;}
+/* shown only when the wait for the studio outlasts the greeting: pf-pop keeps it hidden for 1.8 s */
+.boot-note{position:absolute;left:0;right:0;bottom:max(40px,8svh);margin:0;text-align:center;color:var(--t3);font:500 .6875rem 'JetBrains Mono',monospace;letter-spacing:.14em;text-transform:uppercase;animation:pf-pop .4s 1.8s both;}
 .hero{position:relative;min-height:var(--hh);padding:0 var(--pad) 56px;}
 .hero-nav{height:104px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--bd);position:relative;}
 .hero-nav a{text-decoration:none;color:var(--t2);transition:color .2s;}
@@ -97,14 +99,14 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .hero-secondary{color:var(--t2);}
 .hero-secondary:hover{color:var(--accent);}
 .hero-word.greet,.mascot.greet{z-index:91;}
-.hero-word.intro{transform:translate(calc(50vw - var(--pad)),calc(50svh + 96px - var(--wy))) scale(.26) translateX(-50%);animation:pf-pop .5s .1s cubic-bezier(.16,1,.3,1) both,pf-home 1s 4s forwards;}
+.hero-word.intro{transform:translate(calc(50vw - var(--pad)),calc(50svh + 96px - var(--wy))) scale(.26) translateX(-50%);animation:pf-pop .5s .1s cubic-bezier(.16,1,.3,1) both,pf-home 1s var(--bail,4s) forwards;}
 .hero-id{margin-top:38px;display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:34rem;}
 .hero-who{display:flex;align-items:center;gap:12px;}
 .hero-badges,.hero-joined{display:none;}
 .hero-who>div:first-child{scale:.75;transform-origin:left center;margin-right:-14px;}
 .hero-who span[style*="font-size"]{font-size:1rem!important;}
 .mascot{position:absolute;right:var(--mr);top:var(--my);width:var(--msz);height:var(--msz);padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform 1s cubic-bezier(.16,1,.3,1);}
-.mascot.intro{transform:translate(calc(var(--mr) + var(--msz)/2 - 50vw),calc(50svh - 64px - var(--my) - var(--msz)/2)) scale(var(--mis,.8));animation:pf-pop .5s cubic-bezier(.16,1,.3,1) both,pf-home 1s 4s forwards;}
+.mascot.intro{transform:translate(calc(var(--mr) + var(--msz)/2 - 50vw),calc(50svh - 64px - var(--my) - var(--msz)/2)) scale(var(--mis,.8));animation:pf-pop .5s cubic-bezier(.16,1,.3,1) both,pf-home 1s var(--bail,4s) forwards;}
 /* three wrappers so flight (.mascot), idle bob/dance (.mascot-bob) and the click squash (.mascot-pop) never fight over transform */
 .mascot-bob{display:block;position:relative;width:100%;height:100%;animation:pf-bob 4s ease-in-out infinite;filter:drop-shadow(0 14px 18px rgba(0,0,0,.45));}
 .mascot.dance .mascot-bob{animation:pf-dance .5s ease-in-out infinite alternate;}
