@@ -19,7 +19,7 @@ blender -b --python scripts/blender/pegboard.py -- "$work/pegboard-assembled.glb
 pack "$work/pegboard.glb" public/models/pegboard.glb
 blender -b --factory-startup --python scripts/blender/decor.py -- "$work/decor.glb" | grep '^DECOR'
 pack "$work/decor.glb" public/models/studio-decor.glb
-blender -b --factory-startup --python scripts/blender/avatar.py -- "$work/character.glb" "$work/front.png" "$work/side.png" | grep '^CHARACTER'
+blender -b --factory-startup --python scripts/blender/character.py -- "$work/character.glb" | grep '^CHARACTER'
 pack "$work/character.glb" public/models/character.glb
 blender -b --factory-startup --python scripts/blender/miku.py -- "$work/miku.glb" "$work/miku.png" | grep '^CHARACTER'
 pack "$work/miku.glb" public/models/miku.glb

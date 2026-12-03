@@ -43,9 +43,10 @@ export function toonify(root: THREE.Object3D, look: ToonLook = {}) {
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
     const source = node.material;
+    const surface = { name: source.name, color: source.color, map: source.map, alphaMap: source.alphaMap, transparent: source.transparent, alphaTest: source.alphaTest, opacity: source.opacity, side: source.side, depthWrite: source.depthWrite };
     node.material = /^(shine|unlit)/.test(source.name)
-      ? new THREE.MeshBasicMaterial({ name: source.name, color: source.color, map: source.map, transparent: source.transparent, alphaTest: source.alphaTest })
-      : new THREE.MeshToonMaterial({ name: source.name, color: source.color, map: source.map, gradientMap: ramp, transparent: source.transparent, alphaTest: source.alphaTest });
+      ? new THREE.MeshBasicMaterial(surface)
+      : new THREE.MeshToonMaterial({ ...surface, gradientMap: ramp });
     if (node.material instanceof THREE.MeshToonMaterial) {
       if (rimColor) rimLight(node.material, rimColor);
       lit.push(node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>);
@@ -54,7 +55,7 @@ export function toonify(root: THREE.Object3D, look: ToonLook = {}) {
   });
   if (look.outline) {
     const width = { value: look.outline };
-    lit.forEach((mesh) => hull(mesh, width));
+    lit.filter((mesh) => !mesh.material.transparent && !mesh.material.alphaTest).forEach((mesh) => hull(mesh, width));
   }
   return ramp;
 }
