@@ -43,12 +43,14 @@ export function toonify(root: THREE.Object3D, look: ToonLook = {}) {
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
     const source = node.material;
-    node.material = /^(shine|unlit)/.test(source.name)
-      ? new THREE.MeshBasicMaterial({ name: source.name, color: source.color, map: source.map, transparent: source.transparent, alphaTest: source.alphaTest })
-      : new THREE.MeshToonMaterial({ name: source.name, color: source.color, map: source.map, gradientMap: ramp, transparent: source.transparent, alphaTest: source.alphaTest });
+    const base = { name: source.name, color: source.color, map: source.map, transparent: source.transparent, alphaTest: source.alphaTest, side: source.side };
+    // Materials named shine*, unlit* or glow* keep their own colour. glow* adds its light to what is behind it: a highlight on an eye.
+    node.material = /^(shine|unlit|glow)/.test(source.name) ? new THREE.MeshBasicMaterial(base) : new THREE.MeshToonMaterial({ ...base, gradientMap: ramp });
+    if (/^glow/.test(source.name)) Object.assign(node.material, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
     if (node.material instanceof THREE.MeshToonMaterial) {
       if (rimColor) rimLight(node.material, rimColor);
-      lit.push(node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>);
+      // A see-through surface gets no ink line: its hull would be a solid shape.
+      if (!source.transparent && !source.alphaTest) lit.push(node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>);
     }
     source.dispose();
   });

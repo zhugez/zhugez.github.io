@@ -359,6 +359,9 @@ html.room-locked{overflow:hidden;}
 .outro-mail:hover{color:var(--accent);}
 .outro-mail span{display:inline-block;}
 .outro-mail:hover span{animation:pf-run .7s ease-in-out;}
+.credit{margin:0;padding:0 var(--pad) 10px;text-align:center;font:.6875rem/1.6 'JetBrains Mono',monospace;color:var(--t4);}
+.credit a{color:var(--t3);text-underline-offset:3px;}
+.credit a:hover{color:var(--accent);}
 #sec-about{margin-top:40px;}
 
 #sec-music{scroll-margin-top:24px;}
