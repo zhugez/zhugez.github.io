@@ -281,7 +281,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   };
   loader.load(new URL('models/character.glb', baseUrl).href, (gltf) => {
     if (disposed) { release(gltf.scene); return; }
-    toonify(gltf.scene, RIM);
+    // A skinned mesh keeps the bounds of its rest pose, so a raised arm could be culled.
+    gltf.scene.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.frustumCulled = false; });
+    toonify(gltf.scene, { rim: RIM, outline: 0.0026 });
     gltf.scene.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshToonMaterial)) return;
       node.material.emissive.copy(node.material.color).multiplyScalar(0.28);

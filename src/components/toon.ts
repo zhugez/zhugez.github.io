@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
-// A rim of light where a surface turns away from the camera. Dark cloth keeps its outline in a dark room.
+/** rim: light on the edge that turns away from the camera. outline: width in metres of a dark hull behind each lit mesh. */
+export type ToonLook = { rim?: THREE.ColorRepresentation; outline?: number };
+
+// Dark cloth keeps its outline in a dark room.
 function rimLight(material: THREE.MeshToonMaterial, color: { value: THREE.Color }) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rimColor = color;
@@ -9,18 +12,46 @@ function rimLight(material: THREE.MeshToonMaterial, color: { value: THREE.Color 
   material.customProgramCacheKey = () => 'toon-rim';
 }
 
-export function toonify(root: THREE.Object3D, rim?: THREE.ColorRepresentation) {
+// The ink line of cel animation: the same mesh again, pushed out along its normals, with only its back faces drawn.
+function hull(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>, width: { value: number }) {
+  const ink = mesh.material.map ? new THREE.Color(0x0b0b10) : mesh.material.color.clone().multiplyScalar(0.32);
+  const material = new THREE.MeshBasicMaterial({ color: ink, side: THREE.BackSide });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.hullWidth = width;
+    shader.vertexShader = 'uniform float hullWidth;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttransformed += normalize(normal) * hullWidth;');
+  };
+  material.customProgramCacheKey = () => 'toon-hull';
+  const copy = mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, material) : new THREE.Mesh(mesh.geometry, material);
+  if (copy instanceof THREE.SkinnedMesh && mesh instanceof THREE.SkinnedMesh) copy.bind(mesh.skeleton, mesh.bindMatrix);
+  copy.name = `${mesh.name}_outline`;
+  copy.position.copy(mesh.position);
+  copy.quaternion.copy(mesh.quaternion);
+  copy.scale.copy(mesh.scale);
+  copy.frustumCulled = mesh.frustumCulled;
+  copy.raycast = () => {};
+  mesh.parent?.add(copy);
+}
+
+export function toonify(root: THREE.Object3D, look: ToonLook = {}) {
   const ramp = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
   ramp.needsUpdate = true;
-  const rimColor = rim === undefined ? null : { value: new THREE.Color(rim) };
+  const rimColor = look.rim === undefined ? null : { value: new THREE.Color(look.rim) };
+  const lit: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>[] = [];
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
     const source = node.material;
     node.material = /^(shine|unlit)/.test(source.name)
       ? new THREE.MeshBasicMaterial({ color: source.color, map: source.map, transparent: source.transparent, alphaTest: source.alphaTest })
       : new THREE.MeshToonMaterial({ color: source.color, map: source.map, gradientMap: ramp, transparent: source.transparent, alphaTest: source.alphaTest });
-    if (rimColor && node.material instanceof THREE.MeshToonMaterial) rimLight(node.material, rimColor);
+    if (node.material instanceof THREE.MeshToonMaterial) {
+      if (rimColor) rimLight(node.material, rimColor);
+      lit.push(node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>);
+    }
     source.dispose();
   });
+  if (look.outline) {
+    const width = { value: look.outline };
+    lit.forEach((mesh) => hull(mesh, width));
+  }
   return ramp;
 }
