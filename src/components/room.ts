@@ -1881,6 +1881,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       release(scene);
       scene.environment?.dispose();
       renderer.dispose();
+      // dispose() frees the resources but keeps the WebGL context until the canvas is collected. A browser allows few contexts.
+      renderer.forceContextLoss();
       canvas.remove(); status.remove(); tip.remove(); enter.remove(); stage.remove();
     },
   };
