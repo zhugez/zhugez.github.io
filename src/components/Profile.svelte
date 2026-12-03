@@ -14,6 +14,8 @@
 </script>
 
 <div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page">
+        <a class="skip-link" href="#content">Skip to content</a>
+        <p class="copy-status" role="status">{state.copyStatus}</p>
 
         <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="auto"></audio>
         {#if v.boot < 2}<div class={'boot' + (v.boot ? ' out' : '')}><div class="boot-ui">
@@ -63,7 +65,7 @@
                     <span style={style(v.nameStyle)}>{v.artistName}</span>
                   <span style="font-size:0.8125rem;color:var(--accent);display:inline-block;animation:pf-twinkle 2.6s ease-in-out infinite;">✦</span>
                   </div>
-                <button type="button" style="display:block;padding:0;border:0;background:none;font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--t2);margin-top:6px;cursor:pointer;" onclick={runtime.onCopy} title="Copy handle">{v.handle} · <span style="color:var(--t4);">#0001</span></button>
+                <button type="button" class="handle-copy" style="display:block;padding:0;border:0;background:none;font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--t2);margin-top:6px;cursor:pointer;" onclick={runtime.onCopy} title="Copy handle">{v.handle} · <span style="color:var(--t4);">#0001</span></button>
                 </div>
             </div>
                 <div class="hero-badges" style="flex-wrap:wrap;gap:6px;">
@@ -83,7 +85,7 @@
           <section id="sec-works" class="works">
             <div class="works-head">
               <h2 class="works-title">Artworks<span class="wob" aria-hidden="true">✦</span></h2>
-              <span class="works-hint">Move your light. Find the colour.</span>
+              <span class="works-hint"><span class="spotlight-hint">Move your light. Find the colour.</span><span class="enlarge-hint">Select an artwork to enlarge.</span></span>
             </div>
             <div class="works-row">
               {#each v.works as w, i}<button type="button" class="work-cell" onclick={w.open} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={'Enlarge artwork ' + w.n}>
@@ -96,7 +98,7 @@
           </section>
           </div>
 
-          <button type="button" class={'mascot' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '') + (v.live ? ' dance' : '')} onclick={runtime.onMascot}>
+          <button type="button" aria-label="Greet Encore" class={'mascot' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '') + (v.live ? ' dance' : '')} onclick={runtime.onMascot}>
             <span class="mascot-bob">
               <span class={'mascot-pop' + (v.poke ? (v.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
               <span class="say">{v.say}</span>
@@ -104,7 +106,7 @@
           </button>
         </header>
 
-        <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap">
+        <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
 
           <section class="intro-block">
             <Rise as="h2" chars class="display" text="Design, code & sound." />
@@ -114,7 +116,7 @@
           <section id="sec-music" class="make" aria-labelledby="make-title">
             <Rise as="h2" id="make-title" tabindex={-1} chars class="display" text="Inside the studio." />
             <div class="make-grid">
-            <div class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="img" aria-label="Isometric studio with a two-tier producer desk, MIDI controller, record player and server rack"></div>
+            <div class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Isometric studio with a two-tier producer desk, MIDI controller, record player and server rack"></div>
             <ol class="make-list" {@attach (element) => { untrack(() => runtime.makeRef(element)); }}>
               {#each MAKE as m, i}<li class={state.zone === i ? 'on' : ''} aria-current={state.zone === i ? 'true' : undefined} onpointerenter={() => runtime.onZone(i)} onpointerleave={() => runtime.onZone(-1)}>
                   <span class="make-n">{'0' + (i + 1)}</span>
@@ -141,7 +143,7 @@
 
             <div id="sec-about" class="index-section s12">
               <h2>About</h2>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:15px;">
+              <div class="about-tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:15px;">
                 <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z" /><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18" /><path d="m2.3 2.3 7.286 7.286" /><circle cx="11" cy="11" r="2" /></svg>Design</span>
                 <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--accent2);background:color-mix(in srgb,var(--accent2) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 24%,transparent);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4" /><path d="m6 8-4 4 4 4" /><path d="m14.5 4-5 16" /></svg>Dev</span>
                 <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:#9ff0d0;background:rgba(67,209,122,.1);border:1px solid rgba(67,209,122,.24);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>Music</span>
@@ -240,9 +242,9 @@
             <div class="index-section s3">
               <h2>GitHub</h2>
               <div class="stats-col">
-                <div class="stat"><span class="stat-n" data-count="42" data-gh="repos">42</span><span class="stat-l">repos</span></div>
-                <div class="stat"><span class="stat-n" data-count="21" data-gh="followers">21</span><span class="stat-l">followers</span></div>
-                <div class="stat"><span class="stat-n" data-count="28" data-gh="stars">28</span><span class="stat-l">stars</span></div>
+                <div class="stat"><span class="stat-n" data-gh="repos" title="Unavailable until GitHub responds">…</span><span class="stat-l">repos</span></div>
+                <div class="stat"><span class="stat-n" data-gh="followers" title="Unavailable until GitHub responds">…</span><span class="stat-l">followers</span></div>
+                <div class="stat"><span class="stat-n" data-gh="stars" title="Unavailable until GitHub responds">…</span><span class="stat-l" title="Across up to 100 recently updated public repositories">stars · recent repos</span></div>
               </div>
             </div>
 
@@ -289,16 +291,16 @@
         </aside>
 
         <div class="theme-dock" style="position:fixed;right:18px;bottom:18px;z-index:55;display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
-          {#if v.panelOpen}<div style="background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;box-shadow:0 16px 40px rgba(0,0,0,.4);width:206px;">
+          {#if v.panelOpen}<div id="theme-panel" role="group" aria-label="Theme and accent" style="background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;box-shadow:0 16px 40px rgba(0,0,0,.4);width:206px;">
               <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;letter-spacing:.12em;color:var(--t3);text-transform:uppercase;margin-bottom:9px;">theme</div>
               <div style="display:flex;gap:8px;margin-bottom:15px;">
-                <button type="button" onclick={runtime.setDark} style={style(v.darkBtnStyle)}>☾ Dark</button>
-                <button type="button" onclick={runtime.setLight} style={style(v.lightBtnStyle)}>☀ Light</button>
+                <button type="button" onclick={runtime.setDark} aria-pressed={state.theme === 'dark'} style={style(v.darkBtnStyle)}>☾ Dark</button>
+                <button type="button" onclick={runtime.setLight} aria-pressed={state.theme === 'light'} style={style(v.lightBtnStyle)}>☀ Light</button>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;"><span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;letter-spacing:.12em;color:var(--t3);text-transform:uppercase;">accent</span><span style="display:flex;align-items:center;gap:6px;"><span style="width:15px;height:15px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);"></span><span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t2);">{v.hueLabel}</span></span></div>
-              <input type="range" min="0" max="360" value={v.hue} oninput={runtime.onHue} aria-label="Accent hue" style="width:100%;height:12px;border-radius:99px;cursor:pointer;outline:none;background:linear-gradient(90deg,hsl(0 80% 65%),hsl(60 80% 65%),hsl(120 80% 65%),hsl(180 80% 65%),hsl(240 80% 65%),hsl(300 80% 65%),hsl(360 80% 65%));" />
+              <input class="accent-hue" type="range" min="0" max="360" value={v.hue} oninput={runtime.onHue} aria-label="Accent hue" aria-valuetext={v.hueLabel} />
             </div>{/if}
-          <button type="button" class="mag" onclick={runtime.togglePanel} aria-label="Theme settings" style="width:50px;height:50px;border-radius:50%;border:1px solid var(--bd);cursor:pointer;background:var(--card);color:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .15s;" data-style-hover="transform:scale(1.08) rotate(8deg);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></button>
+          <button type="button" class="mag" onclick={runtime.togglePanel} aria-label="Theme settings" aria-controls="theme-panel" aria-expanded={v.panelOpen} style="width:50px;height:50px;border-radius:50%;border:1px solid var(--bd);cursor:pointer;background:var(--card);color:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .15s;" data-style-hover="transform:scale(1.08) rotate(8deg);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></button>
         </div>
 
         {#if v.modalSrc}<Modal close={() => runtime.closeModal()} label="Work detail" style="position:fixed;inset:0;z-index:60;background:rgba(5,9,8,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:64px clamp(16px,3vw,40px) 24px;cursor:zoom-out;overscroll-behavior:contain;">

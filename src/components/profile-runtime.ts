@@ -40,7 +40,7 @@ export const STEPS = [
 ];
 
 
-export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, zone: -1, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
+export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, zone: -1, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
 export type ProfileState = ReturnType<typeof createProfileState>;
 export type ProfileProps = { artistName?: string; handle?: string; statusText?: string; aboutText?: string };
 declare global { interface Window { ARISE_WORKS: string[]; } }
@@ -59,14 +59,15 @@ export class ProfileRuntime {
   _fine = false; _rm = false; _lyricWords: HTMLElement[] = []; _lyricKey = ''; _lyricHidden = false; _room: any;
   _float: HTMLElement[] = []; _fi = 0; _sung = 0; _roomIO: any; _aurora: any;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
-  _typeT: any; _loadT: any; _sfxStop: any;
+  _typeT: any; _loadT: any; _sfxStop: any; _copyT: any;
   _roomAsked = false; _roomEager = false; _load: Partial<Record<LoadPart, number>> = {}; _shown = -1; _held: Element[] = []; _capT: any;
   _listZone = -1; _scrollZone = -1; _roomZone = -1; _zoneIO: any;
   _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any; _raf: any; _pRaf: any;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
-  _pResize: any;
+  _pResize: any; _heroResize?: ResizeObserver;
 
   _startTyping() {
+    if (this._rm) { this.setState({ typed: this.props.statusText ?? 'designing · building · producing' }); return; }
     const phrases = [
       this.props.statusText ?? 'designing · building · producing',
       'making beats at 2am ☕',
@@ -153,6 +154,7 @@ export class ProfileRuntime {
         return;
       }
       if (k !== 'Escape') return;
+      if (this.state.panelOpen && !this.state.gearOpen && this.state.modalIndex == null) { this.setState({ panelOpen: false }); this._page?.querySelector('[aria-label="Theme settings"]')?.focus(); return; }
       if (this.state.gearOpen) { document.body.classList.remove('dc-modal-lock'); this.setState({ gearOpen: false }); if (this._lastFocus && this._lastFocus.focus) this._lastFocus.focus(); } else if (this.state.modalIndex != null) { this.closeModal(); }
     };
     window.addEventListener('keydown', this._onKey);
@@ -162,7 +164,7 @@ export class ProfileRuntime {
       if (this._curRing) this._curRing.style.transform = 'translate(' + this._crx + 'px,' + this._cry + 'px) translate(-50%,-50%)';
       this._raf = requestAnimationFrame(loop);
     };
-    this._raf = requestAnimationFrame(loop);
+    if (this._fine && !this._rm) this._raf = requestAnimationFrame(loop);
     this._startTyping();
     this._startLoader();
     this._ghT = setTimeout(() => this._fetchGitHub(), 2600);
@@ -242,11 +244,11 @@ export class ProfileRuntime {
   };
   // ---- ⌘K command palette ----
   _commands() {
-    const go = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); this._closePalette(); };
+    const go = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: this._rm ? 'auto' : 'smooth', block: 'start' }); this._closePalette(); };
     return [
       { id: 'theme', label: 'Toggle theme', hint: this.state.theme === 'dark' ? '→ light' : '→ dark', icon: '◐', run: () => { this.setState((s: any) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })); this._closePalette(); } },
       ...(this.state.vinyl ? [{ id: 'music', label: this.state.vinyl.playing ? 'Pause music' : 'Play music', hint: 'now playing', icon: this.state.vinyl.playing ? '❚❚' : '▶', run: () => { this.onPlayer(); this._closePalette(); } }] : []),
-      { id: 'copy', label: 'Copy handle', hint: this.props.handle ?? '@zhugez', icon: '⧉', run: () => { try { navigator.clipboard && navigator.clipboard.writeText(this.props.handle ?? '@zhugez'); } catch (e) {} this._closePalette(); } },
+      { id: 'copy', label: 'Copy handle', hint: this.props.handle ?? '@zhugez', icon: '⧉', run: () => { void this.onCopy(); this._closePalette(); } },
       { id: 'gear', label: 'Tech stack & setup', hint: 'gear', icon: '🛠', run: () => { this._closePalette(); this._lastFocus = document.activeElement; document.body.classList.add('dc-modal-lock'); this.setState({ gearOpen: true }); setTimeout(() => { if (this._gearClose) this._gearClose.focus(); }, 60); } },
       { id: 'accent', label: 'Accent & theme panel', hint: 'settings', icon: '✦', run: () => { this.setState((s: any) => ({ panelOpen: !s.panelOpen })); this._closePalette(); } },
       { id: 'github', label: 'Open GitHub', hint: '@zhugez', icon: '↗', run: () => { window.open('https://github.com/zhugez', '_blank', 'noopener'); this._closePalette(); } },
@@ -265,19 +267,23 @@ export class ProfileRuntime {
   _animCount(el: any, end: number) { if (el) el.textContent = String(end); }
   _fetchGitHub() {
     if (typeof fetch !== 'function') return;
-    const set = (k: string, v: number) => { const el = document.querySelector('[data-gh="' + k + '"]'); if (el) { el.setAttribute('data-count', String(v)); this._animCount(el, v); } };
+    const set = (k: string, v: number) => { const el = this._page?.querySelector('[data-gh="' + k + '"]'); if (el) { el.removeAttribute('title'); el.setAttribute('data-count', String(v)); this._animCount(el, v); } };
+    const unavailable = (...keys: string[]) => keys.forEach((key) => {
+      const el = this._page?.querySelector('[data-gh="' + key + '"]');
+      if (el) { el.textContent = 'n/a'; el.title = 'GitHub is unavailable. Try again after reloading.'; }
+    });
     fetch('https://api.github.com/users/zhugez', { signal: this._abort.signal }).then((r) => r.ok ? r.json() : null).then((u) => {
-      if (!u) return;
+      if (!u) { unavailable('repos', 'followers'); return; }
       if (typeof u.public_repos === 'number') set('repos', u.public_repos);
       if (typeof u.followers === 'number') set('followers', u.followers);
-    }).catch(() => {});
+    }).catch(() => unavailable('repos', 'followers'));
     fetch('https://api.github.com/users/zhugez/repos?per_page=100&sort=updated', { signal: this._abort.signal }).then((r) => r.ok ? r.json() : null).then((rs) => {
-      if (!Array.isArray(rs)) return;
+      if (!Array.isArray(rs)) { unavailable('stars'); return; }
       const stars = rs.reduce((a, b) => a + ((b && b.stargazers_count) || 0), 0);
       set('stars', stars);
-    }).catch(() => {});
+    }).catch(() => unavailable('stars'));
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._zoneIO) this._zoneIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._zoneIO) this._zoneIO.disconnect(); this._heroResize?.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._copyT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -456,7 +462,16 @@ export class ProfileRuntime {
   }
 
   // ---- stable refs & handlers (defined once) ----
-  pageRef = (el: any) => { this._page = el; this._applyTheme(el); };
+  pageRef = (el: HTMLElement) => {
+    this._page = el; this._applyTheme(el);
+    const hero = el.querySelector<HTMLElement>('.hero'), mascot = el.querySelector<HTMLElement>('.mascot');
+    if (hero && mascot) {
+      const align = () => el.style.setProperty('--mascot-home-y', mascot.offsetTop + 'px');
+      align();
+      this._heroResize = new ResizeObserver(align);
+      this._heroResize.observe(hero);
+    }
+  };
   sfxRef = (el: any) => { this._sfx = el; };
   curDotRef = (el: any) => { this._curDot = el; };
   curRingRef = (el: any) => { this._curRing = el; };
@@ -480,7 +495,18 @@ export class ProfileRuntime {
     cell.style.removeProperty('--spot-x');
     cell.style.removeProperty('--spot-y');
   };
-  onCopy = () => { try { navigator.clipboard && navigator.clipboard.writeText(this.props.handle ?? '@zhugez'); } catch (e) {} };
+  onCopy = async () => {
+    if (this._disposed) return;
+    clearTimeout(this._copyT);
+    this.setState({ copyStatus: '' });
+    try {
+      await navigator.clipboard.writeText(this.props.handle ?? '@zhugez');
+      if (!this._disposed) this.setState({ copyStatus: 'Handle copied' });
+    } catch {
+      if (!this._disposed) this.setState({ copyStatus: 'Could not copy. Copy this handle manually: ' + (this.props.handle ?? '@zhugez') });
+    }
+    if (!this._disposed) this._copyT = setTimeout(() => this.setState({ copyStatus: '' }), 5000);
+  };
   closeModal = () => { this._page?.querySelector('dialog[aria-label="Work detail"]')?.close(); this.setState({ modalIndex: null }); };
   mascotRef = (el: any) => { this._mascotEl = el; };
   _loadMascot = () => {

@@ -4,23 +4,38 @@ import { execFileSync } from 'node:child_process';
 const session = 'zhugez-works-regression';
 const url = process.argv[2] || 'http://127.0.0.1:4321/';
 const run = (...args) => {
-  const response = JSON.parse(execFileSync('agent-browser', ['--session', session, '--json', ...args], { encoding: 'utf8' }));
+  const response = JSON.parse(execFileSync('agent-browser', ['--session', session, '--json', ...args], { encoding: 'utf8', timeout: 65000 }));
   assert.equal(response.success, true, response.error || args.join(' '));
   return response.data;
 };
 const evaluate = (source) => run('eval', source).result;
-const ready = () => evaluate(`(async()=>{
-  for(let i=0;i<100;i++){
-    if(document.querySelectorAll('.work-color').length===3&&!document.querySelector('.boot'))return true;
-    await new Promise(resolve=>setTimeout(resolve,100));
+const ready = () => {
+  const started = Date.now(), deadline = started + 120000;
+  let lastError;
+  console.log('Waiting for three artworks and the loading screen to clear…');
+  // Poll outside the renderer: eager WebGL compilation can stall a CDP timer callback.
+  while (Date.now() < deadline) {
+    try {
+      if (evaluate("document.querySelectorAll('.work-color').length===3&&!document.querySelector('.boot')")) {
+        console.log('Artworks ready after ' + Math.round((Date.now() - started) / 1000) + 's');
+        return;
+      }
+    } catch (error) { lastError = error; }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
   }
-  throw new Error('Works did not become ready');
-})()`);
+  assert.fail('Works did not become ready within 120s' + (lastError ? ': ' + lastError.message : ''));
+};
+
+const checkHeroHome = () => {
+  const home = evaluate("({actual:document.querySelector('.mascot').offsetTop,measured:parseFloat(getComputedStyle(document.querySelector('.page')).getPropertyValue('--mascot-home-y'))})");
+  assert.ok(Math.abs(home.actual - home.measured) < 1, 'mascot intro follows its actual home: ' + JSON.stringify(home));
+};
 
 try {
   run('open', url);
   run('set', 'viewport', '1280', '800');
   ready();
+  checkHeroHome();
   run('snapshot', '-i');
   assert.equal(evaluate("document.querySelector('.page').style.getPropertyValue('--accent')"), 'hsl(226 72% 68%)');
   assert.equal(evaluate("getComputedStyle(document.querySelector('.page')).getPropertyValue('--bg')"), '#070a15');
@@ -39,11 +54,12 @@ try {
     const state = evaluate(`(()=>{const cell=document.querySelectorAll('.work-cell')[1];return {
       x:parseFloat(cell.style.getPropertyValue('--spot-x')),
       mask:getComputedStyle(cell.querySelector('.work-color')).maskImage,
-      filter:getComputedStyle(cell.querySelector('.work-base')).filter
+      filter:getComputedStyle(cell.querySelector('.work-base')).filter,
+      rect:cell.getBoundingClientRect().toJSON()
     }})()`);
     assert.ok(state.filter.includes('grayscale(1)'));
     assert.ok(state.mask.includes('radial-gradient'));
-    assert.ok(Math.abs(state.x - rect.width * fraction) < 2);
+    assert.ok(Math.abs(state.x - rect.width * fraction) < 2, JSON.stringify({ fraction, state, initial: rect }));
     masks.push(state.mask);
   }
   assert.notEqual(masks[0], masks[1]);
@@ -72,6 +88,7 @@ try {
   run('set', 'device', 'iPhone 15');
   run('open', url);
   ready();
+  checkHeroHome();
   assert.equal(evaluate("matchMedia('(hover:hover) and (pointer:fine)').matches"), false);
   assert.equal(evaluate("getComputedStyle(document.querySelector('.work-base')).filter"), 'none');
   assert.equal(evaluate("getComputedStyle(document.querySelector('.work-color')).display"), 'none');
