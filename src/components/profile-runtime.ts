@@ -153,7 +153,7 @@ export class ProfileRuntime {
         return;
       }
       if (k !== 'Escape') return;
-      if (this.state.gearOpen) { document.body.classList.remove('dc-modal-lock'); this.setState({ gearOpen: false }); if (this._lastFocus && this._lastFocus.focus) this._lastFocus.focus(); } else if (this.state.modalIndex != null) { this.setState({ modalIndex: null }); }
+      if (this.state.gearOpen) { document.body.classList.remove('dc-modal-lock'); this.setState({ gearOpen: false }); if (this._lastFocus && this._lastFocus.focus) this._lastFocus.focus(); } else if (this.state.modalIndex != null) { this.closeModal(); }
     };
     window.addEventListener('keydown', this._onKey);
     const loop = () => {
@@ -481,7 +481,7 @@ export class ProfileRuntime {
     cell.style.removeProperty('--spot-y');
   };
   onCopy = () => { try { navigator.clipboard && navigator.clipboard.writeText(this.props.handle ?? '@zhugez'); } catch (e) {} };
-  closeModal = () => this.setState({ modalIndex: null });
+  closeModal = () => { this._page?.querySelector('dialog[aria-label="Work detail"]')?.close(); this.setState({ modalIndex: null }); };
   mascotRef = (el: any) => { this._mascotEl = el; };
   _loadMascot = () => {
     const el = this._mascotEl;

@@ -9,6 +9,6 @@
 
 <dialog aria-label={label} style={'margin:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;color:inherit;' + style} {@attach open}
   oncancel={event => { event.preventDefault(); close(); }}
-  onpointerdown={event => { if (event.target === event.currentTarget) close(); }}>
+  onclick={event => { if (event.target === event.currentTarget) close(); }}>
   {@render children()}
 </dialog>

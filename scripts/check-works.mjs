@@ -54,9 +54,11 @@ try {
   run('press', 'Enter');
   run('snapshot', '-i');
   assert.equal(evaluate("!!document.querySelector('[aria-label=\"Work detail\"]')"), true);
+  assert.equal(evaluate(`(()=>{const i=document.querySelector('[aria-label="Work detail"] img'),b=i.getBoundingClientRect(),r=i.naturalWidth/i.naturalHeight;return Math.min(b.width,b.height*r)>i.naturalWidth})()`), true, 'the lightbox enlarges the artwork beyond thumbnail size');
   run('press', 'Escape');
   run('snapshot', '-i');
   assert.equal(evaluate("!!document.querySelector('[aria-label=\"Work detail\"]')"), false);
+  assert.equal(evaluate("document.activeElement===document.querySelectorAll('.work-cell')[1]"), true, 'closing restores focus to the artwork opener');
   evaluate("document.querySelector('[aria-label=\"Theme settings\"]').click()");
   evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='☀ Light').click()");
   assert.equal(evaluate("getComputedStyle(document.querySelector('.page')).getPropertyValue('--bg')"), '#eceaf7');
