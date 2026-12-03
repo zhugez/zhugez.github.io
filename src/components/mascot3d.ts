@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { toonify } from './toon';
 
 /** onReady is called once: the mascot drew its first frame, or it failed. */
 type MascotOptions = { base: URL; get: () => { playing: boolean }; onReady?: () => void };
@@ -41,7 +40,6 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   host.appendChild(canvas);
 
   const pivots: Record<string, THREE.Object3D> = {};
-  let ramp: THREE.DataTexture | undefined;
   let model: THREE.Object3D | undefined;
   let disposed = false, onScreen = false, running = false;
   let raf = 0, last = 0, accentKey = '';
@@ -149,17 +147,16 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   visibleObserver.observe(host);
   resize();
 
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('models/miku.glb', opts.base).href).then((gltf) => {
+  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('models/encore.glb', opts.base).href).then((gltf) => {
     if (disposed) { releaseModel(gltf.scene); return; }
     model = gltf.scene;
     for (const name of ['character', 'body', 'head', 'arm_l', 'arm_r', 'leg_l', 'leg_r', 'tail_l', 'tail_r']) {
       const node = model.getObjectByName(name);
-      if (!node) throw new Error('miku.glb is missing pivot ' + name);
+      if (!node) throw new Error('encore.glb is missing pivot ' + name);
       pivots[name] = node;
     }
     restY = pivots.character.position.y;
-    // Two tones, an ink line and a soft rim, as on the character of the studio.
-    ramp = toonify(model, { ramp: [150, 255], outline: 0.006, rim: 0x1c2a3d });
+    model.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.frustumCulled = false; });
     scene.add(model);
     draw(performance.now() / 1000);
     host.classList.add('is-3d');
@@ -167,13 +164,15 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   }).then(() => { if (!disposed) opts.onReady?.(); }).catch(() => { if (!disposed) { dispose(); opts.onReady?.(); } });
 
   function releaseModel(object: THREE.Object3D) {
+    const textures = new Set<THREE.Texture>();
     object.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       node.geometry.dispose();
       const material = node.material as THREE.MeshToonMaterial | THREE.MeshBasicMaterial;
-      material.map?.dispose();
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
       material.dispose();
     });
+    textures.forEach(texture => texture.dispose());
   }
 
   function dispose() {
@@ -187,7 +186,6 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
     resizeObserver.disconnect();
     visibleObserver.disconnect();
     if (model) releaseModel(model);
-    ramp?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
     canvas.remove();

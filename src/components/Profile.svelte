@@ -253,7 +253,7 @@
             <a class="outro-mail" href="mailto:dezzhuge@gmail.com">dezzhuge@gmail.com <span aria-hidden="true">↗</span></a>
           </section>
 
-          <div style="text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);padding:26px 0 6px;">© 2026 zhugez</div>
+          <div style="text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);padding:26px 0 6px;">© 2026 zhugez<br />Mascot: <a href="https://sketchfab.com/3d-models/encorenew1-1-wuthering-waves-7bfa0d20d0bd4422a35d56cef71e9de6" target="_blank" rel="noopener noreferrer" style="color:var(--t2);">Encore · ilyakardailskiy</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" style="color:var(--t2);">CC BY 4.0</a> · adapted for this site</div>
 
         </main>
 

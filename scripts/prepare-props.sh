@@ -21,5 +21,11 @@ blender -b --factory-startup --python scripts/blender/decor.py -- "$work/decor.g
 pack "$work/decor.glb" public/models/studio-decor.glb
 blender -b --factory-startup --python scripts/blender/character.py -- "$work/character.glb" | grep '^CHARACTER'
 pack "$work/character.glb" public/models/character.glb
-blender -b --factory-startup --python scripts/blender/miku.py -- "$work/miku.glb" "$work/miku.png" | grep '^CHARACTER'
-pack "$work/miku.glb" public/models/miku.glb
+blender -b --factory-startup --python scripts/blender/encore.py -- "$work/encore.glb" | grep '^MASCOT'
+pack "$work/encore.glb" public/models/encore.glb
+blender -b --factory-startup --python scripts/blender/miku-poster.py -- "$work/encore.glb" "$work/encore.png"
+python3 - "$work/encore.png" public/media/mascot-3d.webp <<'PY'
+import sys
+from PIL import Image
+Image.open(sys.argv[1]).save(sys.argv[2], quality=90)
+PY
