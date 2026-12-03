@@ -104,8 +104,11 @@ const SPEED = 1.5;
 const KEY = new THREE.Vector3(-5, 6, 2.5);
 const ROAM_GESTURES: Gesture[] = ['wave', 'stretch', 'inspect', 'cheer'];
 const SHADOW_MS = 500;
+const SWAY = [0.06, 0.05];
 // Rim light on the character, in linear RGB. It stands in for the cool glow of the screens.
 const RIM = new THREE.Color(0.12, 0.14, 0.26);
+// Added to the colour of the character in light and in shadow, so its shadows turn cool, not grey.
+const SHADE = new THREE.Color(0.2, 0.2, 0.33);
 // The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
 // The wall is at z = -1.88, the laptop lid reaches y = 0.96 and the record ledge starts at x = 1.43.
 const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
@@ -232,6 +235,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const accent = new THREE.Color(0x7d97ec), tint = new THREE.Color();
   const look = new THREE.Vector3(), lookGoal = new THREE.Vector3();
   let yaw = 0, yawGoal = 0, zoom = 1, zoomGoal = 1;
+  // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
+  const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
   let disposed = false, loaded = false, visible = false, slow = false;
   let frame = 0, drawn = 0, lastTime = 0, probeStart = 0, probeFrames = 0;
   let exposure = 1, pendantBase = 0, deskKeyBase = 0, camZone = -1, roamTimer = 0, roamUntil = 0, shadowAt = -Infinity;
@@ -283,10 +288,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     if (disposed) { release(gltf.scene); return; }
     // A skinned mesh keeps the bounds of its rest pose, so a raised arm could be culled.
     gltf.scene.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.frustumCulled = false; });
-    toonify(gltf.scene, { rim: RIM, outline: 0.0026 });
+    toonify(gltf.scene, { rim: RIM, outline: 0.0026, ramp: [120, 255] });
     gltf.scene.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshToonMaterial)) return;
-      node.material.emissive.copy(node.material.color).multiplyScalar(0.28);
+      node.material.emissive.copy(node.material.color).multiply(SHADE);
       node.material.emissiveMap = node.material.map;
     });
     player.add(gltf.scene);
@@ -374,7 +379,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   }
 
   function place() {
-    aim(yaw);
+    aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
   }
@@ -1166,6 +1171,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate)) busy = true;
     }
 
+    if (exploring || dragging || activity || focused || !animate) swayGoal.set(0, 0);
+    sway.lerp(swayGoal, animate ? 1 - Math.exp(-dt * 4) : 1);
+    if (sway.distanceToSquared(swayGoal) > 1e-7) busy = true;
+    else sway.copy(swayGoal);
     yaw += (yawGoal - yaw) * ease;
     zoom += (zoomGoal - zoom) * ease;
     lift += (liftGoal - lift) * ease;
@@ -1410,6 +1419,15 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       if (touch) tipTimer = window.setTimeout(() => tip.classList.remove('on'), 1800);
     }
   };
+  const onSway = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse' || !loaded || !visible || exploring || slow || motion.matches) return;
+    const box = host.getBoundingClientRect();
+    const x = THREE.MathUtils.clamp((event.clientX - box.left - box.width / 2) / innerWidth, -0.5, 0.5);
+    const y = THREE.MathUtils.clamp((event.clientY - box.top - box.height / 2) / innerHeight, -0.5, 0.5);
+    swayGoal.set(-x * SWAY[0] * 2, y * SWAY[1] * 2);
+    start();
+  };
+  window.addEventListener('pointermove', onSway, { passive: true });
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && focused && !exploring) focus(null);
   };
@@ -1833,6 +1851,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       canvas.removeEventListener('pointerenter', readAccent);
       canvas.removeEventListener('click', onClick);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointermove', onSway);
       STICK_EVENTS.forEach((type) => stickPad.removeEventListener(type, onStick as EventListener));
       stage.removeEventListener('click', onStageClick);
       goto.removeEventListener('change', onGoto);

@@ -128,53 +128,63 @@ def paint(name, width, height, width_mm, layers):
 
 
 def eye_image():
-    reach = 15.5
+    """The left eye of the character: the outer corner is at +x. The right eye mirrors it."""
+    reach = 16.0
     span = lambda x: np.clip(1 - (x / reach) ** 2, 0, 1)
-    top = lambda x: 8.6 * span(x) ** 0.55 + 0.05 * x - 1.0
-    bottom = lambda x: -6.6 * span(x) ** 0.9 + 0.02 * x - 0.4
+    top = lambda x: 7.6 * span(x) ** 0.5 + 0.07 * x - 1.0
+    bottom = lambda x: -5.6 * span(x) ** 0.85 + 0.03 * x - 0.4
     opening = lambda x, y: np.maximum.reduce([y - top(x), bottom(x) - y, np.abs(x) - reach])
-    iris = ellipse(0.4, 0.2, 7.2, 8.6)
+    iris = ellipse(0.3, 0.6, 7.0, 8.2)
+    at = lambda x: float(top(np.array(float(x))))
 
     def white(x, y):
         shade = sstep(-1.0, 4.5, y - top(x) + 5.0)[..., None]
-        return rgb("f6f3f1") * (1 - shade) + rgb("b9b3c4") * shade
+        return rgb("f7f4f2") * (1 - shade) + rgb("b3adc2") * shade
 
     def iris_fill(x, y):
-        low = sstep(-7.0, 6.0, -y)[..., None]
-        base = rgb("2a1710") * (1 - low) + rgb("a8683a") * low
-        rim = sstep(-1.2, 0.0, iris(x, y))[..., None]
-        return base * (1 - rim) + rgb("160c08") * rim
+        low = sstep(-7.5, 6.0, -y)[..., None]
+        base = rgb("26150f") * (1 - low) + rgb("b0703c") * low
+        spokes = (0.5 + 0.5 * np.sin(np.arctan2(y - 0.6, x - 0.3) * 22))[..., None] * 0.07
+        rim = sstep(-1.3, 0.0, iris(x, y))[..., None]
+        return (base + spokes * rgb("d9a060")) * (1 - rim) + rgb("140a07") * rim
 
-    lash_top = lambda x: top(x) + 1.3 + 1.7 * sstep(2, 15, x) + 0.5 * sstep(8, 15, -x)
+    lash_top = lambda x: top(x) + 1.2 + 1.9 * sstep(2, 16, x) + 0.5 * sstep(8, 16, -x)
     lash = lambda x, y: np.maximum.reduce([y - lash_top(x), top(x) - 0.7 - y, np.abs(x + 0.2) - (reach + 0.9)])
-    return paint("eye", 256, 192, 42.0, [
+    return paint("eye", 512, 384, 42.0, [
+        (curve(lambda x: top(x) + 2.6, -11.0, 15.0, 1.7, 2.0), "d7a590", 0.4),
         (opening, white, 1.0),
         (both(opening, iris), iris_fill, 1.0),
-        (both(opening, ellipse(0.4, -4.2, 4.8, 2.8)), "d49a5c", 0.55),
-        (both(opening, ellipse(0.4, 0.8, 2.9, 3.8)), "0e0706", 1.0),
-        (both(opening, ellipse(-3.0, 3.8, 2.3, 1.7)), "ffffff", 1.0),
-        (both(opening, ellipse(3.6, -3.4, 1.0, 0.9)), "ffffff", 0.9),
-        (curve(bottom, 3.0, 14.5, 0.25, 0.45), "6b4038", 0.85),
-        (curve(lambda x: top(x) + 4.6 - 0.02 * x * x * 0.5, -9.0, 11.0, 0.3, 0.35), "c08a78", 0.75),
-        (lash, "17100e", 1.0),
-        (stroke(13.0, float(top(np.array(13.0))) + 1.4, 19.3, float(top(np.array(15.0))) + 3.9, 1.6, 0.15), "17100e", 1.0),
-        (stroke(11.0, float(top(np.array(11.0))) + 2.2, 15.2, float(top(np.array(11.0))) + 5.6, 0.9, 0.1), "17100e", 1.0),
+        (both(opening, ellipse(0.3, -3.9, 4.9, 3.0)), "dba060", 0.6),
+        (both(opening, ellipse(0.3, -5.9, 3.4, 1.2)), "f4c98c", 0.7),
+        (both(opening, ellipse(0.3, 1.0, 2.9, 3.8)), "0d0706", 1.0),
+        (both(opening, iris, lambda x, y: 3.2 - y), "0d0706", 0.5),
+        (both(opening, ellipse(-3.0, 3.6, 2.4, 1.8)), "ffffff", 1.0),
+        (both(opening, ellipse(3.5, -3.2, 1.0, 0.9)), "ffffff", 0.9),
+        (curve(bottom, 2.0, 15.0, 0.22, 0.5), "5d362f", 0.9),
+        (curve(lambda x: top(x) + 4.4 - 0.008 * x * x, -9.5, 12.0, 0.26, 0.34), "b98170", 0.8),
+        (lash, "150e0c", 1.0),
+        (stroke(13.5, at(13.5) + 1.5, 20.0, at(15.5) + 4.2, 1.7, 0.12), "150e0c", 1.0),
+        (stroke(11.5, at(11.5) + 2.4, 16.2, at(11.5) + 6.0, 0.95, 0.1), "150e0c", 1.0),
+        (stroke(8.0, at(8.0) + 2.4, 11.0, at(8.0) + 5.2, 0.7, 0.08), "150e0c", 1.0),
+        (stroke(-15.2, at(-15.2) + 0.4, -17.2, at(-15.2) - 1.3, 0.45, 0.1), "150e0c", 0.9),
     ])
 
 
 def brow_image():
-    return paint("brow", 256, 64, 40.0, [(curve(lambda x: 0.045 * x - 0.004 * x * x + 0.3, -15.0, 16.0, 1.9, 0.4, 18), "1d1614", 0.95)])
+    return paint("brow", 256, 64, 40.0, [(curve(lambda x: 0.07 * x - 0.003 * x * x + 0.2, -15.5, 16.5, 2.3, 0.45, 18), "1a1412", 0.96)])
 
 
 def mouth_image():
     return paint("mouth", 128, 48, 20.0, [
-        (curve(lambda x: 0.012 * x * x - 0.3, -5.6, 5.6, 0.32, 0.32), "9b5a55", 0.95),
-        (stroke(-1.6, -2.2, 1.6, -2.2, 0.45, 0.45), "e2a79b", 0.6),
+        (curve(lambda x: 0.014 * x * x - 0.35, -5.4, 5.4, 0.3, 0.3), "8f4f4b", 0.95),
+        (stroke(-5.4, 0.06, -6.3, 0.5, 0.3, 0.1), "8f4f4b", 0.9),
+        (stroke(5.4, 0.06, 6.3, 0.5, 0.3, 0.1), "8f4f4b", 0.9),
+        (stroke(-1.8, -2.3, 1.8, -2.3, 0.5, 0.5), "e0a195", 0.55),
     ])
 
 
 def nose_image():
-    return paint("nose", 32, 48, 6.0, [(stroke(0.6, 2.6, 0.2, -2.4, 0.5, 0.75), "d99f8c", 0.75)])
+    return paint("nose", 32, 48, 6.0, [(stroke(-0.9, -1.9, 0.9, -1.9, 0.45, 0.45), "d2947f", 0.7), (stroke(1.1, 2.4, 0.9, -0.6, 0.3, 0.4), "dba592", 0.5)])
 
 
 def hair_image():
@@ -187,7 +197,7 @@ def hair_image():
     grid_v, grid_c = np.meshgrid(v, column, indexing="ij")
     band = np.exp(-(((grid_v - 0.40 - 0.035 * grid_c) / 0.055) ** 2))
     value = 0.62 + 0.10 * grid_c + 0.95 * band + 0.55 * sstep(0.62, 1.0, grid_v) - 0.25 * (1 - sstep(0.0, 0.2, grid_v))
-    base = rgb("1a1a22")
+    base = rgb("18181e")
     color = np.clip(base[None, None, :] * value[..., None] + np.array([0.02, 0.02, 0.05])[None, None, :] * band[..., None], 0, 1)
     pixels = np.dstack([color, np.ones((height, width))])[::-1].astype(np.float32)
     image = bpy.data.images.new("hair", width, height, alpha=False)
@@ -200,6 +210,7 @@ def hair_image():
 
 M = {
     "skin": material("skin", "f4d6c3"),
+    "neck": material("skin_neck", "e0b8a2"),
     "hair": material("hair", "ffffff", image=hair_image()),
     "jacket": material("jacket", "16171c"),
     "jacket_trim": material("jacket_trim", "25272f"),
@@ -350,7 +361,8 @@ for side, s in (("l", 1), ("r", -1)):
     loft(f"jeans_leg_{side}", [
         ((x * 0.94, 0.0, 0.066), 0.044, 0.046, 1.0), ((x * 0.94, 0.0, 0.074), 0.049, 0.051, 1.0), ((x * 0.94, 0.0, 0.092), 0.045, 0.047, 1.0),
         ((x * 0.94, 0.0, 0.108), 0.050, 0.051, 1.0), ((x * 0.95, 0.0, 0.128), 0.045, 0.046, 1.0), ((x * 0.96, 0.002, 0.26), 0.048, 0.05, 1.0),
-        ((x * 0.98, 0.004, 0.39), 0.054, 0.057, 1.0), ((x, -0.004, KNEE), 0.056, 0.06, 1.0), ((x, 0.0, 0.54), 0.059, 0.063, 1.0),
+        ((x * 0.98, 0.004, 0.39), 0.054, 0.057, 1.0), ((x * 0.99, 0.0, KNEE - 0.03), 0.053, 0.056, 1.0), ((x, -0.005, KNEE), 0.057, 0.061, 1.0),
+        ((x, -0.002, KNEE + 0.028), 0.0545, 0.058, 1.0), ((x, 0.0, 0.54), 0.059, 0.063, 1.0),
         ((x, 0.002, 0.70), 0.065, 0.072, 1.0), ((x, 0.004, 0.85), 0.07, 0.08, 0.95), ((x, 0.006, 0.94), 0.068, 0.082, 0.9),
     ], M["jeans"], leg_weights, 20)
     foot = f"knee_{side}"
@@ -368,30 +380,43 @@ for side, s in (("l", 1), ("r", -1)):
         box(f"lace_{side}_{i}", (x, -0.035 - 0.026 * i, 0.117 - 0.011 * i), (0.021, 0.0045, 0.003), M["sole"], foot, (0.42, 0, 0))
     box(f"air_{side}", (x + 0.05 * s, 0.035, 0.019), (0.003, 0.034, 0.009), M["air"], foot)
     box(f"heel_tab_{side}", (x, 0.079, 0.085), (0.012, 0.004, 0.022), M["air"], foot)
+    for edge in (1, -1):
+        box(f"panel_{side}_{edge}", (x + 0.0475 * edge, -0.055, 0.062), (0.0025, 0.05, 0.011), M["sole"], foot, (0.16, 0, -0.03 * edge))
+        box(f"stripe_{side}_{edge}", (x + 0.049 * edge, -0.03, 0.07), (0.0025, 0.03, 0.005), M["air"], foot, (0.5, 0, -0.03 * edge))
 
 # ---- torso: tee, then the hoodie as an open shell over it ----
 TORSO = (0, 0.008)
-loft("tee", [((*TORSO, 0.95), 0.126, 0.086, 0.8), ((*TORSO, 1.08), 0.116, 0.08, 0.85), ((*TORSO, 1.22), 0.132, 0.09, 0.8),
+loft("tee", [((*TORSO, 0.868), 0.146, 0.103, 0.8), ((*TORSO, 0.886), 0.147, 0.104, 0.8), ((*TORSO, 0.906), 0.141, 0.099, 0.8), ((*TORSO, 0.95), 0.126, 0.086, 0.8), ((*TORSO, 1.08), 0.116, 0.08, 0.85), ((*TORSO, 1.22), 0.132, 0.09, 0.8),
              ((*TORSO, 1.33), 0.142, 0.094, 0.78), ((*TORSO, 1.40), 0.136, 0.086, 0.8), ((*TORSO, 1.447), 0.095, 0.07, 0.9),
              ((*TORSO, 1.474), 0.052, 0.052, 1.0)], M["tee"], "body", 28)
 loft("tee_collar", [((0, 0.006, 1.462), 0.052, 0.051, 1.0), ((0, 0.006, 1.476), 0.048, 0.048, 1.0), ((0, 0.006, 1.482), 0.043, 0.044, 1.0)],
      M["tee"], "body", 20, caps=(False, False))
 loft("neck", [((0, 0.01, 1.44), 0.041, 0.042, 1.0), ((0, 0.008, 1.49), 0.037, 0.039, 1.0), ((0, 0.004, 1.548), 0.036, 0.04, 1.0)],
-     M["skin"], blend("body", "head", 1.47, 1.53), 16)
+     M["neck"], blend("body", "head", 1.47, 1.53), 16)
 # (height, half width, half depth, squareness, half angle of the open front)
 HOODIE = [(0.918, 0.152, 0.112, 0.8, 12), (0.97, 0.158, 0.116, 0.8, 12), (1.08, 0.15, 0.11, 0.82, 13), (1.22, 0.164, 0.116, 0.8, 15),
           (1.33, 0.17, 0.118, 0.8, 18), (1.40, 0.156, 0.106, 0.86, 23), (1.45, 0.104, 0.082, 0.95, 33), (1.488, 0.072, 0.068, 1.0, 46)]
-ROWS = [tuple(a + (b - a) * t for a, b in zip(low, high)) for low, high in zip(HOODIE, HOODIE[1:]) for t in (0, 1 / 3, 2 / 3)] + [HOODIE[-1]]
+ROWS = [tuple(a + (b - a) * t for a, b in zip(low, high)) for low, high in zip(HOODIE, HOODIE[1:]) for t in (0, 0.2, 0.4, 0.6, 0.8)] + [HOODIE[-1]]
+
+
+def hoodie_at(angle, z, grow=0.0):
+    """A point on the hoodie: angle in degrees from the front toward the left hand. Loose cloth folds above the hem."""
+    low, high = next(((a, b) for a, b in zip(HOODIE, HOODIE[1:]) if a[0] <= z <= b[0]), (HOODIE[-2], HOODIE[-1]))
+    t = min(1.0, max(0.0, (z - low[0]) / (high[0] - low[0])))
+    _, w, d, p, _ = (a + (b - a) * t for a, b in zip(low, high))
+    turn = math.radians(angle)
+    fold = 0.003 * math.sin(z * 62 + 2.2 * math.sin(turn * 2)) * step(0.94, 1.02, z) * (1 - step(1.16, 1.3, z))
+    fold += 0.002 * math.sin(z * 40 + turn * 3) * step(1.2, 1.3, z) * (1 - step(1.36, 1.42, z)) * abs(math.sin(turn))
+    return Vector((TORSO[0] + (w + grow + fold) * spow(math.sin(turn), p), TORSO[1] - (d + grow + fold) * spow(math.cos(turn), p), z))
 
 
 def shell(name, mat, arc_of, n, grow=0.0, thick=0.007):
     """One open sheet around the torso. The open angle changes with the height, so each row has its own arc."""
     verts, faces = [], []
-    for z, w, d, p, gap in ROWS:
+    for z, _, _, _, gap in ROWS:
         start, end = arc_of(gap)
         for k in range(n + 1):
-            angle = math.radians(start + (end - start) * k / n)
-            verts.append(Vector((TORSO[0] + (w + grow) * spow(math.sin(angle), p), TORSO[1] - (d + grow) * spow(math.cos(angle), p), z)))
+            verts.append(hoodie_at(start + (end - start) * k / n, z, grow))
     for row in range(len(ROWS) - 1):
         for k in range(n):
             a = row * (n + 1) + k
@@ -405,7 +430,7 @@ def shell(name, mat, arc_of, n, grow=0.0, thick=0.007):
     return sheet
 
 
-shell("hoodie", "jacket", lambda gap: (gap, 360 - gap), 40)
+shell("hoodie", "jacket", lambda gap: (gap, 360 - gap), 48)
 shell("hoodie_tape_l", "jacket_trim", lambda gap: (gap, gap + 3.6), 2, 0.003, 0.004)
 shell("hoodie_tape_r", "jacket_trim", lambda gap: (360 - gap - 3.6, 360 - gap), 2, 0.003, 0.004)
 shell("hoodie_zip_l", "metal", lambda gap: (gap - 0.9, gap + 0.5), 1, 0.006, 0.003)
@@ -421,7 +446,11 @@ for side, s in (("l", 1), ("r", -1)):
     tube(f"drawstring_{side}", [(0.05 * s, -0.062, 1.462), (0.054 * s, -0.104, 1.42), (0.056 * s, -0.124, 1.33), (0.058 * s, -0.128, 1.25)],
          0.004, M["string"], "body")
     tube(f"aglet_{side}", [(0.058 * s, -0.128, 1.25), (0.058 * s, -0.129, 1.228)], 0.0052, M["metal"], "body")
+    ellipsoid(f"eyelet_{side}", (0.05 * s, -0.064, 1.462), (0.0065, 0.004, 0.0065), M["metal"], "body", 8, 6)
+    tube(f"pocket_{side}", [hoodie_at(s * (20 + 30 * t), 1.108 - 0.105 * t, 0.009) for t in (0, 0.25, 0.5, 0.75, 1)], 0.0042, M["jacket_trim"], "body", 6)
     tube(f"necklace_{side}", [(0.04 * s, -0.046, 1.472), (0.022 * s, -0.086, 1.41), (0.0, -0.093, 1.372)], 0.0018, M["cord"], "body", 6)
+tube("chest_zip", [hoodie_at(37, 1.3, 0.0085), hoodie_at(37, 1.265, 0.0085), hoodie_at(37, 1.23, 0.0085)], 0.0026, M["metal"], "body", 6)
+box("zip_pull", hoodie_at(12.4, 0.975, 0.011), (0.004, 0.003, 0.011), M["metal"], "body")
 box("pendant", (0, -0.095, 1.358), (0.012, 0.004, 0.014), M["cord"], "body")
 box("pendant_mark", (0, -0.0995, 1.358), (0.006, 0.0006, 0.002), M["print"], "body")
 for name, centre, half, turn in (("prompt_a", (0.086, -0.1115, 1.342), (0.009, 0.002, 0.0026), (0, 0.6, 0)), ("prompt_b", (0.086, -0.1115, 1.332), (0.009, 0.002, 0.0026), (0, -0.6, 0)),
@@ -444,14 +473,18 @@ for side, s in (("l", 1), ("r", -1)):
          0.0026, M["piping"], arm, 6)
     loft(f"forearm_{side}", [((0.179 * s, -0.004, 0.99), 0.03, 0.032, 1.0), ((0.181 * s, -0.005, 0.94), 0.027, 0.028, 1.0),
                              ((0.182 * s, -0.006, 0.895), 0.02, 0.025, 1.0), ((0.182 * s, -0.006, 0.878), 0.0175, 0.024, 1.0)], M["skin"], elbow, 14)
-    loft(f"hand_{side}", [((0.182 * s, -0.006, 0.882), 0.016, 0.023, 1.0), ((0.182 * s, -0.009, 0.855), 0.014, 0.034, 0.85), ((0.181 * s, -0.011, 0.82), 0.013, 0.035, 0.8),
-                          ((0.178 * s, -0.013, 0.785), 0.011, 0.032, 0.8), ((0.174 * s, -0.014, 0.752), 0.009, 0.027, 0.85), ((0.17 * s, -0.015, 0.728), 0.006, 0.018, 1.0)],
-         M["skin"], elbow, 14)
-    tube(f"thumb_{side}", [(0.18 * s, -0.034, 0.855), (0.176 * s, -0.05, 0.828), (0.172 * s, -0.056, 0.8)], [0.0105, 0.009, 0.006], M["skin"], elbow)
+    loft(f"palm_{side}", [((0.182 * s, -0.006, 0.882), 0.015, 0.023, 1.0), ((0.182 * s, -0.009, 0.858), 0.014, 0.033, 0.85), ((0.181 * s, -0.011, 0.83), 0.013, 0.037, 0.8),
+                          ((0.181 * s, -0.011, 0.804), 0.0125, 0.038, 0.8)], M["skin"], elbow, 14)
+    for finger, y, length, radius in (("index", -0.0295, 0.066, 0.0083), ("middle", -0.0105, 0.074, 0.0086), ("ring", 0.008, 0.068, 0.008), ("pinky", 0.0255, 0.054, 0.0072)):
+        base = Vector((0.181 * s, -0.011 + y, 0.808))
+        tube(f"{finger}_{side}", [base, base + Vector((-0.004 * s, -0.001, -0.42 * length)), base + Vector((-0.012 * s, -0.003, -0.78 * length)),
+                                  base + Vector((-0.022 * s, -0.005, -length))], [radius, radius * 0.95, radius * 0.85, radius * 0.55], M["skin"], elbow, 7)
+    tube(f"thumb_{side}", [(0.18 * s, -0.034, 0.856), (0.176 * s, -0.05, 0.83), (0.169 * s, -0.057, 0.802)], [0.0105, 0.009, 0.0055], M["skin"], elbow, 7)
 loft("wristband", [((-0.182, -0.006, 0.9), 0.021, 0.026, 1.0), ((-0.182, -0.006, 0.914), 0.022, 0.027, 1.0), ((-0.182, -0.006, 0.928), 0.022, 0.027, 1.0)],
      M["band"], "elbow_r", 14, caps=(False, False), solid=0.003)
+box("buckle", (-0.2065, -0.006, 0.914), (0.002, 0.008, 0.007), M["metal"], "elbow_r")
 
-# ---- head: a narrow anime face. The shading normals come from a sphere, so no shadow breaks the face. ----
+# ---- head: a narrow anime face. Its shading normals point mostly forward, so the face is all in light or all in shade, as in cel animation. ----
 HEAD = Vector((0, -0.004, (CROWN + CHIN) / 2))
 HALF = (CROWN - CHIN) / 2
 
@@ -463,12 +496,18 @@ def face_point(unit):
     if unit.y < 0:
         y = y * (0.93 + 0.07 * up) + 0.016 * down ** 2 * unit.y
     z = unit.z * HALF
-    y -= 0.0055 * math.exp(-((x / 0.011) ** 2 + ((z + 0.05) / 0.017) ** 2))  # nose
+    bump = lambda depth, wide, height, tall: depth * math.exp(-((x / wide) ** 2 + ((z - height) / tall) ** 2))
+    if unit.y < 0:  # heights are measured from the middle of the head
+        y -= bump(0.0095, 0.0085, -0.0535, 0.011)                                      # tip of the nose
+        y -= bump(0.0045, 0.0065, -0.03, 0.022)                                        # bridge
+        y -= bump(0.0022, 0.016, -0.079, 0.006)                                        # lips
+        y -= bump(0.0035, 0.02, -0.106, 0.012)                                         # chin
+        y += bump(0.0018, 0.012, -0.022, 0.012) * (1 if abs(x) > 0.02 else 0)          # eye sockets
     return HEAD + Vector((x, y, z))
 
 
-face = ellipsoid("face", HEAD, None, M["skin"], "head", 48, 32, shape=face_point)
-face.data.normals_split_custom_set_from_vertices([tuple(((v.co - HEAD - Vector((0, 0.02, 0))).normalized() + Vector((0, -0.9, 0.25))).normalized()) for v in face.data.vertices])
+face = ellipsoid("face", HEAD, None, M["skin"], "head", 88, 46, shape=face_point)
+face.data.normals_split_custom_set_from_vertices([tuple(((v.co - HEAD - Vector((0, 0.02, 0))).normalized() * 0.3 + Vector((0, -0.9, 0.3))).normalized()) for v in face.data.vertices])
 skull = BVHTree.FromPolygons([tuple(v.co) for v in face.data.vertices], [tuple(p.vertices) for p in face.data.polygons])
 for side, s in (("l", 1), ("r", -1)):
     ellipsoid(f"ear_{side}", (0.0775 * s, 0.014, 1.627), (0.008, 0.016, 0.03), M["skin"], "head", 10, 8)
@@ -491,10 +530,10 @@ def decal(name, mat, x, z, width, height, mirror=False, nx=8, nz=6, lift=0.0014)
 
 
 for side, s in (("l", 1), ("r", -1)):
-    decal(f"eye_{side}", M["eye"], EYE_X * s, EYE_Z + 0.001, 0.047, 0.03525, mirror=s < 0)
-    decal(f"brow_{side}", M["brow"], (EYE_X + 0.001) * s, EYE_Z + 0.0275, 0.04, 0.01, mirror=s < 0, nz=2, lift=0.0016)
+    decal(f"eye_{side}", M["eye"], EYE_X * s, EYE_Z + 0.001, 0.047, 0.03525, mirror=s < 0, nx=10, nz=8)
+    decal(f"brow_{side}", M["brow"], (EYE_X + 0.001) * s, EYE_Z + 0.0262, 0.041, 0.01025, mirror=s < 0, nz=2, lift=0.0016)
 decal("mouth", M["mouth"], 0, CHIN + 0.039, 0.02, 0.0075, nz=2)
-decal("nose", M["nose"], 0.003, CHIN + 0.063, 0.005, 0.0075, nx=2, nz=2)
+decal("nose", M["nose"], 0.0, CHIN + 0.062, 0.006, 0.009, nx=4, nz=4, lift=0.0009)
 
 # ---- hair: pointed strands over a cap, parted to the right of the centre ----
 CAP = Vector((0, 0.012, 1.655)), Vector((0.088, 0.104, 0.108))
@@ -516,10 +555,11 @@ ellipsoid("hair_cap", CAP[0], CAP[1], M["hair"], "head", 32, 20, keep=hairline)
 strands = 0
 
 
-def strand(path, width, thick=0.3, steps=13):
+def strand(path, width, thick=0.3, steps=13, wave=0.22):
     """A pointed ribbon with a ridge, along a Bezier path of cap coordinates (lon, lat, r)."""
     global strands
     control = [on_cap(*p) for p in path]
+    phase = random.uniform(0, 6.28)
 
     def at(t):
         level = control
@@ -535,6 +575,7 @@ def strand(path, width, thick=0.3, steps=13):
         out = (out - along * out.dot(along)).normalized()
         across = along.cross(out)
         half = width * (0.55 + 0.45 * step(0, 0.3, t)) * (1 - t ** 2.4) + 0.0004
+        point = point + across * width * wave * math.sin(t * 6.5 + phase) * step(0.1, 0.5, t)
         for du, dn, u in ((-1, 0, 0.0), (0, 1, 0.5), (1, 0, 1.0), (0, -0.35, 0.5)):
             verts.append(point + across * half * du + out * half * thick * dn)
             uvs.append((u, t))
@@ -560,14 +601,21 @@ for s in (1, -1):  # sides, over the temples and the top of the ears
 for i in range(13):  # crown: strands fall away from the parting in every direction
     lon = PART + 14 + i * 27.5 + jit(6)
     strand([(PART, 84, 1.0), (lon, 70, 1.13), (lon + jit(8), 48, 1.17), (lon + jit(10), 26 + jit(8), 1.2)], 0.038)
-# fringe: left of the parting it sweeps to the left, right of it to the right. Tips stop above the eyes, one falls between them.
-FRINGE = [(PART + 4, 6, 14, 0.028), (PART + 10, 20, 8, 0.032), (PART + 18, 36, 6, 0.034), (PART + 26, 52, 0, 0.034), (PART + 34, 68, -10, 0.032),
-          (PART + 6, 12, -4, 0.02), (PART - 4, -22, 12, 0.028), (PART - 10, -36, 6, 0.032), (PART - 18, -50, 2, 0.034), (PART - 26, -66, -8, 0.032),
-          (PART - 2, -8, 2, 0.018), (PART + 14, 28, 16, 0.022), (PART - 14, -44, 14, 0.022)]
+for i in range(11):  # under layer of the crown: shorter, it fills the gaps
+    lon = PART + i * 32.7 + jit(8)
+    strand([(PART, 80, 1.0), (lon, 62, 1.08), (lon + jit(8), 44, 1.11), (lon + jit(10), 30 + jit(6), 1.12)], 0.03)
+# fringe: left of the parting it sweeps to the left, right of it to the right. The tips stop above the brows so the eyes show
+# from the high camera of the room. Only the locks over the temples fall lower.
+FRINGE = [(PART + 4, 6, 20, 0.028), (PART + 10, 20, 16, 0.032), (PART + 18, 36, 12, 0.034), (PART + 26, 52, 4, 0.034), (PART + 34, 68, -10, 0.032),
+          (PART + 6, 12, 8, 0.018), (PART - 4, -22, 18, 0.028), (PART - 10, -36, 13, 0.032), (PART - 18, -50, 8, 0.034), (PART - 26, -66, -8, 0.032),
+          (PART - 2, -8, 11, 0.018), (PART + 14, 28, 22, 0.022), (PART - 14, -44, 20, 0.022), (PART + 22, 44, 16, 0.02), (PART - 22, -58, 14, 0.02)]
 for root, tip, lat, width in FRINGE:
-    strand([(root + jit(2), 72, 1.0), ((root + tip) / 2 + jit(3), 50, 1.16), (tip + jit(3), 26, 1.2), (tip + jit(4), lat + jit(3), 1.14)], width, 0.28, 14)
-for lon, lat in ((40, 70), (-70, 66), (150, 72), (-150, 60)):  # loose tufts break the outline
-    strand([(lon, lat, 1.0), (lon + 14, lat + 6, 1.22), (lon + 34, lat - 2, 1.3)], 0.016, 0.4, 8)
+    strand([(root + jit(2), 72, 1.0), ((root + tip) / 2 + jit(3), 52, 1.12), (tip + jit(3), 32, 1.13), (tip + jit(4), lat + jit(3), 1.09)], width, 0.28, 14)
+for i in range(8):  # short locks at the hairline, under the fringe
+    lon = -56 + i * 16 + jit(4)
+    strand([(lon, 60, 1.0), (lon + jit(4), 46, 1.07), (lon + jit(5), 30 + jit(4), 1.06)], 0.028, 0.25, 9)
+for lon, lat in ((40, 70), (-70, 66), (150, 72), (-150, 60), (100, 50), (-110, 46)):  # loose tufts break the outline
+    strand([(lon, lat, 1.0), (lon + 14, lat + 6, 1.22), (lon + 34, lat - 2, 1.3)], 0.016, 0.4, 8, 0.0)
 
 # ---- laptop under the right arm: its own node, so the app can hide it ----
 frame = Matrix.Translation((-0.246, -0.02, 0.885)) @ Euler((0.3, 0.12, 0.3)).to_matrix().to_4x4()
@@ -589,15 +637,31 @@ if (laptop_mesh.polygons[6].normal.dot(frame.to_3x3() @ -X)) < 0:
 laptop = bpy.data.objects.new("laptop", laptop_mesh)
 collection.objects.link(laptop)
 
+# ---- a relaxed stance, baked into the bind pose: arms a little away from the body, forearms forward, feet apart ----
+RELAX = {"arm_l": Euler((0.07, -0.075, 0)), "arm_r": Euler((0.07, 0.075, 0)), "elbow_l": Euler((-0.3, 0, 0.0)), "elbow_r": Euler((-0.3, 0, 0.0)),
+         "leg_l": Euler((0, -0.035, 0)), "leg_r": Euler((0, 0.035, 0))}
+STANCE = {}
+
+
+def relaxed(name):
+    if name not in STANCE:
+        head, parent = JOINTS[name]
+        turn = Matrix.Translation(head) @ RELAX.get(name, Euler()).to_matrix().to_4x4() @ Matrix.Translation(-Vector(head))
+        STANCE[name] = (relaxed(parent) @ turn) if parent else turn
+    return STANCE[name]
+
+
+POSED = {name: (relaxed(parent) @ Vector(head) if parent else Vector(head)) for name, (head, parent) in JOINTS.items()}
+
 # ---- rig: bones that point up, one mesh skinned to them ----
 rig = bpy.data.objects.new("rig", bpy.data.armatures.new("rig"))
 collection.objects.link(rig)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.mode_set(mode="EDIT")
-for name, (head, parent) in JOINTS.items():
+for name, (_, parent) in JOINTS.items():
     bone = rig.data.edit_bones.new(name)
-    bone.head = head
-    bone.tail = Vector(head) + Vector((0, 0, 0.06))
+    bone.head = POSED[name]
+    bone.tail = POSED[name] + Vector((0, 0, 0.06))
     bone.roll = 0
     if parent:
         bone.parent = rig.data.edit_bones[parent]
@@ -611,12 +675,19 @@ for obj in PARTS:
         with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj]):
             bpy.ops.object.modifier_apply(modifier=mod.name)
     rule = WEIGHTS[obj.name]
+    moved = []
     for vert in obj.data.vertices:
         shares = {rule: 1.0} if isinstance(rule, str) else rule(vert.co)
         total = sum(shares.values())
         for bone, share in shares.items():
             if share > 1e-4:
                 (obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)).add([vert.index], share / total, "REPLACE")
+        moved.append(sum(((relaxed(bone) @ vert.co) * (share / total) for bone, share in shares.items()), Vector()))
+    if obj is not face:  # the head does not move, and the face keeps its own normals
+        for vert, co in zip(obj.data.vertices, moved):
+            vert.co = co
+for vert in laptop_mesh.vertices:
+    vert.co = relaxed("elbow_r") @ vert.co
 laptop.vertex_groups.new(name="elbow_r").add(list(range(len(laptop_mesh.vertices))), 1.0, "REPLACE")
 skinned = [obj for obj in PARTS if obj is not face]
 with bpy.context.temp_override(active_object=skinned[0], object=skinned[0], selected_objects=skinned, selected_editable_objects=skinned):

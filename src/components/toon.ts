@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
-/** rim: light on the edge that turns away from the camera. outline: width in metres of a dark hull behind each lit mesh. */
-export type ToonLook = { rim?: THREE.ColorRepresentation; outline?: number };
+/** rim: light on the edge that turns away from the camera. outline: width in metres of a dark hull behind each lit mesh.
+ *  ramp: the light levels of the cel bands, dark to bright, 0 to 255. Two levels give the hard shadow edge of anime. */
+export type ToonLook = { rim?: THREE.ColorRepresentation; outline?: number; ramp?: number[] };
 
 // Dark cloth keeps its outline in a dark room.
 function rimLight(material: THREE.MeshToonMaterial, color: { value: THREE.Color }) {
@@ -33,7 +34,8 @@ function hull(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>, wi
 }
 
 export function toonify(root: THREE.Object3D, look: ToonLook = {}) {
-  const ramp = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
+  const levels = look.ramp ?? [90, 170, 255];
+  const ramp = new THREE.DataTexture(new Uint8Array(levels), levels.length, 1, THREE.RedFormat);
   ramp.needsUpdate = true;
   const rimColor = look.rim === undefined ? null : { value: new THREE.Color(look.rim) };
   const lit: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>[] = [];

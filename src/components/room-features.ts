@@ -7,5 +7,6 @@ import { ledsyncFeature } from './feature-ledsync';
 import { desktopFeature } from './feature-desktop';
 import { drawerFeature } from './feature-drawer';
 import { backpackFeature } from './feature-backpack';
+import { ambienceFeature } from './feature-ambience';
 
-export const FEATURES: FeatureFactory[] = [turntableFeature, lampFeature, propsFeature, wallartFeature, ledsyncFeature, desktopFeature, drawerFeature, backpackFeature];
+export const FEATURES: FeatureFactory[] = [turntableFeature, lampFeature, propsFeature, wallartFeature, ledsyncFeature, desktopFeature, drawerFeature, backpackFeature, ambienceFeature];
