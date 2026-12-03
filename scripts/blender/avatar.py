@@ -1,6 +1,9 @@
 """Build the studio avatar: a young developer in a black zip hoodie, white tee, black slim jeans and white sneakers, after
-assets/avatar/reference.png, drawn in the manner of an anime game character: one skinned mesh, a narrow face with painted eyes,
-hair made of pointed strands, and cel shading in the web app.
+assets/avatar/reference.png, drawn in the manner of an anime game character: one skinned mesh, a narrow face with painted skin
+and eyes, hair made of thick pointed locks, and cel shading in the web app.
+
+The figure (see "figure" below) follows ratios measured on rigged character models of that style: about 8 heads tall, the hip
+joint at 55 % of the height, the knee at 31 %, hair about 1.4 times as wide as the face. Only ratios come from those models.
 
 Usage: blender -b --factory-startup --python scripts/blender/avatar.py -- <out.glb> <front.png> <side.png>
 
@@ -13,12 +16,14 @@ import math
 import os
 import random
 import sys
-import tempfile
 
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from painting import both, curve, ellipse, hair, paint, rgb, sstep, stroke
 
 out_glb, out_png, side_png = sys.argv[sys.argv.index("--") + 1:][:3]
 lid_png = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "avatar", "laptop-lid.png")
@@ -26,7 +31,6 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 collection = scene.collection
 random.seed(11)
-textures = tempfile.mkdtemp()
 
 # ---- proportions, in metres. Blender axes: Z up, the character looks along -Y, +X is the left hand of the character. ----
 CROWN, CHIN = 1.76, 1.525          # 7.5 heads
@@ -70,63 +74,7 @@ def material(name, hex_color="ffffff", rough=0.8, image=None, alpha=False):
     return mat
 
 
-# ---- painted textures: shapes are signed distances on a millimetre canvas, so every edge is antialiased ----
-def sstep(a, b, x):
-    t = np.clip((x - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-def ellipse(cx, cy, rx, ry):
-    return lambda x, y: (np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2) - 1) * min(rx, ry)
-
-
-def stroke(x0, y0, x1, y1, r0, r1):
-    def distance(x, y):
-        dx, dy = x1 - x0, y1 - y0
-        t = np.clip(((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy), 0, 1)
-        return np.hypot(x - (x0 + t * dx), y - (y0 + t * dy)) - (r0 + (r1 - r0) * t)
-    return distance
-
-
-def curve(height, x0, x1, r0, r1, steps=14):
-    parts = []
-    for i in range(steps):
-        a, b = x0 + (x1 - x0) * i / steps, x0 + (x1 - x0) * (i + 1) / steps
-        parts.append(stroke(a, height(a), b, height(b), r0 + (r1 - r0) * i / steps, r0 + (r1 - r0) * (i + 1) / steps))
-    return lambda x, y: np.minimum.reduce([part(x, y) for part in parts])
-
-
-def both(*shapes):
-    return lambda x, y: np.maximum.reduce([shape(x, y) for shape in shapes])
-
-
-def rgb(hex_color):
-    return np.array([int(hex_color[i:i + 2], 16) / 255 for i in (0, 2, 4)])
-
-
-def paint(name, width, height, width_mm, layers):
-    px = width_mm / width
-    xs = (np.arange(width) + 0.5) * px - width_mm / 2
-    ys = (height / 2 - (np.arange(height) + 0.5)) * px
-    gx, gy = np.meshgrid(xs, ys)
-    color = np.zeros((height, width, 3))
-    alpha = np.zeros((height, width))
-    for shape, fill, opacity in layers:
-        cover = np.clip(0.5 - shape(gx, gy) / px, 0, 1) * opacity
-        tint = fill(gx, gy) if callable(fill) else np.broadcast_to(rgb(fill), color.shape)
-        total = cover + alpha * (1 - cover)
-        color = (tint * cover[..., None] + color * (alpha * (1 - cover))[..., None]) / np.maximum(total, 1e-6)[..., None]
-        alpha = total
-    color[alpha <= 0] = color[alpha > 0].mean(axis=0)  # no dark fringe where the texture is filtered
-    pixels = np.dstack([color, alpha])[::-1].astype(np.float32)
-    image = bpy.data.images.new(name, width, height, alpha=True)
-    image.pixels.foreach_set(pixels.ravel())
-    image.filepath_raw = os.path.join(textures, name + ".png")
-    image.file_format = "PNG"
-    image.save()
-    return image
-
-
+# ---- painted textures (see painting.py) ----
 def eye_image():
     """The left eye of the character: the outer corner is at +x. The right eye mirrors it."""
     reach = 16.0
@@ -174,44 +122,34 @@ def brow_image():
     return paint("brow", 256, 64, 40.0, [(curve(lambda x: 0.07 * x - 0.003 * x * x + 0.2, -15.5, 16.5, 2.3, 0.45, 18), "1a1412", 0.96)])
 
 
-def mouth_image():
-    return paint("mouth", 128, 48, 20.0, [
-        (curve(lambda x: 0.014 * x * x - 0.35, -5.4, 5.4, 0.3, 0.3), "8f4f4b", 0.95),
-        (stroke(-5.4, 0.06, -6.3, 0.5, 0.3, 0.1), "8f4f4b", 0.9),
-        (stroke(5.4, 0.06, 6.3, 0.5, 0.3, 0.1), "8f4f4b", 0.9),
-        (stroke(-1.8, -2.3, 1.8, -2.3, 0.5, 0.5), "e0a195", 0.55),
+FACE_PX, FACE_MM = (768, 1024), 200.0   # the face texture, seen from the front: 200 mm across, its middle 20 mm above the eyes
+FACE_MID = EYE_Z + 0.02
+
+
+def face_image():
+    """Skin with the shading that an anime face is drawn with: the shadow of the fringe, blush, the nose and the lips."""
+    everywhere = lambda x, y: -1e3 + 0 * x
+    fringe = lambda x, y: 26 + 3.5 * np.sin(x * 0.11 + 0.6) + 2 * np.sin(x * 0.23) - y
+    return paint("face", *FACE_PX, FACE_MM, [
+        (everywhere, "f6d9c7", 1.0),
+        (lambda x, y: 60 - np.abs(x), "e7b9a8", 0.55, 34),                 # the cheeks turn away from the light
+        (ellipse(0, -112, 30, 9), "e7b9a8", 0.35, 10),                    # under the lip, so that the chin stands out
+        (fringe, "e4b5a5", 0.7, 3.0),                                      # the shadow that the fringe throws on the forehead
+        (ellipse(-33.5, -20, 22, 13), "efc1b5", 0.4, 10), (ellipse(33.5, -20, 22, 13), "efc1b5", 0.4, 10),
+        (ellipse(-44, -47, 17, 8), "f3a195", 0.3, 10), (ellipse(44, -47, 17, 8), "f3a195", 0.3, 10),
+        (stroke(2.4, -34, 3.1, -47, 0.5, 1.0), "e0a895", 0.55, 1.6),      # the side of the nose
+        (ellipse(0, -53.6, 3.4, 1.5), "d2947f", 0.75, 1.2),                # under its tip
+        (ellipse(-0.7, -48.4, 1.7, 1.7), "fff1e8", 0.55, 1.6),
+        (ellipse(0, -79.6, 6.5, 2.3), "e59c92", 0.5, 2.4),                 # lower lip
+        (curve(lambda x: 0.014 * x * x - 75.6, -7.0, 7.0, 0.42, 0.42), "8a4b47", 0.95),
+        (stroke(-7.0, -74.9, -8.1, -74.3, 0.4, 0.15), "8a4b47", 0.9), (stroke(7.0, -74.9, 8.1, -74.3, 0.4, 0.15), "8a4b47", 0.9),
     ])
-
-
-def nose_image():
-    return paint("nose", 32, 48, 6.0, [(stroke(-0.9, -1.9, 0.9, -1.9, 0.45, 0.45), "d2947f", 0.7), (stroke(1.1, 2.4, 0.9, -0.6, 0.3, 0.4), "dba592", 0.5)])
-
-
-def hair_image():
-    """u runs across a strand, v from the root (0) to the tip (1): dark roots, a broken band of light, lighter tips."""
-    width, height = 64, 256
-    noise = np.random.default_rng(5)
-    column = noise.normal(0, 1, width)
-    column = np.convolve(np.r_[column, column], np.ones(3) / 3, "same")[:width]
-    v = (np.arange(height) + 0.5) / height
-    grid_v, grid_c = np.meshgrid(v, column, indexing="ij")
-    band = np.exp(-(((grid_v - 0.40 - 0.035 * grid_c) / 0.055) ** 2))
-    value = 0.62 + 0.10 * grid_c + 0.95 * band + 0.55 * sstep(0.62, 1.0, grid_v) - 0.25 * (1 - sstep(0.0, 0.2, grid_v))
-    base = rgb("18181e")
-    color = np.clip(base[None, None, :] * value[..., None] + np.array([0.02, 0.02, 0.05])[None, None, :] * band[..., None], 0, 1)
-    pixels = np.dstack([color, np.ones((height, width))])[::-1].astype(np.float32)
-    image = bpy.data.images.new("hair", width, height, alpha=False)
-    image.pixels.foreach_set(pixels.ravel())
-    image.filepath_raw = os.path.join(textures, "hair.png")
-    image.file_format = "PNG"
-    image.save()
-    return image
 
 
 M = {
     "skin": material("skin", "f4d6c3"),
-    "neck": material("skin_neck", "e0b8a2"),
-    "hair": material("hair", "ffffff", image=hair_image()),
+    "neck": material("skin_neck", "ecc6b2"),
+    "hair": material("hair", "ffffff", image=hair("hair", "1b1c28", "6577a8")),
     "jacket": material("jacket", "16171c"),
     "jacket_trim": material("jacket_trim", "25272f"),
     "metal": material("metal", "9aa0ae", 0.4),
@@ -229,8 +167,7 @@ M = {
     "lid": material("laptop_lid_stickers", image=bpy.data.images.load(lid_png)),
     "eye": material("unlit_eye", image=eye_image(), alpha=True),
     "brow": material("unlit_brow", image=brow_image(), alpha=True),
-    "mouth": material("unlit_mouth", image=mouth_image(), alpha=True),
-    "nose": material("unlit_nose", image=nose_image(), alpha=True),
+    "face": material("skin_face", image=face_image()),
 }
 
 # ---- mesh helpers. Every mesh is built in world space, so the bind pose needs no object transform. ----
@@ -262,6 +199,14 @@ def make(name, verts, faces, mat, weights, uvs=None, smooth=True):
     PARTS.append(obj)
     WEIGHTS[name] = weights
     return obj
+
+
+def project(obj, uv_of):
+    """Give a mesh UVs from the position of each vertex."""
+    layer = obj.data.uv_layers.new(name="UVMap")
+    for poly in obj.data.polygons:
+        for loop, vert in zip(poly.loop_indices, poly.vertices):
+            layer.data[loop].uv = uv_of(obj.data.vertices[vert].co)
 
 
 def facing(verts, face, hint):
@@ -391,8 +336,8 @@ loft("tee", [((*TORSO, 0.868), 0.146, 0.103, 0.8), ((*TORSO, 0.886), 0.147, 0.10
              ((*TORSO, 1.474), 0.052, 0.052, 1.0)], M["tee"], "body", 28)
 loft("tee_collar", [((0, 0.006, 1.462), 0.052, 0.051, 1.0), ((0, 0.006, 1.476), 0.048, 0.048, 1.0), ((0, 0.006, 1.482), 0.043, 0.044, 1.0)],
      M["tee"], "body", 20, caps=(False, False))
-loft("neck", [((0, 0.01, 1.44), 0.041, 0.042, 1.0), ((0, 0.008, 1.49), 0.037, 0.039, 1.0), ((0, 0.004, 1.548), 0.036, 0.04, 1.0)],
-     M["neck"], blend("body", "head", 1.47, 1.53), 16)
+loft("neck", [((0, 0.01, 1.44), 0.041, 0.042, 1.0), ((0, 0.008, 1.49), 0.037, 0.039, 1.0), ((0, 0.004, 1.548), 0.036, 0.04, 1.0),
+              ((0, 0.002, 1.59), 0.034, 0.038, 1.0)], M["neck"], blend("body", "head", 1.48, 1.54), 16)
 # (height, half width, half depth, squareness, half angle of the open front)
 HOODIE = [(0.918, 0.152, 0.112, 0.8, 12), (0.97, 0.158, 0.116, 0.8, 12), (1.08, 0.15, 0.11, 0.82, 13), (1.22, 0.164, 0.116, 0.8, 15),
           (1.33, 0.17, 0.118, 0.8, 18), (1.40, 0.156, 0.106, 0.86, 23), (1.45, 0.104, 0.082, 0.95, 33), (1.488, 0.072, 0.068, 1.0, 46)]
@@ -506,7 +451,8 @@ def face_point(unit):
     return HEAD + Vector((x, y, z))
 
 
-face = ellipsoid("face", HEAD, None, M["skin"], "head", 88, 46, shape=face_point)
+face = ellipsoid("face", HEAD, None, M["face"], "head", 88, 46, shape=face_point)
+project(face, lambda co: (0.5 + co.x * 1000 / FACE_MM, 0.5 + (co.z - FACE_MID) * 1000 / (FACE_MM * FACE_PX[1] / FACE_PX[0])))
 face.data.normals_split_custom_set_from_vertices([tuple(((v.co - HEAD - Vector((0, 0.02, 0))).normalized() * 0.3 + Vector((0, -0.9, 0.3))).normalized()) for v in face.data.vertices])
 skull = BVHTree.FromPolygons([tuple(v.co) for v in face.data.vertices], [tuple(p.vertices) for p in face.data.polygons])
 for side, s in (("l", 1), ("r", -1)):
@@ -530,16 +476,21 @@ def decal(name, mat, x, z, width, height, mirror=False, nx=8, nz=6, lift=0.0014)
 
 
 for side, s in (("l", 1), ("r", -1)):
-    decal(f"eye_{side}", M["eye"], EYE_X * s, EYE_Z + 0.001, 0.047, 0.03525, mirror=s < 0, nx=10, nz=8)
-    decal(f"brow_{side}", M["brow"], (EYE_X + 0.001) * s, EYE_Z + 0.0262, 0.041, 0.01025, mirror=s < 0, nz=2, lift=0.0016)
-decal("mouth", M["mouth"], 0, CHIN + 0.039, 0.02, 0.0075, nz=2)
-decal("nose", M["nose"], 0.0, CHIN + 0.062, 0.006, 0.009, nx=4, nz=4, lift=0.0009)
+    decal(f"eye_{side}", M["eye"], EYE_X * s, EYE_Z + 0.001, 0.05, 0.0375, mirror=s < 0, nx=10, nz=8)
+    decal(f"brow_{side}", M["brow"], (EYE_X + 0.001) * s, EYE_Z + 0.0275, 0.043, 0.01075, mirror=s < 0, nz=2, lift=0.0016)
 
-# ---- hair: pointed strands over a cap, parted to the right of the centre ----
-CAP = Vector((0, 0.012, 1.655)), Vector((0.088, 0.104, 0.108))
+# ---- hair: thick pointed locks over a cap, as short anime hair is modelled: a volume wider than the face, a fringe down to the
+# brows, locks in front of the ears, and tips that flick away from the head at the nape ----
+CAP = Vector((0, 0.014, 1.652)), Vector((0.094, 0.11, 0.112))
+HAIR_TOP, HAIR_FALL = 1.79, 0.3   # the hair texture runs down the head: v = 0 at HAIR_TOP and v = 1 at HAIR_TOP - HAIR_FALL
+
+
+def hair_v(z):
+    return min(0.99, max(0.01, (HAIR_TOP - z) / HAIR_FALL))
 
 
 def on_cap(lon, lat, r=1.0):
+    """lon in degrees from the front toward the left hand, lat up from the middle of the cap, r = 1 on the cap."""
     lon, lat = math.radians(lon), math.radians(lat)
     return CAP[0] + Vector((CAP[1].x * r * math.cos(lat) * math.sin(lon), -CAP[1].y * r * math.cos(lat) * math.cos(lon), CAP[1].z * r * math.sin(lat)))
 
@@ -548,18 +499,19 @@ def hairline(middle):
     lon = abs(math.degrees(math.atan2(middle.x - CAP[0].x, -(middle.y - CAP[0].y))))
     if lon < 72:
         return middle.z > 1.716 - 0.05 * (lon / 72) ** 2
-    return middle.z > (1.61 if lon < 112 else 1.53)
+    return middle.z > (1.63 if lon < 112 else 1.545)
 
 
-ellipsoid("hair_cap", CAP[0], CAP[1], M["hair"], "head", 32, 20, keep=hairline)
+cap = ellipsoid("hair_cap", CAP[0], CAP[1], M["hair"], "head", 32, 20, keep=hairline)
+project(cap, lambda co: (abs(math.degrees(math.atan2(co.x - CAP[0].x, -(co.y - CAP[0].y)))) / 40, hair_v(co.z)))
 strands = 0
 
 
-def strand(path, width, thick=0.3, steps=13, wave=0.22):
-    """A pointed ribbon with a ridge, along a Bezier path of cap coordinates (lon, lat, r)."""
+def strand(path, width, thick=0.42, steps=12, wave=0.15):
+    """A pointed lock with a round back, along a Bezier path of cap coordinates (lon, lat, r). width is half of its width."""
     global strands
     control = [on_cap(*p) for p in path]
-    phase = random.uniform(0, 6.28)
+    phase, shift = random.uniform(0, 6.28), random.random()
 
     def at(t):
         level = control
@@ -574,15 +526,16 @@ def strand(path, width, thick=0.3, steps=13, wave=0.22):
         out = point - CAP[0]
         out = (out - along * out.dot(along)).normalized()
         across = along.cross(out)
-        half = width * (0.55 + 0.45 * step(0, 0.3, t)) * (1 - t ** 2.4) + 0.0004
-        point = point + across * width * wave * math.sin(t * 6.5 + phase) * step(0.1, 0.5, t)
-        for du, dn, u in ((-1, 0, 0.0), (0, 1, 0.5), (1, 0, 1.0), (0, -0.35, 0.5)):
-            verts.append(point + across * half * du + out * half * thick * dn)
-            uvs.append((u, t))
+        half = width * (0.5 + 0.5 * step(0, 0.25, t)) * (1 - t ** 2.2) + 0.0004
+        point = point + across * width * wave * math.sin(t * 5 + phase) * step(0.1, 0.5, t)
+        for du, dn, u in ((-1, 0, 0.0), (-0.38, 0.9, 0.3), (0.38, 0.9, 0.7), (1, 0, 1.0), (0, -0.3, 0.5)):
+            vert = point + across * half * du + out * half * thick * dn
+            verts.append(vert)
+            uvs.append((shift + 0.22 * u, hair_v(vert.z)))
     for i in range(steps):
-        for k in range(4):
-            a, b = i * 4 + k, i * 4 + (k + 1) % 4
-            quad = [a, b, b + 4, a + 4]
+        for k in range(5):
+            a, b = i * 5 + k, i * 5 + (k + 1) % 5
+            quad = [a, b, b + 5, a + 5]
             middle = sum((verts[q] for q in quad), Vector()) / 4
             faces.append(facing(verts, quad, middle - (at((i + 0.5) / steps))))
     strands += 1
@@ -590,32 +543,35 @@ def strand(path, width, thick=0.3, steps=13, wave=0.22):
 
 
 jit = lambda amount: random.uniform(-amount, amount)
-PART = -14  # the parting, in degrees from the centre toward the right hand
-for lon in range(118, 250, 12):  # back, two layers down to the nape
-    strand([(lon + jit(4), 46, 0.99), (lon + jit(6), 10, 1.1), (lon + jit(8), -30, 1.07), (lon + jit(8), -56 + jit(6), 1.13)], 0.034)
-    strand([(lon + 6 + jit(4), 68, 0.99), (lon + 6 + jit(6), 40, 1.13), (lon + jit(8), 4, 1.12), (lon + jit(10), -28 + jit(6), 1.18)], 0.036)
-for s in (1, -1):  # sides, over the temples and the top of the ears
-    for i, lon in enumerate((64, 82, 100)):
-        strand([(s * (lon + jit(3)), 56, 0.99), (s * (lon + 4), 28, 1.12), (s * (lon + 2 + jit(4)), -6, 1.1), (s * (lon - 8 + jit(5)), -34 + jit(6), 1.12)], 0.03)
-        strand([(s * (lon + 8), 70, 0.99), (s * (lon + 10), 46, 1.15), (s * (lon + 6 + jit(4)), 18, 1.15), (s * (lon + jit(6)), -8 + jit(5), 1.2)], 0.032)
-for i in range(13):  # crown: strands fall away from the parting in every direction
-    lon = PART + 14 + i * 27.5 + jit(6)
-    strand([(PART, 84, 1.0), (lon, 70, 1.13), (lon + jit(8), 48, 1.17), (lon + jit(10), 26 + jit(8), 1.2)], 0.038)
-for i in range(11):  # under layer of the crown: shorter, it fills the gaps
-    lon = PART + i * 32.7 + jit(8)
-    strand([(PART, 80, 1.0), (lon, 62, 1.08), (lon + jit(8), 44, 1.11), (lon + jit(10), 30 + jit(6), 1.12)], 0.03)
-# fringe: left of the parting it sweeps to the left, right of it to the right. The tips stop above the brows so the eyes show
-# from the high camera of the room. Only the locks over the temples fall lower.
-FRINGE = [(PART + 4, 6, 20, 0.028), (PART + 10, 20, 16, 0.032), (PART + 18, 36, 12, 0.034), (PART + 26, 52, 4, 0.034), (PART + 34, 68, -10, 0.032),
-          (PART + 6, 12, 8, 0.018), (PART - 4, -22, 18, 0.028), (PART - 10, -36, 13, 0.032), (PART - 18, -50, 8, 0.034), (PART - 26, -66, -8, 0.032),
-          (PART - 2, -8, 11, 0.018), (PART + 14, 28, 22, 0.022), (PART - 14, -44, 20, 0.022), (PART + 22, 44, 16, 0.02), (PART - 22, -58, 14, 0.02)]
-for root, tip, lat, width in FRINGE:
-    strand([(root + jit(2), 72, 1.0), ((root + tip) / 2 + jit(3), 52, 1.12), (tip + jit(3), 32, 1.13), (tip + jit(4), lat + jit(3), 1.09)], width, 0.28, 14)
-for i in range(8):  # short locks at the hairline, under the fringe
+PART = -16  # the parting, in degrees from the centre toward the right hand
+for lon in range(112, 250, 15):  # nape: the tips flick away from the neck
+    strand([(lon + jit(4), 44, 1.0), (lon + jit(5), 8, 1.1), (lon + jit(6), -28, 1.05), (lon + jit(8), -50 + jit(5), 1.24)], 0.046)
+for lon in range(120, 245, 15):  # back of the head, over the nape
+    strand([(lon + jit(4), 70, 1.0), (lon + jit(5), 42, 1.14), (lon + jit(6), 8, 1.13), (lon + jit(8), -22 + jit(5), 1.22)], 0.05)
+for s in (1, -1):  # sides: the lower locks fall in front of the ears to the jaw, the upper ones cover the temples
+    for lon in (58, 76, 94):
+        strand([(s * (lon + jit(3)), 54, 1.0), (s * (lon + 3), 26, 1.12), (s * (lon + jit(3)), -8, 1.08), (s * (lon - 6 + jit(4)), -36 + jit(5), 1.2)], 0.04)
+        strand([(s * (lon + 8), 72, 1.0), (s * (lon + 10), 46, 1.16), (s * (lon + 6 + jit(4)), 18, 1.15), (s * (lon + jit(5)), -6 + jit(5), 1.24)], 0.044)
+for i in range(10):  # crown: locks fall away from the parting in every direction. Over the forehead they lie on the fringe.
+    lon = PART + 18 + i * 36 + jit(6)
+    front = abs((lon + 180) % 360 - 180) < 75
+    strand([(PART, 86, 1.0), (lon, 70, 1.08), (lon + jit(8), 50, 1.13 if front else 1.18), (lon + jit(10), (42 if front else 26) + jit(5), 1.1 if front else 1.2)], 0.05, 0.3)
+for i in range(8):  # under layer of the crown: shorter, it fills the gaps
+    lon = PART + i * 45 + jit(8)
+    strand([(PART, 82, 1.0), (lon, 62, 1.06), (lon + jit(8), 46, 1.08), (lon + jit(10), 34 + jit(6), 1.08)], 0.04, 0.3)
+# fringe: a few big locks that swell over the forehead, sweep away from the parting and come back to the brows, so that the eyes
+# show from the high camera of the room. One thin lock falls between the eyes; the locks over the temples fall to the cheekbones.
+# (root, where it bends, tip, height of the tip in degrees, half width)
+FRINGE = [(PART + 4, 6, 20, 5, 0.046), (PART + 12, 24, 42, 0, 0.046), (PART + 24, 46, 63, -14, 0.04), (PART + 34, 62, 76, -26, 0.032),
+          (PART - 4, -22, -34, 4, 0.044), (PART - 14, -40, -58, -12, 0.04), (PART - 26, -60, -74, -26, 0.032),
+          (PART + 1, -2, -7, -3, 0.016), (PART + 8, 14, 30, 12, 0.02), (PART - 9, -30, -46, 10, 0.02)]
+for root, bend, tip, lat, width in FRINGE:
+    strand([(root + jit(2), 74, 1.0), ((root + bend) / 2, 54, 1.1), (bend + jit(2), 30, 1.04), (tip + jit(2), lat + jit(2), 0.99)], width, 0.36, 14, 0.08)
+for i in range(8):  # short locks at the hairline, under the fringe: they close the gaps between its locks
     lon = -56 + i * 16 + jit(4)
-    strand([(lon, 60, 1.0), (lon + jit(4), 46, 1.07), (lon + jit(5), 30 + jit(4), 1.06)], 0.028, 0.25, 9)
-for lon, lat in ((40, 70), (-70, 66), (150, 72), (-150, 60), (100, 50), (-110, 46)):  # loose tufts break the outline
-    strand([(lon, lat, 1.0), (lon + 14, lat + 6, 1.22), (lon + 34, lat - 2, 1.3)], 0.016, 0.4, 8, 0.0)
+    strand([(lon, 64, 1.0), (lon + jit(4), 52, 1.04), (lon + jit(5), 40 + jit(4), 0.99)], 0.034, 0.3, 9)
+for lon, lat in ((150, 70), (-150, 58), (100, 48), (-110, 44)):  # thin wisps break the outline at the back and the sides
+    strand([(lon, lat, 1.0), (lon + 12, lat + 4, 1.16), (lon + 28, lat - 4, 1.24)], 0.01, 0.4, 8, 0.0)
 
 # ---- laptop under the right arm: its own node, so the app can hide it ----
 frame = Matrix.Translation((-0.246, -0.02, 0.885)) @ Euler((0.3, 0.12, 0.3)).to_matrix().to_4x4()
@@ -636,6 +592,27 @@ if (laptop_mesh.polygons[6].normal.dot(frame.to_3x3() @ -X)) < 0:
     laptop_mesh.polygons[6].flip()
 laptop = bpy.data.objects.new("laptop", laptop_mesh)
 collection.objects.link(laptop)
+
+# ---- figure: the parts above are modelled on a body 7.5 heads tall. This step gives them the figure of an anime game character:
+# a smaller head and longer legs. Weights are read at the modelled heights (see the loop below), then the vertices move. ----
+HEAD_SCALE = 0.928   # the head shrinks toward the crown: 7.5 heads become 8.1
+LEVELS = [(0.0, 0.0), (0.13, 0.13), (KNEE, 0.54), (0.92, 0.965), (1.405, 1.42), (2.0, 2.015)]   # (height as modelled, height in the figure)
+
+
+def tall(z):
+    for (a0, b0), (a1, b1) in zip(LEVELS, LEVELS[1:]):
+        if z <= a1:
+            return b0 + (z - a0) * (b1 - b0) / (a1 - a0)
+    return z
+
+
+def figure(co, head=False):
+    if head:
+        return Vector((co.x * HEAD_SCALE, co.y * HEAD_SCALE, CROWN + (co.z - CROWN) * HEAD_SCALE))
+    return Vector((co.x, co.y, tall(co.z)))
+
+
+JOINTS = {name: ((head[0], head[1], tall(head[2])), parent) for name, (head, parent) in JOINTS.items()}
 
 # ---- a relaxed stance, baked into the bind pose: arms a little away from the body, forearms forward, feet apart ----
 RELAX = {"arm_l": Euler((0.07, -0.075, 0)), "arm_r": Euler((0.07, 0.075, 0)), "elbow_l": Euler((-0.3, 0, 0.0)), "elbow_r": Euler((-0.3, 0, 0.0)),
@@ -682,12 +659,12 @@ for obj in PARTS:
         for bone, share in shares.items():
             if share > 1e-4:
                 (obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)).add([vert.index], share / total, "REPLACE")
-        moved.append(sum(((relaxed(bone) @ vert.co) * (share / total) for bone, share in shares.items()), Vector()))
-    if obj is not face:  # the head does not move, and the face keeps its own normals
-        for vert, co in zip(obj.data.vertices, moved):
-            vert.co = co
+        shaped = figure(vert.co, rule == "head")
+        moved.append(sum(((relaxed(bone) @ shaped) * (share / total) for bone, share in shares.items()), Vector()))
+    for vert, co in zip(obj.data.vertices, moved):
+        vert.co = co
 for vert in laptop_mesh.vertices:
-    vert.co = relaxed("elbow_r") @ vert.co
+    vert.co = relaxed("elbow_r") @ figure(vert.co)
 laptop.vertex_groups.new(name="elbow_r").add(list(range(len(laptop_mesh.vertices))), 1.0, "REPLACE")
 skinned = [obj for obj in PARTS if obj is not face]
 with bpy.context.temp_override(active_object=skinned[0], object=skinned[0], selected_objects=skinned, selected_editable_objects=skinned):
@@ -742,15 +719,15 @@ top = span(avatar)[1].z
 group = lambda obj, name: (lambda v, i=obj.vertex_groups[name].index: any(g.group == i and g.weight > 0.5 for g in v.groups))
 laptop_inner = span(laptop)[1].x
 leg_outer = min(span(avatar, group(avatar, "leg_r"))[0].x, span(avatar, group(avatar, "knee_r"))[0].x)
-crotch = JOINTS["leg_l"][0][2] - 0.07
 triangles = sum(len(p.vertices) - 2 for obj in (avatar, face, laptop) for p in obj.data.polygons)
 assert laptop_inner < leg_outer, (laptop_inner, leg_outer)
 assert triangles < 45000, triangles
 RULES = {
-    "height / head = 7.5": (skull_top / (skull_top - span(face)[0].z), 7.5, 0.15),
-    "crotch near mid-height": (crotch / skull_top, 0.485, 0.02),
-    "knee at about a quarter": (KNEE / skull_top, 0.27, 0.02),
-    "hair stands above the skull": (top - skull_top, 0.045, 0.035),
+    "height / head = 8.1": (skull_top / (skull_top - span(face)[0].z), 8.07, 0.15),
+    "hip joint at 55 % of the height": (JOINTS["leg_l"][0][2] / skull_top, 0.548, 0.015),
+    "knee at 31 %": (JOINTS["knee_l"][0][2] / skull_top, 0.307, 0.015),
+    "shoulder joint at 81 %": (JOINTS["arm_l"][0][2] / skull_top, 0.807, 0.015),
+    "hair stands above the skull": (top - skull_top, 0.05, 0.04),
 }
 for rule, (got, want, tolerance) in RULES.items():
     assert abs(got - want) <= tolerance, (rule, round(got, 3), want)

@@ -15,7 +15,8 @@ function rimLight(material: THREE.MeshToonMaterial, color: { value: THREE.Color 
 
 // The ink line of cel animation: the same mesh again, pushed out along its normals, with only its back faces drawn.
 function hull(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>, width: { value: number }) {
-  const ink = mesh.material.map ? new THREE.Color(0x0b0b10) : mesh.material.color.clone().multiplyScalar(0.32);
+  // Skin gets a warm brown line, as in cel animation: a black line around a face reads as a mask.
+  const ink = /^skin/.test(mesh.material.name) ? new THREE.Color(0x6b3f33) : mesh.material.map ? new THREE.Color(0x0b0b10) : mesh.material.color.clone().multiplyScalar(0.32);
   const material = new THREE.MeshBasicMaterial({ color: ink, side: THREE.BackSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.hullWidth = width;
@@ -43,8 +44,8 @@ export function toonify(root: THREE.Object3D, look: ToonLook = {}) {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
     const source = node.material;
     node.material = /^(shine|unlit)/.test(source.name)
-      ? new THREE.MeshBasicMaterial({ color: source.color, map: source.map, transparent: source.transparent, alphaTest: source.alphaTest })
-      : new THREE.MeshToonMaterial({ color: source.color, map: source.map, gradientMap: ramp, transparent: source.transparent, alphaTest: source.alphaTest });
+      ? new THREE.MeshBasicMaterial({ name: source.name, color: source.color, map: source.map, transparent: source.transparent, alphaTest: source.alphaTest })
+      : new THREE.MeshToonMaterial({ name: source.name, color: source.color, map: source.map, gradientMap: ramp, transparent: source.transparent, alphaTest: source.alphaTest });
     if (node.material instanceof THREE.MeshToonMaterial) {
       if (rimColor) rimLight(node.material, rimColor);
       lit.push(node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>);

@@ -15,6 +15,8 @@ export type RigInput = {
   playing: boolean;
   carry?: boolean;
   clip?: boolean;
+  /** The angle of the thighs from straight down when seated, in radians. Default 1.45: thighs level, for a seat as high as the shin is long. */
+  fold?: number;
   look: number;
 };
 
@@ -104,6 +106,7 @@ export function createRig(joints: Joints) {
     const moving = animate && speed > 0.5;
 
     const k = smooth(sitting);
+    const fold = input.fold === undefined ? 1.45 : clamp(finite(input.fold), 1.2, 2.2);
     w.stride = chase(w.stride, moving && !input.clip ? 1 : 0, 12);
     w.run = chase(w.run, speed > 1.5 ? 1 : 0, 6);
     w.rec = chase(w.rec, input.recline ? 1 : 0, 5);
@@ -129,10 +132,10 @@ export function createRig(joints: Joints) {
     const typing = w.typing * w.comp * k;
     const beat = Math.sin(now * BEAT);
 
-    p.llx = swing - 1.45 * k;
-    p.lrx = -swing - 1.45 * k;
-    p.klx = 1.45 * k + w.stride * (0.15 + lerp(0.75, 1.1, w.run) * Math.max(0, -Math.cos(phase)));
-    p.krx = 1.45 * k + w.stride * (0.15 + lerp(0.75, 1.1, w.run) * Math.max(0, Math.cos(phase)));
+    p.llx = swing - fold * k;
+    p.lrx = -swing - fold * k;
+    p.klx = fold * k + w.stride * (0.15 + lerp(0.75, 1.1, w.run) * Math.max(0, -Math.cos(phase)));
+    p.krx = fold * k + w.stride * (0.15 + lerp(0.75, 1.1, w.run) * Math.max(0, Math.cos(phase)));
     p.alx = -swing * 0.8 * (1 - w.carry) - reach - 0.4 * w.carry;
     p.arx = swing * 0.8 * (1 - w.carry) - reach - 0.4 * w.carry;
     p.elx = -bend;

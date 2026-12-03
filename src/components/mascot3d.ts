@@ -156,7 +156,8 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
       pivots[name] = node;
     }
     restY = pivots.character.position.y;
-    ramp = toonify(model);
+    // Two tones, an ink line and a soft rim, as on the character of the studio.
+    ramp = toonify(model, { ramp: [150, 255], outline: 0.006, rim: 0x1c2a3d });
     scene.add(model);
     draw(performance.now() / 1000);
     host.classList.add('is-3d');

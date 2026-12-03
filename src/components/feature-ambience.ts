@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { FeatureFactory } from './room-feature';
 
-// Atmosphere that the room model does not carry: cones of light under the hanging bulbs and the desk lamp, a pool of light
-// on what is below each one, the glow of the TV on the floor, and a strip of accent light around the base of the room.
+// Atmosphere that the room model does not carry: cones of light under the hanging bulbs and the lamps, a pool of light
+// on what is below each one, the glow of the TV on the floor, a strip of accent light around the base of the room and one
+// under the beam of the back wall, and the hands of the wall clock, which show the time of the visitor.
 // Tuning: CONE and POOL are the opacity of a lit cone and of its pool. FLOOR_GLOW is the TV glow with the TV off and on.
 const BULBS = ['Sphere006', 'Sphere008', 'Sphere010'];
-const CONE = 0.5, POOL = 0.34, FLOOR_GLOW = [0.16, 0.4], STRIP = 0.9;
+const CONE = 0.5, POOL = 0.34, FLOOR_GLOW = [0.16, 0.4], STRIP = 0.9, WASH = 0.42;
 const WARM = 0xffc48a;
 
 type Lamp = { level: number; cones: THREE.ShaderMaterial[]; pools: THREE.MeshBasicMaterial[]; lit: () => boolean };
@@ -43,8 +44,8 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
   });
   const lamps: Lamp[] = [];
   // A cone of light: bright at the bulb, gone at the bottom, and faint where the side of the cone turns away from the eye.
-  const shine = (lamp: Lamp, from: THREE.Vector3, spread: number) => {
-    const floor = below(from);
+  const shine = (lamp: Lamp, from: THREE.Vector3, spread: number, probe = from) => {
+    const floor = below(probe);
     const height = from.y - floor;
     if (height < 0.1) return;
     const cone = new THREE.ShaderMaterial({
@@ -78,6 +79,28 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
     shine(lamp, new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y - 0.03, box.max.z - 0.03), 0.5);
   }
   lamps.push(lamp);
+  const floorLamp = model.getObjectByName('decor_floor_lamp');
+  if (floorLamp) {
+    const box = new THREE.Box3().setFromObject(floorLamp), at = box.getCenter(new THREE.Vector3());
+    const standing: Lamp = { level: 1, cones: [], pools: [], lit: () => true };
+    // The probe is beside the pole: straight down from the shade the ray meets the lamp itself.
+    shine(standing, new THREE.Vector3(at.x, box.max.y - 0.27, at.z), 0.55, new THREE.Vector3(at.x + 0.25, box.max.y - 0.27, at.z - 0.2));
+    lamps.push(standing);
+    const glow = new THREE.PointLight(WARM, 2.2, 3.4, 2);
+    glow.position.set(at.x, box.max.y - 0.2, at.z);
+    group.add(glow);
+  }
+
+  // The wall clock shows the time of the visitor. Its hands are nodes of their own and turn about the middle of the clock.
+  const hands = [model.getObjectByName('clock_hour'), model.getObjectByName('clock_minute')];
+  hands.forEach((hand) => hand && ctx.keep(hand));
+  const tell = () => {
+    const now = new Date(), minutes = now.getMinutes() + now.getSeconds() / 60;
+    if (hands[0]) hands[0].rotation.z = -((now.getHours() % 12) + minutes / 60) / 12 * Math.PI * 2;
+    if (hands[1]) hands[1].rotation.z = -minutes / 60 * Math.PI * 2;
+  };
+  tell();
+  const tick = window.setInterval(() => { tell(); ctx.start(); }, 30000);
 
   // The TV throws its colours on the floor in front of it.
   let floorGlow: THREE.MeshBasicMaterial | undefined;
@@ -123,6 +146,28 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
     bar.position.set(x, base, z);
     bar.raycast = () => {};
     group.add(bar);
+  }
+  // The same accent light under the beam of the back wall, and its wash down the wall.
+  let wash: THREE.MeshBasicMaterial | undefined, washMap: THREE.Texture | undefined;
+  const beam = model.getObjectByName('Cube145');
+  if (beam) {
+    // The camera of the room looks down, so the beam hides the wall just under it. The strip sits on the front edge of the beam,
+    // and the wash starts where the wall comes into view.
+    const box = new THREE.Box3().setFromObject(beam), span = box.max.x - box.min.x, wall = box.min.z + 0.07, drop = 0.9, hidden = 0.34;
+    const led = new THREE.Mesh(new THREE.BoxGeometry(span - 0.1, 0.014, 0.014), strip);
+    led.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.007, box.max.z + 0.007);
+    washMap = canvasTexture(64, (context, sizePx) => {
+      const fill = context.createLinearGradient(0, 0, 0, sizePx);
+      fill.addColorStop(0, 'rgba(255,255,255,1)');
+      fill.addColorStop(0.35, 'rgba(255,255,255,.35)');
+      fill.addColorStop(1, 'rgba(255,255,255,0)');
+      context.fillStyle = fill;
+      context.fillRect(0, 0, sizePx, sizePx);
+    });
+    wash = new THREE.MeshBasicMaterial({ map: washMap, color: ctx.accent.clone(), transparent: true, opacity: WASH, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(span, drop), wash);
+    sheet.position.set((box.min.x + box.max.x) / 2, box.min.y - hidden - drop / 2, wall);
+    for (const mesh of [led, sheet]) { mesh.raycast = () => {}; group.add(mesh); }
   }
   const margin = 0.7;
   const spillMap = canvasTexture(256, (context, sizePx) => {
@@ -176,16 +221,18 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
       strip.color.copy(ctx.accent);
       spill.color.copy(ctx.accent);
       spill.opacity = ctx.isLight() ? 0.25 : 0.55;
+      if (wash) { wash.color.copy(ctx.accent); wash.opacity = ctx.isLight() ? WASH * 0.4 : WASH; }
       ctx.start();
     },
     dispose() {
+      clearInterval(tick);
       group.removeFromParent();
       group.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         node.geometry.dispose();
         (node.material as THREE.Material).dispose();
       });
-      [spot, spillMap, floorGlow?.map].forEach((texture) => texture?.dispose());
+      [spot, spillMap, washMap, floorGlow?.map].forEach((texture) => texture?.dispose());
     },
   };
 };

@@ -66,6 +66,10 @@ const ITEMS: [string, string, number, string, Kind, string[]?][] = [
   ['atk_x1_ultimate', 'ATK Blazing Sky X1 Ultimate', 1, '', 'gear'],
   ['nj81', 'NJ81', 1, '', 'gear'],
   ['pegboard', 'Pegboard', 1, 'Wall pegboard with TANCHJIM RITA headphones', 'gear'],
+  ['decor_monstera', 'Monstera', -1, 'Big plant in the corner by the shelves', 'gear'],
+  ['decor_snake_plant', 'Snake plant', -1, 'By the right wall', 'gear'],
+  ['decor_floor_lamp', 'Floor lamp', -1, 'Warm light between the sofas', 'gear'],
+  ['decor_clock', 'Wall clock', -1, 'Shows your local time', 'gear'],
   ['secondary_laptop', 'MSI Modern 14', 1, 'Secondary laptop', 'laptop'],
   ['asus_nuc_15_pro_plus', 'ASUS NUC 15 Pro+', 1, 'Mini PC under the monitor', 'gear'],
   ['keylab_essential_88_mk3', 'Arturia KeyLab Essential 88 mk3', 2, '', 'piano'],
@@ -109,6 +113,8 @@ const SWAY = [0.06, 0.05];
 const RIM = new THREE.Color(0.12, 0.14, 0.26);
 // Added to the colour of the character in light and in shadow, so its shadows turn cool, not grey.
 const SHADE = new THREE.Color(0.2, 0.2, 0.33);
+// The same for materials named skin*: the shadow of skin is warm, as in cel animation.
+const SKIN_SHADE = new THREE.Color(0.3, 0.2, 0.2);
 // The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
 // The wall is at z = -1.88, the laptop lid reaches y = 0.96 and the record ledge starts at x = 1.43.
 const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
@@ -259,7 +265,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const floorPlane = new THREE.Plane(UP.clone(), 0);
   const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);
   let pinned: Target | null = null, seat: Target | null = null, activity: Activity | null = null, chair: Target | undefined, tv: Target | undefined;
-  let sitting = 0, sitGoal = 0, hip = 0.2, lift = 1, liftGoal = 1, yawBefore = 0, tvOn = false, glowBase = 0;
+  // hip and shin: the heights of the hip joint and of the knee joint above the feet of the character.
+  let sitting = 0, sitGoal = 0, hip = 0.2, shin = 0, lift = 1, liftGoal = 1, yawBefore = 0, tvOn = false, glowBase = 0;
   let laptopState: 'open' | 'closed' | 'carried' = 'open', lidT = 0, lidGoal = 0, lidY = 0;
   let lid: THREE.Object3D | undefined, handLaptop: THREE.Object3D | undefined, handLaptopContact: THREE.Vector3 | undefined;
   const lidOpen = new THREE.Quaternion(), lidShut = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
@@ -291,7 +298,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     toonify(gltf.scene, { rim: RIM, outline: 0.0026, ramp: [120, 255] });
     gltf.scene.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshToonMaterial)) return;
-      node.material.emissive.copy(node.material.color).multiply(SHADE);
+      node.material.emissive.copy(node.material.color).multiply(/^skin/.test(node.material.name) ? SKIN_SHADE : SHADE);
       node.material.emissiveMap = node.material.map;
     });
     player.add(gltf.scene);
@@ -320,6 +327,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       player.updateMatrixWorld(true);
       hip = thigh.getWorldPosition(new THREE.Vector3()).y - player.getWorldPosition(new THREE.Vector3()).y;
     }
+    if (joints.knee_l) shin = joints.knee_l.getWorldPosition(new THREE.Vector3()).y - player.getWorldPosition(new THREE.Vector3()).y;
     syncEnter();
     start();
   }, undefined, (error) => console.error('Studio character:', error));
@@ -788,6 +796,13 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     use(target);
   }
 
+  // On a seat that is lower than the shin is long, the thighs point up so that the feet stay on the floor.
+  function sitFold() {
+    if (!seat?.seat || !shin || hip <= shin) return undefined;
+    const height = seat.seat.y + 0.01 - floorY;
+    return Math.PI / 2 + Math.asin(THREE.MathUtils.clamp((shin - height) / (hip - shin), -0.2, 0.6));
+  }
+
   function updateExplore(dt: number, animate: boolean) {
     const fx = look.x - camera.position.x, fz = look.z - camera.position.z, fl = Math.hypot(fx, fz) || 1;
     const ux = fx / fl, uz = fz / fl, rx = -uz, rz = ux;
@@ -840,7 +855,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       recline: !!seat?.seat?.activities.includes('tv'), activity, keys: down.length,
       keySide: down.length ? Math.max(-1, Math.min(1, (down.reduce((a, b) => a + b, 0) / down.length - 64) / 44)) : 0,
       typing: activity === 'computer' && performance.now() - typedAt < 400, playing: shared.vinyl, carry: carrying,
-      look: Math.atan2(Math.sin(aimAt), Math.cos(aimAt)), clip: !!skin,
+      look: Math.atan2(Math.sin(aimAt), Math.cos(aimAt)), clip: !!skin, fold: sitFold(),
     });
     skin?.update(animate ? dt : 1, moving && animate, running);
     player.rotation.y = heading;
@@ -1520,10 +1535,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       loader.parseAsync(data, new URL('.', modelUrl).href),
       loader.loadAsync(new URL('adele-30.glb', modelUrl).href).catch((error) => { console.error('Vinyl set:', error); return null; }),
       // Props in their own files (scripts/prepare-props.sh): a new prop does not need a new export of the room.
-      ...['nj81-kana.glb', 'pegboard.glb'].map((file) => loader.loadAsync(new URL(file, modelUrl).href).catch((error) => { console.error('Studio prop:', error); return null; })),
+      ...['nj81-kana.glb', 'pegboard.glb', 'studio-decor.glb'].map((file) => loader.loadAsync(new URL(file, modelUrl).href).catch((error) => { console.error('Studio prop:', error); return null; })),
     ]))
-    .then(([gltf, vinyl, keyboard, pegboard]) => {
-      if (disposed) { for (const loaded of [gltf, vinyl, keyboard, pegboard]) if (loaded) release(loaded.scene); return; }
+    .then(([gltf, vinyl, keyboard, pegboard, decor]) => {
+      if (disposed) { for (const loaded of [gltf, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene); return; }
       model = gltf.scene;
       const required = ['studio_desk', 'turntable', 'vinyl_record', 'tonearm', 'lg_screen'];
       if (required.some((name) => !model!.getObjectByName(name))) throw new Error('Room asset is missing interaction targets');
@@ -1545,6 +1560,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         pegboard.scene.position.copy(PEGBOARD);
         model.add(pegboard.scene);
       }
+      // The decor is modelled in room coordinates (scripts/blender/decor.py).
+      if (decor) model.add(decor.scene);
       world.add(model);
       model.updateMatrixWorld(true);
       bounds.setFromObject(model);

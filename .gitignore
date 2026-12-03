@@ -8,6 +8,7 @@ dist/
 .dev.vars*
 
 worker-configuration.d.ts
+__pycache__/
 
 # local source asset packs (Blender exports live in public/)
 assets/
