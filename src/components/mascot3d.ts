@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { toonify } from './toon';
 
-type MascotOptions = { base: URL; get: () => { playing: boolean } };
+/** onReady is called once: the mascot drew its first frame, or it failed. */
+type MascotOptions = { base: URL; get: () => { playing: boolean }; onReady?: () => void };
 
 const FRAME = 1 / 30;
 const HALF_HEIGHT = 0.49;
@@ -30,6 +31,7 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   try {
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
+    opts.onReady?.();
     return { poke() {}, dispose() {} };
   }
   renderer.setClearColor(0x000000, 0);
@@ -148,7 +150,7 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   resize();
 
   new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('models/miku.glb', opts.base).href).then((gltf) => {
-    if (disposed) return;
+    if (disposed) { releaseModel(gltf.scene); return; }
     model = gltf.scene;
     for (const name of ['character', 'body', 'head', 'arm_l', 'arm_r', 'leg_l', 'leg_r', 'tail_l', 'tail_r']) {
       const node = model.getObjectByName(name);
@@ -162,7 +164,17 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
     draw(performance.now() / 1000);
     host.classList.add('is-3d');
     sync();
-  }).catch(() => dispose());
+  }).then(() => { if (!disposed) opts.onReady?.(); }).catch(() => { if (!disposed) { dispose(); opts.onReady?.(); } });
+
+  function releaseModel(object: THREE.Object3D) {
+    object.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      node.geometry.dispose();
+      const material = node.material as THREE.MeshToonMaterial | THREE.MeshBasicMaterial;
+      material.map?.dispose();
+      material.dispose();
+    });
+  }
 
   function dispose() {
     if (disposed) return;
@@ -174,13 +186,7 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
     motion.removeEventListener('change', onMotion);
     resizeObserver.disconnect();
     visibleObserver.disconnect();
-    model?.traverse((node) => {
-      if (!(node instanceof THREE.Mesh)) return;
-      node.geometry.dispose();
-      const material = node.material as THREE.MeshToonMaterial | THREE.MeshBasicMaterial;
-      material.map?.dispose();
-      material.dispose();
-    });
+    if (model) releaseModel(model);
     ramp?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();

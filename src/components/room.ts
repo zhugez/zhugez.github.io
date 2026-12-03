@@ -25,7 +25,10 @@ type Opts = {
   works?: string[];
   links?: [string, string][];
   onVinyl?: (state: VinylState | null) => void;
+  /** Called once: the studio drew its first frame, or it failed. */
   onReady?: () => void;
+  /** Load progress, each from 0 to 1: the share of the model bytes, the models parsed, the shaders compiled. */
+  onLoad?: (part: 'bytes' | 'parse' | 'compile', done: number) => void;
   /** True while something hides the page, so GPU warm-up cannot stall what the user sees. */
   warm?: () => boolean;
 };
@@ -129,6 +132,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
     host.classList.add('room-off');
+    opts.onReady?.();
     return { dispose() {} };
   }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -231,8 +235,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const blobTexture = new THREE.CanvasTexture(blob);
 
   const motion = matchMedia('(prefers-reduced-motion:reduce)');
-  const abort = new AbortController();
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  // Its own manager, so dispose() can abort the requests of the studio and of nothing else.
+  const loader = new GLTFLoader(new THREE.LoadingManager()).setMeshoptDecoder(MeshoptDecoder);
   const targets: Target[] = [];
   const bounds = new THREE.Box3();
   const center = new THREE.Vector3();
@@ -291,7 +295,22 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     player.visible = spawned && !!joints.body;
     enter.hidden = !player.visible;
   };
-  loader.load(new URL('models/character.glb', baseUrl).href, (gltf) => {
+  // Every model starts at once and reports its bytes, so the loading screen shows a real share and no file size is written here.
+  // ponytail: the share starts when every file has answered, and stays 0 on a host that sends no Content-Length. Read the sizes from a manifest if that host exists.
+  let asked = 0, answered = 0, parsed = 0, got = 0, all = 0, totalsKnown = true;
+  const loadModel = (file: string) => {
+    asked++;
+    let loaded = -1;
+    const answer = (now: number, total: number) => {
+      if (loaded < 0) { answered++; all += total; totalsKnown &&= total > 0; loaded = 0; }
+      got += now - loaded;
+      loaded = now;
+      if (answered === asked && totalsKnown && all) opts.onLoad?.('bytes', got / all);
+    };
+    return loader.loadAsync(new URL('models/' + file, baseUrl).href, (event) => answer(event.loaded, event.total))
+      .finally(() => { answer(Math.max(loaded, 0), 0); opts.onLoad?.('parse', ++parsed / asked); });
+  };
+  const character = loadModel('character.glb').then((gltf) => {
     if (disposed) { release(gltf.scene); return; }
     // A skinned mesh keeps the bounds of its rest pose, so a raised arm could be culled.
     gltf.scene.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.frustumCulled = false; });
@@ -330,7 +349,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     if (joints.knee_l) shin = joints.knee_l.getWorldPosition(new THREE.Vector3()).y - player.getWorldPosition(new THREE.Vector3()).y;
     syncEnter();
     start();
-  }, undefined, (error) => console.error('Studio character:', error));
+  }).catch((error) => console.error('Studio character:', error));
 
   const colorContext = document.createElement('canvas').getContext('2d')!;
 
@@ -1243,7 +1262,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
     if (entrance && (seen || exploring)) {
-      if (entrance.update(animate ? dt : Infinity)) busy = true;
+      // Behind the loading screen the entrance waits, and the loop stays alive to start it when the screen goes.
+      if (opts.warm?.()) busy = true;
+      else if (entrance.update(animate ? dt : Infinity)) busy = true;
       else { entrance = null; shadowAt = -Infinity; if (roams()) act('wave'); }
     }
     if (key.castShadow && (entrance || now - shadowAt >= SHADOW_MS)) { key.shadow.needsUpdate = true; shadowAt = now; }
@@ -1525,20 +1546,20 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     return discarded;
   }
 
-  const modelUrl = new URL('models/studio-room.glb', new URL(import.meta.env.BASE_URL, location.origin));
-  fetch(modelUrl, { signal: abort.signal })
-    .then((response) => {
-      if (!response.ok) throw new Error(`Room asset: HTTP ${response.status}`);
-      return response.arrayBuffer();
-    })
-    .then((data) => Promise.all([
-      loader.parseAsync(data, new URL('.', modelUrl).href),
-      loader.loadAsync(new URL('adele-30.glb', modelUrl).href).catch((error) => { console.error('Vinyl set:', error); return null; }),
+  Promise.allSettled([
+      loadModel('studio-room.glb'),
+      loadModel('adele-30.glb').catch((error) => { console.error('Vinyl set:', error); return null; }),
       // Props in their own files (scripts/prepare-props.sh): a new prop does not need a new export of the room.
-      ...['nj81-kana.glb', 'pegboard.glb', 'studio-decor.glb'].map((file) => loader.loadAsync(new URL(file, modelUrl).href).catch((error) => { console.error('Studio prop:', error); return null; })),
-    ]))
-    .then(([gltf, vinyl, keyboard, pegboard, decor]) => {
-      if (disposed) { for (const loaded of [gltf, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene); return; }
+      ...['nj81-kana.glb', 'pegboard.glb', 'studio-decor.glb'].map((file) => loadModel(file).catch((error) => { console.error('Studio prop:', error); return null; })),
+    ])
+    .then((results) => {
+      const [gltf, vinyl, keyboard, pegboard, decor] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
+      // Settle every request before releasing: optional models can finish after the studio fails or is disposed.
+      if (disposed || !gltf) {
+        for (const loaded of [gltf, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene);
+        if (!disposed && results[0].status === 'rejected') throw results[0].reason;
+        return;
+      }
       model = gltf.scene;
       const required = ['studio_desk', 'turntable', 'vinyl_record', 'tonearm', 'lg_screen'];
       if (required.some((name) => !model!.getObjectByName(name))) throw new Error('Room asset is missing interaction targets');
@@ -1830,8 +1851,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       // then one frame uploads the textures. The first scroll into view then has nothing left to wait for.
       // Without the overlay the warm-up would stall the visible page, so the first frame in view does it instead.
       if (!opts.warm?.()) { opts.onReady?.(); return; }
-      renderer.compileAsync(scene, camera).catch(() => {}).then(() => {
+      // The character is in the first frame too: the loading screen must not show a studio that still loads.
+      character.then(() => renderer.compileAsync(scene, camera)).catch(() => {}).then(() => {
         if (disposed) return;
+        opts.onLoad?.('compile', 1);
         renderer.render(scene, camera);
         opts.onReady?.();
       });
@@ -1841,6 +1864,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       host.dataset.roomState = 'error';
       status.textContent = 'The studio could not load. Music controls below still work.';
       console.error('Studio room:', error);
+      opts.onReady?.();
     });
   resize();
 
@@ -1849,7 +1873,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     dispose() {
       exitExplore();
       disposed = true;
-      abort.abort();
+      loader.manager.abort();
       observer.disconnect();
       intersection.disconnect();
       themeObserver.disconnect();

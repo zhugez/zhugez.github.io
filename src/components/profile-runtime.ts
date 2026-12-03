@@ -1,9 +1,15 @@
 import { mountAurora } from './aurora';
 import type { VinylState } from './room-feature';
 
-// The boot overlay waits for the studio so a scroll down does not meet a loading room.
-// This is the limit of that wait, in ms from navigation start. Raise it for a slower target network.
-const ROOM_WAIT_MS = 6000;
+// The parts of the loading progress, in the order that the screen names them, with their weights. The weights sum to 100.
+const LOAD = {
+  bytes: [50, 'Fetching the studio'], parse: [14, 'Unpacking the models'], compile: [14, 'Compiling shaders'], frame: [6, 'Drawing the first frame'],
+  mascot: [6, 'Waking the mascot'], fonts: [5, 'Loading fonts'], greet: [5, 'Saying konichiwa']
+} as const;
+type LoadPart = keyof typeof LOAD;
+const LOAD_PARTS = Object.keys(LOAD) as LoadPart[];
+// From this time on the loading screen offers a way in, in ms from navigation start.
+const ENTER_MS = 8000;
 
 const GEAR = [
   { ic: '🖱️', name: 'ATK Blazing Sky X1 Ultimate', desc: 'Wireless mouse · PAW3950 8K', variation: 'X1 Ultimate · White', img: '', url: 'https://shopee.vn/-S%E1%BA%B4N-GIAO-Chu%E1%BB%99t-kh%C3%B4ng-d%C3%A2y-ATK-Blazing-Sky-X1-Ultra-X1-Promax-X1-Pro-X1-SE-PAW3950-8K-(T%E1%BA%B7ng-k%C3%A8m-dongle-8K)-i.113486214.27651954149' },
@@ -47,14 +53,14 @@ export class ProfileRuntime {
   }
   // ---- mutable instance refs / runtime handles ----
   _root: any; _page: any; _curDot: any; _curRing: any;
-  _disposed = false; _abort = new AbortController(); _greet: (() => void) | undefined; _mascotIdle = 0; _mascotTimer: ReturnType<typeof setTimeout> | undefined;
+  _disposed = false; _abort = new AbortController(); _greet: (() => void) | undefined;
   _sfx: any; _loading = true;
   _paletteInput: any; _gearClose: any; _lastFocus: any;
   _fine = false; _rm = false; _lyricWords: HTMLElement[] = []; _lyricKey = ''; _lyricHidden = false; _room: any;
   _float: HTMLElement[] = []; _fi = 0; _sung = 0; _roomIO: any; _aurora: any;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
   _typeT: any; _loadT: any; _sfxStop: any;
-  _roomAsked = false; _roomEager = false; _roomReady = false; _liftBoot: (() => void) | null = null; _capT: any;
+  _roomAsked = false; _roomEager = false; _load: Partial<Record<LoadPart, number>> = {}; _shown = -1; _held: Element[] = []; _capT: any;
   _listZone = -1; _scrollZone = -1; _roomZone = -1; _zoneIO: any;
   _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any; _raf: any; _pRaf: any;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
@@ -185,30 +191,55 @@ export class ProfileRuntime {
       this._greet = h;
       window.addEventListener('pointerdown', h, { once: true }); window.addEventListener('keydown', h, { once: true });
     });
-    // wordmark and mascot greet at centre, then fly home into the hero while the overlay fades.
+    this._loadMascot();
+    const boot: HTMLElement | null = this._page.querySelector('.boot');
+    // A reload restored the scroll below the hero: no greeting at the centre, and the reveal is a plain fade.
+    const plain = window.scrollY > 80;
+    this._page.classList.toggle('plain', plain);
+    // This script is in charge now: cancel the CSS failsafe and its watchdog (src/app.html) for good.
+    // A script so late that the failsafe has shown the page already must not cover that page again.
+    clearTimeout((window as any).bootBail);
+    if (!boot || +getComputedStyle(boot).opacity < 1) { this.reveal(); return; }
+    document.documentElement.classList.add('js');
+    this._held = [...this._page.children].filter((el) => el !== boot);
+    this._held.forEach((el) => { (el as HTMLElement).inert = true; });
+    document.fonts.ready.then(() => this._progress('fonts'));
+    // Data saver keeps the studio lazy (see roomRef): the screen then waits for the page only.
+    if (!this._roomEager) this._studioDone();
+    // wordmark and mascot greet at centre, then fly home into the hero while the screen clears.
     // performance.now() counts from navigation start, so a slow load adds no extra wait.
-    // No hold under reduced motion, or when a reload restored the scroll below the hero.
-    const hold = (this._rm || window.scrollY > 80) ? 0 : Math.max(300, 1500 - performance.now());
-    // The overlay lifts when the greeting is done and the studio is ready, or at ROOM_WAIT_MS.
-    let greeted = false, roomDone = !hold || !this._roomEager || this._roomReady;
-    const lift = () => {
-      if (!greeted || !roomDone || !this._loading) return;
-      this._loading = false;
-      this.setState({ boot: 1 });
-      this._bootT = setTimeout(() => {
-        this.setState({ boot: 2 });
-        const idle = (window as any).requestIdleCallback as ((cb: () => void, o: { timeout: number }) => number) | undefined;
-        if (idle) this._mascotIdle = idle(this._loadMascot, { timeout: 2500 }); else this._mascotTimer = setTimeout(this._loadMascot, 600);
-      }, 1000);
-    };
-    this._loadT = setTimeout(() => { greeted = true; lift(); }, hold);
-    if (roomDone) return;
-    const limit = Math.max(hold, ROOM_WAIT_MS - performance.now());
-    // The CSS failsafe lifts the overlay at 4 s when no script runs. This script runs, so move the failsafe behind the limit.
-    document.documentElement.style.setProperty('--bail', Math.round(performance.now() + limit + 1000) + 'ms');
-    this._liftBoot = () => { roomDone = true; lift(); };
-    this._capT = setTimeout(this._liftBoot, limit);
+    this._loadT = setTimeout(() => this._progress('greet'), (this._rm || plain) ? 0 : Math.max(300, 1500 - performance.now()));
+    this._capT = setTimeout(() => { boot.querySelector<HTMLElement>('.boot-enter')!.hidden = false; }, Math.max(0, ENTER_MS - performance.now()));
+    this._progress();
   }
+  // Each part only grows, so the value never decreases. 100 shows only together with the reveal.
+  _progress = (part?: LoadPart, done = 1) => {
+    if (this._disposed || !this._loading) return;
+    if (part) this._load[part] = Math.max(this._load[part] ?? 0, Math.min(1, done));
+    const next = LOAD_PARTS.find((key) => (this._load[key] ?? 0) < 1);
+    const value = next ? Math.min(99, Math.floor(LOAD_PARTS.reduce((sum, key) => sum + LOAD[key][0] * (this._load[key] ?? 0), 0))) : 100;
+    const boot: HTMLElement | null = this._page?.querySelector('.boot');
+    if (boot && value !== this._shown) {
+      this._shown = value;
+      boot.style.setProperty('--p', String(value / 100));
+      boot.querySelector('progress')!.value = value;
+      boot.querySelector('.boot-pct')!.textContent = value + '%';
+    }
+    // The step text is a live region: write it only when the step changes.
+    const step = boot?.querySelector('.boot-step'), text = next ? LOAD[next][1] : 'Ready';
+    if (step && step.textContent !== text) step.textContent = text;
+    if (!next) this.reveal();
+  };
+  _studioDone = () => (['bytes', 'parse', 'compile', 'frame'] as const).forEach((part) => this._progress(part));
+  /** Clears the loading screen. Also the action of its enter button, while the studio still loads. */
+  reveal = () => {
+    if (!this._loading) return;
+    this._loading = false;
+    clearTimeout(this._loadT); clearTimeout(this._capT);
+    this._held.forEach((el) => { (el as HTMLElement).inert = false; });
+    this.setState({ boot: 1 });
+    this._bootT = setTimeout(() => this.setState({ boot: 2 }), this._rm ? 200 : 1000);
+  };
   // ---- ⌘K command palette ----
   _commands() {
     const go = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); this._closePalette(); };
@@ -246,7 +277,7 @@ export class ProfileRuntime {
       set('stars', stars);
     }).catch(() => {});
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); clearTimeout(this._mascotTimer); if (this._mascotIdle) window.cancelIdleCallback?.(this._mascotIdle); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._zoneIO) this._zoneIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._zoneIO) this._zoneIO.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -355,11 +386,12 @@ export class ProfileRuntime {
           details: Object.fromEntries(GEAR.map((g) => [g.name, g.desc])),
           works: window.ARISE_WORKS || [],
           links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string]),
-          onReady: () => { this._roomReady = true; this._liftBoot?.(); },
+          onReady: this._studioDone,
+          onLoad: this._progress,
           warm: () => this._loading
         });
-      }).catch(() => el.classList.add('room-off'));
-    // Eager: the studio loads behind the boot overlay (see _startLoader). Data saver keeps the load on scroll.
+      }).catch(() => { el.classList.add('room-off'); this._studioDone(); });
+    // Eager: the studio loads behind the loading screen (see _startLoader). Data saver keeps the load on scroll.
     this._roomEager = !(navigator as any).connection?.saveData;
     if (this._roomEager) { load(); return; }
     if (!('IntersectionObserver' in window)) return;
@@ -457,8 +489,8 @@ export class ProfileRuntime {
     this._mascotLoading = true;
     import('./mascot3d').then((m) => {
       if (this._disposed || !el.isConnected) return;
-      this._mascot = m.mountMascot(el, { base: new URL(import.meta.env.BASE_URL, location.origin), get: () => ({ playing: !!this.state.vinyl?.playing }) });
-    }).catch(() => {});
+      this._mascot = m.mountMascot(el, { base: new URL(import.meta.env.BASE_URL, location.origin), get: () => ({ playing: !!this.state.vinyl?.playing }), onReady: () => this._progress('mascot') });
+    }).catch(() => this._progress('mascot'));
   };
   onMascot = () => {
     if (this._mascot) this._mascot.poke();

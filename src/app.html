@@ -8,6 +8,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
     <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+    <script>
+      // Scripts run, so the app clears the loading screen itself: cancel the CSS failsafe (html:not(.js) in global.css).
+      // Watchdog: if the app has not started after 8 s, give the failsafe back.
+      document.documentElement.classList.add('js');
+      window.bootBail = setTimeout(function () { document.documentElement.classList.remove('js'); }, 8000);
+    </script>
     <script src="%sveltekit.assets%/works.js"></script>
     %sveltekit.head%
   </head>

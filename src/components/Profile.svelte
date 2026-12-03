@@ -16,7 +16,12 @@
 <div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page">
 
         <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="auto"></audio>
-        {#if v.boot < 2}<div class="boot" style={style(v.boot ? 'opacity:0;pointer-events:none;' : '')}><p class="boot-note" role="status">Loading your studio…</p></div>{/if}
+        {#if v.boot < 2}<div class={'boot' + (v.boot ? ' out' : '')}><div class="boot-ui">
+            <progress max="100" value="0" aria-label="Loading the page and the studio"></progress>
+            <div class="boot-bar" aria-hidden="true"><span class="boot-fill"></span><span class="boot-tip"><span class="wob">✦</span></span></div>
+            <p class="boot-row"><span class="boot-step" role="status">Starting up</span><span class="boot-pct" aria-hidden="true">0%</span></p>
+            <button type="button" class="boot-enter" hidden onclick={runtime.reveal}>Enter now · the studio keeps loading</button>
+          </div></div>{/if}
 
         <canvas {@attach (element) => { untrack(() => runtime.auroraRef(element)); }} class="aurora" aria-hidden="true"></canvas>
         <picture class="scene" aria-hidden="true">
