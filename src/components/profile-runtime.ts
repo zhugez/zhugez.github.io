@@ -20,14 +20,6 @@ const GEAR = [
   { ic: '🔊', name: 'Ortizan C7', desc: 'Studio monitor speakers', variation: 'White', img: '', url: '' }
 ];
 
-// The character of the studio is a fan model under CC BY 4.0, which asks for this credit. scripts/prepare-props.sh builds the
-// model: set this to null when CHARACTER there is not a converted fan model.
-export const CHARACTER_CREDIT: null | { title: string; source: string; author: string; authorUrl: string; license: string; licenseUrl: string; owner: string } = {
-  title: 'Xiangli Yao', source: 'https://sketchfab.com/3d-models/xiangli-yao-wuthering-waves-f0d9fc7b5bd647ceb06d3248453baa05',
-  author: 'Chía Lucía', authorUrl: 'https://sketchfab.com/Lucy19mlp',
-  license: 'CC BY 4.0', licenseUrl: 'http://creativecommons.org/licenses/by/4.0/', owner: 'Wuthering Waves © Kuro Games'
-};
-
 export const MAKE = [
   ['Interfaces', 'Product UI, portfolios and small web apps that feel quick in the hand and calm to the eye.', 'design · web · motion'],
   ['Software', 'Front to back: Astro, Preact, TypeScript, Python. Built lean, shipped often, measured after.', 'dev · tooling · perf'],

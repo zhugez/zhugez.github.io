@@ -19,14 +19,7 @@ blender -b --python scripts/blender/pegboard.py -- "$work/pegboard-assembled.glb
 pack "$work/pegboard.glb" public/models/pegboard.glb
 blender -b --factory-startup --python scripts/blender/decor.py -- "$work/decor.glb" | grep '^DECOR'
 pack "$work/decor.glb" public/models/studio-decor.glb
-# The character of the studio. CHARACTER names a fan model that scripts/blender/wuwa.py converts (assets/, CC BY 4.0: keep
-# CHARACTER_CREDIT in src/components/profile-runtime.ts in step), or "avatar" for the model that scripts/blender/avatar.py draws.
-character=${CHARACTER:-xiangli}
-if [ "$character" = avatar ]; then
-  blender -b --factory-startup --python scripts/blender/avatar.py -- "$work/character.glb" "$work/front.png" "$work/side.png" | grep '^CHARACTER'
-else
-  blender -b --factory-startup --python scripts/blender/wuwa.py -- "$character" "$work/character.glb" | grep '^CHARACTER'
-fi
+blender -b --factory-startup --python scripts/blender/avatar.py -- "$work/character.glb" "$work/front.png" "$work/side.png" | grep '^CHARACTER'
 pack "$work/character.glb" public/models/character.glb
 blender -b --factory-startup --python scripts/blender/miku.py -- "$work/miku.glb" "$work/miku.png" | grep '^CHARACTER'
 pack "$work/miku.glb" public/models/miku.glb

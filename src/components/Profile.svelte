@@ -3,7 +3,7 @@
   import Rise from './Rise.svelte';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
-  import { ProfileRuntime, createProfileState, MAKE, STEPS, CHARACTER_CREDIT, type ProfileProps } from './profile-runtime';
+  import { ProfileRuntime, createProfileState, MAKE, STEPS, type ProfileProps } from './profile-runtime';
   let props: ProfileProps = $props();
   const state = $state(createProfileState());
   const runtime = new ProfileRuntime(state, () => props);
@@ -249,7 +249,6 @@
           </section>
 
           <div style="text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);padding:26px 0 6px;">© 2026 zhugez</div>
-          {#if CHARACTER_CREDIT}<p class="credit">Studio character: <a href={CHARACTER_CREDIT.source} target="_blank" rel="noreferrer">{CHARACTER_CREDIT.title}</a> by <a href={CHARACTER_CREDIT.authorUrl} target="_blank" rel="noreferrer">{CHARACTER_CREDIT.author}</a>, <a href={CHARACTER_CREDIT.licenseUrl} target="_blank" rel="noreferrer">{CHARACTER_CREDIT.license}</a>, re-rigged for this page. {CHARACTER_CREDIT.owner}.</p>{/if}
 
         </main>
 
