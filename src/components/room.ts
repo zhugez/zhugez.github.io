@@ -280,7 +280,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   let screenKey = '';
   let features: RoomFeature[] = [];
   const shared: RoomContext['shared'] = { ledMode: 'sync', vinyl: false, nowPlaying: '', lyric: '', level: 0 };
-  let carrying = false, framePending = false;
+  let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
   const isLight = () => host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
 
   const player = new THREE.Group();
@@ -873,7 +873,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       dt, now: performance.now() / 1000, animate, speed: moving ? (running ? 2 : 1) : 0, sitting,
       recline: !!seat?.seat?.activities.includes('tv'), activity, keys: down.length,
       keySide: down.length ? Math.max(-1, Math.min(1, (down.reduce((a, b) => a + b, 0) / down.length - 64) / 44)) : 0,
-      typing: activity === 'computer' && performance.now() - typedAt < 400, playing: shared.vinyl, carry: carrying,
+      typing: activity === 'computer' && performance.now() - typedAt < 400, playing: shared.vinyl, carry: carrying, reach: reachHold,
       look: Math.atan2(Math.sin(aimAt), Math.cos(aimAt)), clip: !!skin, fold: sitFold(),
     });
     skin?.update(animate ? dt : 1, moving && animate, running);
@@ -1669,6 +1669,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         walkTo: (object) => { const target = targets.find((entry) => entry.object === object); if (target && exploring) walkTo(target); },
         carry: (on) => { carrying = on; start(); return carrier; },
         gesture: (name) => { if (exploring && rig?.trigger(name)) start(); },
+        // data-room-reach counts the arm motions that started, for the checks.
+        reach: (side) => { if (side !== null && reachHold === null) host.dataset.roomReach = String(++reaches); reachHold = side; start(); },
         addTarget: (target) => { featureTargets.push(target); },
         keep: (object) => { kept.add(object); },
         showCard: (title, text) => { if (exploring) showNote(title, text); },

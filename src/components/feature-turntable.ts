@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import type { FeatureFactory } from './room-feature';
-import { createSpeakers } from './room-speakers';
+import { DECK_ICONS, type FeatureFactory } from './room-feature';
+import { createSpeakers, FADE } from './room-speakers';
 import { lineAtTime, parseLrc, wordsSung, type Line, type Lyrics } from './vinyl-lyrics';
 
-const DECK = 'Audio-Technica AT-LPA2';
+const DECK = 'Audio-Technica AT-LPA2', ALBUM = 'Adele · 30';
 const LEAD = 2.5, RUNOUT = 4;
-const R_EDGE = 0.15, R_LEAD = 0.146, R_LOCK = 0.056;
+// Seconds. A cold start: power at 0.2, motor at 0.4, arm up at 0.6, over the groove at 1.35, needle down at 1.75.
+// From a lifted arm the needle is down at 0.4. TAP is the time between two buttons, the others are glide times.
+const TAP = 0.2, ARM = 0.25, UP = 0.1, DOWN = 0.13, SPIN = 0.35;
+// A deck that is silent with the platter turning for this long parks the arm, so that a still room stops drawing.
+const STANDBY = 20;
+const R_LEAD = 0.146, R_LOCK = 0.056;
 const CARRY = new THREE.Vector3(0, 0.24, 0.3);
 const HOVER = new THREE.Vector3(0, 0.06, 0);
 const ZERO = new THREE.Vector3();
@@ -13,6 +18,9 @@ const IDENTITY = new THREE.Quaternion();
 
 type Side = 'A' | 'B' | 'C' | 'D';
 type Disc = { node: THREE.Object3D; n: 1 | 2; sides: [Side, Side]; pos: THREE.Vector3; quat: THREE.Quaternion; parent: THREE.Object3D };
+/** starting: from the action of the visitor to the needle in the groove. stopping: from the action to the arm lifted or parked. */
+type Phase = 'idle' | 'starting' | 'playing' | 'stopping';
+type Glide = { x: number; v: number };
 type Flight = { disc: Disc; parent: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion; from: THREE.Vector3; fromQ: THREE.Quaternion; t: number; dur: number; arc: number; done?: () => void };
 
 // Adele · 30, Columbia 2LP 19439937971 side split (Discogs). Seconds match the encoded side files.
@@ -30,6 +38,16 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 const upFor = (side: Side) => new THREE.Quaternion().setFromEuler(new THREE.Euler(side === 'A' || side === 'C' ? -Math.PI / 2 : Math.PI / 2, 0, 0));
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const toward = (value: number, goal: number, step: number) => value + THREE.MathUtils.clamp(goal - value, -step, step);
+// A critically damped follow: it eases in and out, and a goal that changes on the way turns the motion around with no jump.
+const glide = (g: Glide, goal: number, time: number, dt: number) => {
+  const w = 2 / time, d = g.x - goal, k = (g.v + w * d) * dt, e = Math.exp(-w * dt);
+  g.v = (g.v - w * k) * e;
+  g.x = goal + (d + k) * e;
+  if (Math.abs(g.x - goal) < 1e-4 && Math.abs(g.v) < 1e-3) { g.x = goal; g.v = 0; }
+};
+const icon = (name: keyof typeof DECK_ICONS) => `<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${DECK_ICONS[name]}"/></svg>`;
+const put = (node: Element, name: string, value: string) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
+const say = (node: Element, text: string) => { if (node.textContent !== text) node.textContent = text; };
 
 export const turntableFeature: FeatureFactory = (ctx) => {
   const node = (name: string) => ctx.model.getObjectByName(name);
@@ -93,8 +111,17 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   }
 
   let onDeck: Disc | null = null, held: Disc | null = null, side: Side = 'A';
-  let power = false, rpm: 33 | 45 = 33, motor = false, spin = 0, lift = 0, liftGoal = 0, armAngle = 0, armGoal = 0, grooved = false, pos = 0, intent = false;
-  let panelSoon = false, exploring = false, failed = false, steps: [number, () => void][] = [], wait = 0;
+  let power = false, rpm: 33 | 45 = 33, motor = false, pos = 0;
+  // parked: the arm is on its rest. park: this stop ends on the rest, and a start that is reversed goes back there.
+  // cue: the arm must lift before it may land again. hands: the visitor started this sequence, not the deck.
+  // hand: seconds that the hand of the character still stays at the deck, so that a short sequence is also one whole reach.
+  let phase: Phase = 'idle', parked = true, park = false, cue = false, hands = false, after: (() => void) | null = null;
+  let tapped = 0, quiet = 0, lull = 0, runs = 0, startFor = 0, took = 0, hand = 0, ticked = 0, pump = 0, reachSide: number | null = null;
+  let playbackBlocked = false, playPending = false, playAttempt = 0, disposed = false;
+  const lyricRequests = new Set<AbortController>(), lyricRetries = new Set<number>();
+  // spin is the speed of the platter in rpm, lift the cue lever from 0 to 1, swing the angle of the arm from its rest.
+  const spin: Glide = { x: 0, v: 0 }, lift: Glide = { x: 0, v: 0 }, swing: Glide = { x: 0, v: 0 };
+  let panelSoon = false, exploring = false, failed = false;
   const flights = new Map<Disc, Flight>();
   const pressed = new Map<THREE.Object3D, number>();
 
@@ -102,8 +129,12 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   audio.preload = 'none';
   audio.preservesPitch = false;
   (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
-  audio.addEventListener('error', () => { if (audio.getAttribute('src')) { failed = true; ctx.start(); } });
+  const onAudioError = () => { if (!disposed && audio.getAttribute('src')) { failed = true; ctx.start(); report(); } };
+  audio.addEventListener('error', onAudioError);
   const speakers = createSpeakers(ctx, audio);
+  // The sound opens when the audio really runs, not when play() is called: a start that buffers must not open on silence and then cut in.
+  const onSound = () => speakers.fade(phase === 'playing');
+  audio.addEventListener('playing', onSound);
   const ear = new THREE.Vector3();
   const load = (next: Side) => {
     side = next;
@@ -118,27 +149,63 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     if (!pressed.has(cap)) cap.position.z -= 0.0012;
     pressed.set(cap, 0.16);
   };
-  const run = (...list: [number, () => void][]) => { steps = list; wait = list[0]?.[0] ?? 0; ctx.start(); };
-  const hand = () => ctx.gesture('press');
-  const lowerAt = (at: number): [number, () => void][] => {
-    const pace = exploring ? 1.8 : 1;
-    return [
-      [0.15 * pace, () => { if (!power) { hand(); press(caps.power); power = true; } }],
-      [0.25 * pace, () => { if (rpm !== 33) { hand(); press(caps[33]); rpm = 33; } }],
-      [0.3 * pace, () => { if (!motor) { hand(); press(caps.start); motor = true; } }],
-      [(grooved ? 0.1 : 0.4) * pace, () => { if (!grooved) hand(); liftGoal = 1; grooved = false; if (!audio.paused) audio.pause(); }],
-      [0.35 * pace, () => { armGoal = angleFor(groove(at)); }],
-      [0.9 * pace, () => { liftGoal = 0; }],
-    ];
-  };
-  const play = (at: number) => { intent = true; run(...lowerAt(at)); };
-  const parking: [number, () => void][] = [
-    [0, () => { liftGoal = 1; }],
-    [0.35, () => { armGoal = 0; }],
-    [0.9, () => { liftGoal = 0; }],
-    [0.3, () => { if (motor) { press(caps.start); motor = false; } }],
-  ];
-  const stop = (...then: [number, () => void][]) => { intent = false; run(...parking, ...then); };
+
+  // The one state machine of the deck. Every way to start or stop music calls play(), halt() or toggle().
+  // There is no queue: an action during a sequence changes where the sequence goes, and the glides turn around.
+  const moving = () => phase === 'starting' || phase === 'stopping';
+  // The room does not draw when it is out of view. The deck must still finish what the page badge started, so a timer steps it then.
+  function wake() {
+    if (!pump) pump = window.setInterval(() => {
+      if (!moving() && !flights.size && (phase === 'playing' || audio.paused)) { clearInterval(pump); pump = 0; return; }
+      const late = (performance.now() - ticked) / 1000;
+      if (late > 0.3) tick(Math.min(late, 0.5), true);
+    }, 100);
+    ctx.start();
+  }
+  const live = () => phase === 'starting' || phase === 'playing' && !playbackBlocked;
+  function begin(next: 'starting' | 'stopping', byHand: boolean) {
+    if (!moving()) { runs++; hands = byHand; startFor = 0; }
+    playAttempt++; playPending = false;
+    if (byHand) hand = Math.max(hand, 0.5);
+    if (phase === 'playing') speakers.fade(false);
+    phase = next;
+    tapped = 0;
+    wake();
+    report();
+  }
+  function play(at?: number) {
+    const disc = onDeck;
+    if (!disc || flights.has(disc)) return;
+    speakers.connect();
+    if (phase === 'playing' && at === undefined) {
+      if (!playbackBlocked) return;
+      playbackBlocked = false;
+      startAudio();
+      report();
+      return;
+    }
+    if (phase === 'playing') cue = true;
+    playbackBlocked = false;
+    if (!moving()) park = parked;
+    pos = (at ?? pos) >= end() ? 0 : at ?? pos;
+    after = null;
+    begin('starting', true);
+  }
+  function halt(toRest: boolean, then: (() => void) | null = null, byHand = true) {
+    if (phase === 'idle' && (parked || !toRest)) { then?.(); return; }
+    if (phase === 'playing' && !audio.paused) pos = audio.currentTime;
+    park = toRest;
+    after = then;
+    begin('stopping', byHand);
+  }
+  // A start that is reversed goes back to where it came from. A stop that is reversed lands again.
+  const toggle = () => { if (live()) halt(phase === 'starting' && park); else play(); };
+  const status = () => failed ? `Couldn't load side ${side}`
+    : playbackBlocked ? 'Tap Play to allow audio'
+    : phase === 'starting' ? 'Starting'
+    : phase === 'stopping' ? (park ? 'Stopping' : 'Paused')
+    : phase === 'idle' ? (parked ? 'Stopped' : 'Paused')
+    : pos < LEAD - 0.5 ? 'Lead-in groove' : pos >= end() ? 'Run-out groove' : 'Playing';
 
   const end = () => length(side);
   const endRadius = () => R_LEAD - 0.088 * Math.min(1, end() / 1200);
@@ -146,22 +213,28 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     const total = end(), last = endRadius();
     return at <= total ? R_LEAD - (R_LEAD - last) * at / total : last - (last - R_LOCK) * Math.min(1, (at - total) / RUNOUT);
   }
-  const timeAt = (radius: number) => radius >= endRadius() ? THREE.MathUtils.clamp((R_LEAD - radius) / (R_LEAD - endRadius()) * end(), 0, end()) : end() + RUNOUT;
-  const busyDeck = () => intent || (grooved && motor);
-  const track = () => trackAt(pos);
+  const track = () => trackAt(phase === 'playing' && !audio.paused ? audio.currentTime : pos);
 
   function fly(disc: Disc, parent: THREE.Object3D, at: THREE.Vector3, quat: THREE.Quaternion, dur: number, done?: () => void, arc = 0.08) {
     const from = disc.node.getWorldPosition(new THREE.Vector3()), fromQ = disc.node.getWorldQuaternion(new THREE.Quaternion());
     ctx.model.attach(disc.node);
     flights.set(disc, { disc, parent, pos: at.clone(), quat: quat.clone(), from, fromQ, t: 0, dur, arc, done });
-    ctx.start();
+    wake();
   }
   const setWorld = (object: THREE.Object3D, at: THREE.Vector3, quat: THREE.Quaternion) => {
     object.parent!.updateWorldMatrix(true, false);
     new THREE.Matrix4().compose(at, quat, new THREE.Vector3(1, 1, 1)).premultiply(object.parent!.matrixWorld.clone().invert()).decompose(object.position, object.quaternion, object.scale);
   };
   const shelve = (disc: Disc, instant = false) => {
-    if (onDeck === disc) { onDeck = null; intent = false; steps = []; liftGoal = 0; armGoal = 0; audio.pause(); report(); }
+    if (onDeck === disc) {
+      onDeck = null;
+      phase = 'idle';
+      parked = true;
+      after = null;
+      if (motor) { press(caps.start); motor = false; }
+      speakers.fade(false);
+      report();
+    }
     if (held === disc) { held = null; ctx.carry(false); }
     fly(disc, disc.parent, disc.pos, disc.quat, instant ? 0 : 0.7, () => { if (!onDeck && record) record.visible = true; });
   };
@@ -190,182 +263,325 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   }
   function flip() {
     const disc = onDeck;
-    if (!disc) return;
+    if (!disc || flights.has(disc)) return;
     const next = disc.sides[disc.sides[0] === side ? 1 : 0];
-    stop([1.3, () => {
+    halt(true, () => {
       load(next);
       ctx.gesture('place');
       fly(disc, holder, HOVER.clone().setY(0.1), disc.node.quaternion, 0.35, () => fly(disc, holder, HOVER, upFor(next), 0.45, () => fly(disc, holder, ZERO, upFor(next), 0.35, () => play(0), 0), 0), 0);
-    }]);
+    });
+  }
+  // Previous goes to the start of the track first, as players do. A track that is chosen plays.
+  function skip(by: -1 | 1) {
+    const s = starts(side), at = phase === 'playing' && !audio.paused ? audio.currentTime : pos, i = trackAt(at);
+    const to = by < 0 && (at - s[i] > 3 || !i) ? i : i + by;
+    if (to < s.length) play(Math.max(0, s[to] - 0.3));
+  }
+  function seekTo(at: number) {
+    if (live()) play(at);
+    else { pos = at; report(); ctx.start(); }
   }
 
   const trackAt = (at: number) => { const s = starts(side); let i = 0; while (i + 1 < s.length && at >= s[i + 1] - 0.5) i++; return i; };
   const lyrics = new Map<string, Lyrics | null>();
   const silent = { line: null as Line | null, sung: 0, key: '', at: 0, lineEnd: 0 };
   function lyricLine() {
-    if (!onDeck || audio.paused || failed) return silent;
+    if (!onDeck || phase !== 'playing' || audio.paused || failed) return silent;
     const at = audio.currentTime, i = trackAt(at), t = at - starts(side)[i];
     if (t < 0 || t > SIDES[side][i][1]) return silent;
     const code = `${side}${i + 1}`;
     if (!lyrics.has(code)) {
       lyrics.set(code, null);
-      fetch(new URL(`media/vinyl/lyrics/${code}.lrc`, ctx.base))
+      const controller = new AbortController();
+      lyricRequests.add(controller);
+      fetch(new URL(`media/vinyl/lyrics/${code}.lrc`, ctx.base), { signal: controller.signal })
         .then((response) => response.ok ? response.text() : response.status === 404 ? '' : Promise.reject(response.status))
-        .then((text) => { const lines = /^\s*</.test(text) ? [] : parseLrc(text); if (lines.length) { lyrics.set(code, lines); ctx.start(); } })
-        .catch(() => setTimeout(() => lyrics.delete(code), 15000));
+        .then((text) => {
+          if (disposed) return;
+          const lines = /^\s*</.test(text) ? [] : parseLrc(text);
+          if (lines.length) { lyrics.set(code, lines); ctx.start(); }
+        })
+        .catch(() => {
+          if (disposed || controller.signal.aborted) return;
+          const retry = window.setTimeout(() => { lyricRetries.delete(retry); if (!disposed) lyrics.delete(code); }, 15000);
+          lyricRetries.add(retry);
+        })
+        .finally(() => lyricRequests.delete(controller));
     }
     const lines = lyrics.get(code), line = lines ? lineAtTime(lines, t) : null;
     return line?.text ? { line, sung: wordsSung(line, t), key: `${code}:${line.t}`, at: t, lineEnd: line.end } : silent;
   }
   const lyricWords = () => { const { line, sung, key, at, lineEnd } = lyricLine(); return { line: line?.text ?? '', words: line?.words ?? [], sung, lyricKey: key, lyricAt: at, wordTimes: line?.times ?? [], lineEnd }; };
+  // What plays, in the words that the studio HUD and the page badge both show.
+  const playingNow = () => {
+    const at = phase === 'playing' && !audio.paused ? audio.currentTime : pos, i = trackAt(at), [title, dur] = SIDES[side][i];
+    return { title, where: `${ALBUM} · Side ${side} · Track ${i + 1} of ${SIDES[side].length}`, status: status(), cur: THREE.MathUtils.clamp(at - starts(side)[i], 0, dur), dur };
+  };
   function report() {
     if (!onDeck) { ctx.reportVinyl(null); return; }
-    const at = audio.paused ? pos : audio.currentTime, i = trackAt(at), s = starts(side)[i];
-    ctx.reportVinyl({ title: SIDES[side][i][0], track: `${side}${i + 1}`, cur: THREE.MathUtils.clamp(at - s, 0, SIDES[side][i][1]), dur: SIDES[side][i][1], playing: !audio.paused, muted: speakers.state.muted, ...lyricWords() });
+    ctx.reportVinyl({ ...playingNow(), playing: live(), muted: speakers.state.muted, ...lyricWords() });
+  }
+  function startAudio() {
+    if (disposed || playbackBlocked || playPending || !audio.paused || phase !== 'playing') return;
+    if (Math.abs(audio.currentTime - pos) > 0.25) audio.currentTime = pos;
+    playPending = true;
+    const attempt = ++playAttempt;
+    let request: Promise<void>;
+    try { request = audio.play(); }
+    catch { playbackBlocked = true; playPending = false; report(); ctx.start(); return; }
+    void request.then(() => {
+      if (disposed || attempt !== playAttempt) return;
+      playPending = false;
+      playbackBlocked = false;
+      report();
+      ctx.start();
+    }, () => {
+      if (disposed || attempt !== playAttempt) return;
+      playPending = false;
+      playbackBlocked = true;
+      report();
+      ctx.start();
+    });
   }
   for (const type of ['play', 'pause', 'timeupdate', 'seeked', 'emptied', 'loadstart']) audio.addEventListener(type, report);
-  function drop(at: number) {
-    if (!onDeck) return;
-    speakers.connect();
-    intent = true;
-    steps = [];
-    if (!power) { press(caps.power); power = true; }
-    if (rpm !== 33) { press(caps[33]); rpm = 33; }
-    if (!motor) { press(caps.start); motor = true; }
-    spin = 1;
-    pos = at;
-    lift = liftGoal = 0;
-    armAngle = armGoal = angleFor(groove(at));
-    grooved = true;
-    audio.playbackRate = 1;
-    audio.currentTime = at;
-    audio.play().catch(() => {});
-    ctx.start();
+  // The needle is the only thing that moves. Each step of the room, and the pump when the room does not draw, calls this.
+  function tick(dt: number, animate: boolean) {
+    ticked = performance.now();
+    for (const flight of flights.values()) {
+      flight.t = animate && flight.dur > 0 ? Math.min(1, flight.t + dt / flight.dur) : 1;
+      const e = smooth(flight.t);
+      flight.parent.updateWorldMatrix(true, false);
+      const goal = flight.pos.clone().applyMatrix4(flight.parent.matrixWorld);
+      const goalQ = flight.parent.getWorldQuaternion(new THREE.Quaternion()).multiply(flight.quat);
+      setWorld(flight.disc.node, flight.from.clone().lerp(goal, e).setY(THREE.MathUtils.lerp(flight.from.y, goal.y, e) + Math.sin(Math.PI * e) * flight.arc), flight.fromQ.clone().slerp(goalQ, e));
+      if (flight.t >= 1) {
+        flights.delete(flight.disc);
+        flight.parent.add(flight.disc.node);
+        flight.disc.node.position.copy(flight.pos);
+        flight.disc.node.quaternion.copy(flight.quat);
+        flight.disc.node.scale.setScalar(1);
+        flight.done?.();
+      }
+    }
+    tapped += dt;
+    if (phase === 'starting') startFor += dt;
+    if (phase === 'starting' && tapped >= TAP) {
+      if (!power) { press(caps.power); power = true; tapped = 0; }
+      else if (!motor) { press(caps.start); motor = true; tapped = 0; }
+    }
+    const ready = phase !== 'starting' || (power && motor);
+    const rest = phase === 'stopping' ? park : phase === 'idle' && parked;
+    const goal = rest ? 0 : angleFor(groove(pos));
+    const there = Math.abs(swing.x - goal) < 0.004;
+    const down = there && !cue && (rest || live());
+    const target = power && motor ? rpm : 0;
+    if (!animate) {
+      spin.x = target;
+      if (ready) { lift.x = down ? 0 : 1; swing.x = goal; }
+      spin.v = lift.v = swing.v = 0;
+    } else {
+      glide(spin, target, SPIN, dt);
+      // The arm waits on its rest until the platter turns, and it travels only when the cue lever holds it up.
+      if (ready) glide(lift, down ? 0 : 1, down ? DOWN : UP, dt);
+      if (ready && (there || lift.x > 0.9)) glide(swing, goal, ARM, dt);
+    }
+    if (lift.x > 0.9) cue = false;
+
+    if (phase === 'starting' && ready && down && lift.x < 0.02) {
+      phase = 'playing';
+      parked = false;
+      took = startFor;
+      if (Math.abs(audio.currentTime - pos) > 0.25) audio.currentTime = pos;
+      if (!audio.paused) speakers.fade(true);
+      report();
+    } else if (phase === 'stopping' && there && (park ? lift.x < 0.02 : lift.x > 0.98)) {
+      if (park && motor) { press(caps.start); motor = false; }
+      phase = 'idle';
+      parked = park;
+      const then = after;
+      after = null;
+      then?.();
+      report();
+    }
+
+    if (phase === 'playing' && onDeck) {
+      const audible = spin.x > 2.5 && pos < end() && !failed;
+      if (audible) {
+        const rate = spin.x / (100 / 3);
+        if (Math.abs(audio.playbackRate - rate) > 0.005) audio.playbackRate = rate;
+        if (audio.paused) startAudio();
+        else pos = Math.max(pos, audio.currentTime);
+      } else {
+        if (!audio.paused) audio.pause();
+        if (!playbackBlocked && (pos >= end() || failed)) pos += dt * spin.x / (100 / 3);
+      }
+      quiet = 0;
+    } else if (!audio.paused && (quiet += dt) >= FADE) audio.pause();
+
+    lull = motor && audio.paused && !moving() && !flights.size ? lull + dt : 0;
+    if (lull > STANDBY) halt(true, null, false);
   }
-  function raise() {
-    if (!onDeck) return;
-    if (!audio.paused) pos = audio.currentTime;
-    intent = false;
-    steps = [];
-    lift = liftGoal = 1;
-    grooved = false;
-    audio.pause();
-    ctx.start();
-  }
+
   ctx.shared.deck = {
-    toggle: () => { if (!audio.paused || intent) raise(); else drop(pos > LEAD && pos < end() ? pos : 0); },
-    pause: () => { if (!audio.paused || intent) raise(); },
-    seek: (seconds) => {
-      const at = starts(side)[trackAt(audio.paused ? pos : audio.currentTime)] + seconds;
-      if (!audio.paused) drop(at);
-      else { pos = at; if (!grooved) armAngle = armGoal = angleFor(groove(at)); report(); ctx.start(); }
-    },
-    restart: () => {
-      const at = starts(side)[trackAt(audio.paused ? pos : audio.currentTime)];
-      if (!audio.paused) drop(at); else { pos = at; report(); }
-    },
+    toggle,
+    seek: (seconds) => seekTo(starts(side)[track()] + seconds),
+    skip,
+    flip,
     mute: () => { speakers.mute(); report(); },
   };
 
-  const panel = document.createElement('div');
-  panel.className = 'room-seat room-deck';
-  panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-label', 'Turntable controls');
-  panel.hidden = true;
-  ctx.stage.append(panel);
-  let panelKey = '', openNear: string | undefined, now = '';
-  const status = document.createElement('p');
-  status.className = 'room-deck-now';
-  const openPanel = () => { openNear = ctx.host.dataset.roomNear ?? ''; panelKey = ''; };
-  const closePanel = () => { openNear = undefined; panel.hidden = true; delete ctx.stage.dataset.deck; };
-  function renderPanel() {
-    const sp = speakers.state;
-    const key = [power, rpm, motor, liftGoal, side, intent, onDeck?.n, track(), sp.volume, sp.bass, sp.treble, sp.muted].join();
-    if (key === panelKey) return;
-    panelKey = key;
-    const focusAct = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.deck : undefined;
-    const button = (text: string, act: string, pressedState?: boolean, into?: HTMLElement) => {
-      const element = document.createElement('button');
-      element.type = 'button';
-      element.dataset.deck = act;
-      element.textContent = text;
-      if (pressedState !== undefined) element.setAttribute('aria-pressed', String(pressedState));
-      into?.append(element);
-      return element;
-    };
-    const head = document.createElement('header');
-    const title = document.createElement('strong');
-    title.textContent = 'AT-LPA2';
-    const meta = document.createElement('span');
-    for (const [text, on] of [[`Adele · 30 · side ${side}`, false], [rpm === 33 ? '33⅓ rpm' : '45 rpm', rpm === 45], [power ? (motor ? 'Spinning' : 'Standby') : 'Off', motor]] as const) {
-      const chip = document.createElement('small');
-      chip.textContent = text;
-      if (on) chip.className = 'on';
-      meta.append(chip);
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, into: Element, className = '', text = '') => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    into.append(node);
+    return node;
+  };
+  // An icon button has its name in aria-label and title. A text button has it as text.
+  const button = (into: Element, act: string, label: string, drawn?: keyof typeof DECK_ICONS) => {
+    const node = make('button', into, drawn ? 'vinyl-btn' : 'deck-hud-text', drawn ? '' : label);
+    node.type = 'button';
+    node.dataset.deck = act;
+    if (drawn) { node.innerHTML = icon(drawn); node.setAttribute('aria-label', label); node.title = label; }
+    return node;
+  };
+  const range = (into: Element, act: string, max: number, step: number, label?: string) => {
+    const node = make('input', into, 'vinyl-range');
+    node.type = 'range';
+    node.dataset.deck = act;
+    node.min = '0';
+    node.max = String(max);
+    node.step = String(step);
+    if (label) node.setAttribute('aria-label', label);
+    return node;
+  };
+  const slide = (node: HTMLInputElement, value: number, max: number, text: string) => {
+    if (Number(node.max) !== max) node.max = String(max);
+    if (Math.abs(node.valueAsNumber - value) >= Number(node.step) / 2) node.value = String(value);
+    const fill = `${(max ? value / max * 100 : 0).toFixed(1)}%`;
+    if (node.style.getPropertyValue('--track-progress') !== fill) node.style.setProperty('--track-progress', fill);
+    put(node, 'aria-valuetext', text);
+  };
+
+  // The HUD is built one time. syncHud() changes text and attributes only, so focus and transitions survive every state change.
+  const hud = make('section', ctx.stage, 'deck-hud');
+  hud.setAttribute('role', 'group');
+  hud.setAttribute('aria-label', 'Record player');
+  hud.hidden = true;
+  const nowBox = make('div', hud, 'deck-hud-now');
+  const titleText = make('strong', nowBox), whereText = make('span', nowBox);
+  const statusText = make('span', hud, 'deck-hud-status');
+  button(hud, 'done', 'Close the player', 'close').classList.add('deck-hud-close');
+  const scrub = make('div', hud, 'deck-hud-scrub');
+  const curText = make('span', scrub, 'vinyl-time');
+  const seekRange = range(scrub, 'seek', 1, 0.1, 'Seek');
+  const durText = make('span', scrub, 'vinyl-time');
+  const transport = make('div', hud, 'deck-hud-transport');
+  button(transport, 'prev', 'Previous track', 'prev');
+  const playButton = button(transport, 'play', 'Play', 'play');
+  playButton.classList.add('vinyl-play');
+  const nextButton = button(transport, 'next', 'Next track', 'next');
+  const tools = make('div', hud, 'deck-hud-tools');
+  button(tools, 'flip', 'Flip the record', 'flip');
+  const muteButton = button(tools, 'mute', 'Mute', 'volume');
+  const volumeRange = range(tools, 'volume', 1, 0.05, 'Volume');
+  const moreButton = button(tools, 'more', 'Deck controls', 'more');
+  const more = make('div', hud, 'deck-hud-more');
+  more.id = 'deck-hud-more';
+  more.hidden = true;
+  moreButton.setAttribute('aria-controls', more.id);
+  const trackRow = make('div', more, 'deck-hud-row');
+  trackRow.setAttribute('role', 'group');
+  trackRow.setAttribute('aria-label', 'Tracks on this side');
+  const trackButtons = [0, 1, 2].map((i) => button(trackRow, `track-${i}`, ' '));
+  const deckRow = make('div', more, 'deck-hud-row');
+  const powerButton = button(deckRow, 'power', 'Power');
+  const speedButtons = { 33: button(deckRow, '33', '33⅓ rpm'), 45: button(deckRow, '45', '45 rpm') };
+  const cueButton = button(deckRow, 'cue', 'Lift the needle');
+  button(deckRow, 'shelve', 'Return the record to the ledge');
+  const ampRow = make('div', more, 'deck-hud-row');
+  const knob = (act: 'bass' | 'treble', label: string) => {
+    const box = make('label', ampRow, 'deck-hud-knob');
+    make('span', box, '', label);
+    return [range(box, act, 1, 0.05), make('output', box, 'vinyl-time')] as const;
+  };
+  const [bassRange, bassText] = knob('bass', 'Bass'), [trebleRange, trebleText] = knob('treble', 'Treble');
+  let openNear: string | undefined;
+  const openHud = () => { openNear = ctx.host.dataset.roomNear ?? ''; };
+  const closeHud = () => {
+    openNear = undefined;
+    if (hud.contains(document.activeElement)) ctx.stage.focus({ preventScroll: true });
+    hud.hidden = more.hidden = true;
+    delete ctx.stage.dataset.deck;
+  };
+  function syncHud() {
+    const now = playingNow(), sp = speakers.state, i = track();
+    say(titleText, now.title);
+    say(whereText, now.where);
+    say(statusText, now.status);
+    say(curText, clock(now.cur));
+    say(durText, clock(now.dur));
+    slide(seekRange, Math.round(now.cur * 10) / 10, now.dur, `${clock(now.cur)} of ${clock(now.dur)}`);
+    put(playButton, 'aria-label', live() ? 'Pause' : 'Play');
+    put(playButton, 'title', live() ? 'Pause' : 'Play');
+    put(playButton.querySelector('path')!, 'd', DECK_ICONS[live() ? 'pause' : 'play']);
+    put(muteButton.querySelector('path')!, 'd', DECK_ICONS[sp.muted ? 'muted' : 'volume']);
+    put(muteButton, 'aria-pressed', String(sp.muted));
+    put(nextButton, 'aria-disabled', String(i === SIDES[side].length - 1));
+    slide(volumeRange, sp.volume, 1, `${Math.round(sp.volume * 100)}%`);
+    put(moreButton, 'aria-expanded', String(!more.hidden));
+    trackButtons.forEach((node, n) => {
+      say(node, `${side}${n + 1} · ${SIDES[side][n][0]}`);
+      put(node, 'aria-current', String(n === i));
+    });
+    put(powerButton, 'aria-pressed', String(power));
+    for (const speed of [33, 45] as const) {
+      put(speedButtons[speed], 'aria-pressed', String(rpm === speed));
+      put(speedButtons[speed], 'aria-disabled', String(!power));
     }
-    head.append(title, meta);
-    const deckRow = document.createElement('div');
-    button('Power', 'power', power, deckRow);
-    const speed = document.createElement('span');
-    speed.className = 'room-seat-group';
-    speed.setAttribute('role', 'group');
-    speed.setAttribute('aria-label', 'Speed');
-    button('33⅓', '33', rpm === 33, speed);
-    button('45', '45', rpm === 45, speed);
-    deckRow.append(speed);
-    button(motor ? 'Stop' : 'Start', 'start', motor, deckRow);
-    button(liftGoal > 0.5 ? 'Lower arm' : 'Lift arm', 'cue', liftGoal > 0.5, deckRow);
-    const tracks = document.createElement('div');
-    tracks.className = 'room-deck-tracks';
-    const current = grooved && pos >= LEAD - 0.5 && pos < end() ? track() : -1;
-    SIDES[side].forEach(([name], i) => button(`${side}${i + 1} · ${name}`, `track-${i}`, i === current, tracks));
-    const amp = document.createElement('div');
-    amp.className = 'room-deck-amp';
-    const label = document.createElement('small');
-    label.textContent = 'Ortizan C7';
-    amp.append(label);
-    for (const [name, knob] of [['Vol', 'volume'], ['Bass', 'bass'], ['Treble', 'treble']] as const) {
-      const group = document.createElement('span');
-      group.className = 'room-seat-group';
-      group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', `${name} ${Math.round(sp[knob] * 100)}%`);
-      button('−', `${knob}-down`, undefined, group).setAttribute('aria-label', `${name} down`);
-      const value = document.createElement('output');
-      const db = Math.round((sp[knob] - 0.5) * 24);
-      value.textContent = knob === 'volume' ? `${name} ${Math.round(sp[knob] * 100)}` : `${name} ${db > 0 ? '+' : ''}${db} dB`;
-      group.append(value);
-      button('+', `${knob}-up`, undefined, group).setAttribute('aria-label', `${name} up`);
-      amp.append(group);
+    say(cueButton, live() ? 'Lift the needle' : 'Lower the needle');
+    for (const [node, text, value] of [[bassRange, bassText, sp.bass], [trebleRange, trebleText, sp.treble]] as const) {
+      const db = Math.round((value - 0.5) * 24), label = `${db > 0 ? '+' : ''}${db} dB`;
+      slide(node, value, 1, label);
+      say(text, label);
     }
-    button(sp.muted ? 'Unmute' : 'Mute', 'mute', sp.muted, amp);
-    const more = document.createElement('div');
-    button(`Flip to side ${onDeck ? onDeck.sides[onDeck.sides[0] === side ? 1 : 0] : ''}`, 'flip', undefined, more);
-    button('Back to the ledge', 'shelve', undefined, more);
-    button('Done', 'done', undefined, more).className = 'room-deck-done';
-    panel.replaceChildren(head, status, deckRow, tracks, amp, more);
-    if (focusAct) panel.querySelector<HTMLElement>(`[data-deck="${focusAct}"]`)?.focus({ preventScroll: true });
+    const flag = more.hidden ? '' : 'more';
+    if (ctx.stage.dataset.deck !== flag) ctx.stage.dataset.deck = flag;
+    if (hud.hidden) hud.hidden = false;
   }
-  panel.addEventListener('click', (event) => {
-    const act = (event.target as Element).closest<HTMLElement>('[data-deck]')?.dataset.deck;
-    if (!act || !onDeck) return;
-    const knob = /^(volume|bass|treble)-(up|down)$/.exec(act);
-    if (knob) speakers.nudge(knob[1] as 'volume' | 'bass' | 'treble', knob[2] === 'up' ? 0.05 : -0.05);
-    else if (act === 'mute') speakers.mute();
-    else if (act === 'power') { press(caps.power); power = !power; if (!power) motor = false; }
-    else if ((act === '33' || act === '45') && power) { press(caps[act]); rpm = act === '33' ? 33 : 45; }
-    else if (act === 'start' && power) { press(caps.start); motor = !motor; }
-    else if (act === 'cue') liftGoal = liftGoal > 0.5 ? 0 : 1;
-    else if (act.startsWith('track-')) play(Math.max(0, starts(side)[Number(act.slice(6))] - 1));
+  hud.addEventListener('click', (event) => {
+    const control = (event.target as Element).closest<HTMLElement>('button[data-deck]');
+    if (!control || control.getAttribute('aria-disabled') === 'true') return;
+    const act = control.dataset.deck!;
+    if (act === 'done') closeHud();
+    else if (act === 'more') more.hidden = !more.hidden;
+    else if (!onDeck) return;
+    else if (act === 'play' || act === 'cue') toggle();
+    else if (act === 'prev' || act === 'next') skip(act === 'prev' ? -1 : 1);
     else if (act === 'flip') flip();
-    else if (act === 'shelve') { const disc = onDeck; stop([0.5, () => shelve(disc)]); }
-    else if (act === 'done') closePanel();
+    else if (act === 'mute') speakers.mute();
+    else if (act === 'power') {
+      hand = 0.6;
+      if (power) halt(true, () => { press(caps.power); power = false; });
+      else { press(caps.power); power = true; }
+    } else if (act === '33' || act === '45') { hand = 0.6; press(caps[act]); rpm = act === '33' ? 33 : 45; }
+    else if (act.startsWith('track-')) play(Math.max(0, starts(side)[Number(act.slice(6))] - 0.3));
+    else if (act === 'shelve') { const disc = onDeck; halt(true, () => shelve(disc)); }
+    ctx.start();
+    report();
+  });
+  hud.addEventListener('input', (event) => {
+    const control = event.target as HTMLInputElement, act = control.dataset.deck;
+    if (!onDeck) return;
+    if (act === 'seek') seekTo(starts(side)[track()] + control.valueAsNumber);
+    else if (act === 'volume' || act === 'bass' || act === 'treble') speakers.nudge(act, control.valueAsNumber - speakers.state[act]);
     ctx.start();
     report();
   });
   const onEscape = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || panel.hidden) return;
+    if (event.key !== 'Escape' || hud.hidden) return;
     event.stopImmediatePropagation();
-    closePanel();
+    closeHud();
   };
   window.addEventListener('keydown', onEscape, true);
 
@@ -413,7 +629,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     ctx.host.style.cursor = '';
     if (!moved) return;
     swallow = true;
-    if (snap) { place(disc, false); openPanel(); } else shelve(disc);
+    if (snap) { place(disc, false); openHud(); } else shelve(disc);
   };
   const onClick = (event: MouseEvent) => { if (swallow) { swallow = false; event.stopImmediatePropagation(); } };
   canvas.addEventListener('pointerdown', onDown, true);
@@ -428,18 +644,18 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     label: DECK,
     detail: 'Record player',
     zone: 2,
-    hover: () => held ? 'Record player · put the record on' : !onDeck ? 'Record player · no record on the platter' : `Record player · Adele · 30 · side ${side}`,
-    action: () => held ? 'Put the record on' : !onDeck ? 'Check the platter' : busyDeck() ? 'Lift the arm' : `Play side ${side}`,
-    gesture: () => held ? null : 'press',
+    hover: () => held ? 'Record player · put the record on' : !onDeck ? 'Record player · no record on the platter' : `Record player · ${SIDES[side][track()][0]} · ${status().toLowerCase()}`,
+    action: () => held ? 'Put the record on' : !onDeck ? 'Check the platter' : live() ? 'Pause' : `Play side ${side}`,
+    // The deck holds the hand of the character itself (ctx.reach) for as long as a sequence runs. A gesture here would be a second arm motion.
+    gesture: () => held || onDeck ? null : 'inspect',
     use: () => {
       if (held) { const disc = held; place(disc); panelSoon = exploring; return `LP ${disc.n} · side ${disc.sides[0]} on the platter`; }
       if (!onDeck) {
         return 'No record on the platter · take an Adele · 30 LP from the ledge';
       }
-      if (exploring) openPanel();
-      if (busyDeck()) { stop(); return `Side ${side} · lifting the arm`; }
-      play(pos > 0 && pos < end() ? pos : 0);
-      return `Side ${side} · dropping the needle`;
+      if (exploring) openHud();
+      toggle();
+      return `Side ${side} · ${live() ? 'playing' : 'paused'}`;
     },
   });
   for (const disc of discs) ctx.addTarget({
@@ -472,7 +688,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   let lastLine: Line | null = null, lastSung = -1, since = 0, ledKey = '';
   const drawLine = (words: string[], sung: number) => {
     context.clearRect(0, 0, 1024, 160);
-    const fit = (text: string[]) => { let size = 56; context.font = `600 ${size}px system-ui, sans-serif`; const wide = Math.max(...text.map((row) => context.measureText(row).width)); if (wide > 990) size = Math.floor(size * 990 / wide); context.font = `600 ${size}px system-ui, sans-serif`; return size; };
+    const fit = (text: string[]) => { let size = 56; context.font = `600 ${size}px 'Hanken Grotesk', system-ui, sans-serif`; const wide = Math.max(...text.map((row) => context.measureText(row).width)); if (wide > 990) size = Math.floor(size * 990 / wide); context.font = `600 ${size}px 'Hanken Grotesk', system-ui, sans-serif`; return size; };
     let rows = [words];
     if (words.length > 1 && fit([words.join(' ')]) < 38) {
       const half = words.join(' ').length / 2;
@@ -484,7 +700,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     const space = context.measureText(' ').width;
     context.textAlign = 'left';
     context.textBaseline = 'middle';
-    context.shadowColor = 'rgba(125, 151, 236, 0.95)';
+    context.shadowColor = `#${ctx.accent.getHexString()}`;
     let k = 0;
     rows.forEach((row, i) => {
       let x = 512 - context.measureText(row.join(' ')).width / 2;
@@ -514,85 +730,37 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       let busy = false;
       if (!exploring) panelSoon = false;
       if (!exploring && held) shelve(held, true);
-      if (!exploring && !panel.hidden) closePanel();
+      if (!exploring && openNear !== undefined) closeHud();
 
-      if (steps.length) {
-        busy = true;
-        wait -= dt;
-        while (steps.length && wait <= 0) {
-          steps.shift()![1]();
-          wait += steps[0]?.[0] ?? 0;
-        }
-      }
       for (const [cap, left] of pressed) {
         if (left - dt > 0) pressed.set(cap, left - dt);
         else { cap.position.z += 0.0012; pressed.delete(cap); }
         busy = true;
       }
-      for (const flight of flights.values()) {
-        flight.t = animate && flight.dur > 0 ? Math.min(1, flight.t + dt / flight.dur) : 1;
-        const e = smooth(flight.t);
-        flight.parent.updateWorldMatrix(true, false);
-        const goal = flight.pos.clone().applyMatrix4(flight.parent.matrixWorld);
-        const goalQ = flight.parent.getWorldQuaternion(new THREE.Quaternion()).multiply(flight.quat);
-        setWorld(flight.disc.node, flight.from.clone().lerp(goal, e).setY(THREE.MathUtils.lerp(flight.from.y, goal.y, e) + Math.sin(Math.PI * e) * flight.arc), flight.fromQ.clone().slerp(goalQ, e));
-        if (flight.t >= 1) {
-          flights.delete(flight.disc);
-          flight.parent.add(flight.disc.node);
-          flight.disc.node.position.copy(flight.pos);
-          flight.disc.node.quaternion.copy(flight.quat);
-          flight.disc.node.scale.setScalar(1);
-          flight.done?.();
-        }
-        busy = true;
-      }
-      if (drag) busy = true;
-      if (panelSoon && !steps.length && !flights.size) { panelSoon = false; if (onDeck) openPanel(); }
+      if (drag || flights.size) busy = true;
+      if (panelSoon && !flights.size) { panelSoon = false; if (onDeck) openHud(); }
 
-      if (!onDeck) {
-        armGoal = 0;
-        armAngle = animate ? THREE.MathUtils.lerp(armAngle, armGoal, 1 - Math.exp(-dt * 8)) : armGoal;
-        if (Math.abs(armAngle - armGoal) > 0.002) busy = true;
-        if (audio.getAttribute('src') && !audio.paused) audio.pause();
-      } else {
-        spin = toward(spin, power && motor ? 1 : 0, spin < (power && motor ? 1 : 0) ? dt / 1.6 : dt / 1.2);
-        lift = animate ? toward(lift, liftGoal, dt * 2.4) : liftGoal;
-        const down = lift < 0.02 && radiusAt(armAngle) <= R_EDGE;
-        if (down && !grooved) pos = timeAt(radiusAt(armAngle));
-        grooved = down;
-        const rate = rpm / (100 / 3);
-        if (grooved) {
-          const audible = spin > 0.07 && pos < end() && !failed;
-          if (audible) {
-            const next = Math.max(0.07, rate * spin);
-            if (Math.abs(audio.playbackRate - next) > 0.005) audio.playbackRate = next;
-            if (audio.paused) {
-              if (Math.abs(audio.currentTime - pos) > 0.25) audio.currentTime = pos;
-              audio.play().catch(() => {});
-            } else pos = Math.max(pos, audio.currentTime);
-          } else {
-            if (!audio.paused) audio.pause();
-            if (spin > 0 && (pos >= end() || failed)) pos += dt * rate * spin;
-          }
-          armAngle = armGoal = angleFor(groove(pos));
-        } else {
-          if (!audio.paused) audio.pause();
-          armAngle = animate ? toward(armAngle, armGoal, dt * 0.9) : armGoal;
-        }
-        if (animate) {
-          const turn = dt * rpm * Math.PI / 30 * spin;
-          holder.rotation.y -= turn;
-          if (platter) platter.rotation.y -= turn;
-        }
-        if (spin > 0 || lift !== liftGoal || armAngle !== armGoal || intent) busy = true;
+      tick(dt, animate);
+      if (animate) {
+        const turn = dt * spin.x * Math.PI / 30;
+        holder.rotation.y -= turn;
+        if (platter) platter.rotation.y -= turn;
       }
-      if (arm) arm.rotation.y = armRest + armAngle;
-      if (armLift) armLift.rotation.x = -0.05 * lift;
+      if (spin.x > 0 || spin.v || lift.v || swing.v || moving()) busy = true;
+      if (arm) arm.rotation.y = armRest + swing.x;
+      if (armLift) armLift.rotation.x = -0.05 * lift.x;
+      // The hand stays at the deck for the whole sequence, and only when the character stands there. It moves once from the buttons to the arm.
+      const reach = exploring && ctx.host.dataset.roomNear === DECK && ((moving() && hands) || hand > 0)
+        ? (!moving() ? reachSide ?? -1 : phase === 'starting' && !(power && motor) ? -1 : 1) : null;
+      if (reach !== reachSide) ctx.reach(reachSide = reach);
+      if (hand > 0) hand -= dt;
+      const state = `${phase} ${runs} ${took.toFixed(2)}`;
+      if (ctx.host.dataset.roomDeck !== state) ctx.host.dataset.roomDeck = state;
       ctx.shared.vinyl = !audio.paused;
       const nowPlaying = onDeck && !audio.paused ? `Adele · ${SIDES[side][track()][0]} · ${speakers.state.muted ? 'muted' : `volume ${Math.round(speakers.state.volume * 100)}%`}` : '';
       if (ctx.shared.nowPlaying !== nowPlaying) ctx.shared.nowPlaying = nowPlaying;
       if (speakers.frame(dt, animate, !audio.paused, exploring ? ctx.player.getWorldPosition(ear) : null)) busy = true;
-      const tag = onDeck ? `${side} ${audio.paused ? 'stopped' : 'playing'}` : '';
+      const tag = onDeck ? `${side} ${phase !== 'playing' || audio.paused ? 'stopped' : 'playing'}` : '';
       if (ctx.host.dataset.roomVinyl !== tag) ctx.host.dataset.roomVinyl = tag;
 
       const key = `${power}${rpm}`;
@@ -623,22 +791,14 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       sprite.position.y += 0.2 + (animate ? Math.min((time - since) / 1000, 4) * 0.01 : 0);
       if (material.opacity !== fade) busy = true;
 
-      if (openNear !== undefined && (!onDeck || ctx.host.dataset.roomNear !== openNear)) closePanel();
-      if (openNear !== undefined && onDeck) {
-        renderPanel();
-        const s = starts(side), i = track();
-        const line = failed ? `Couldn't load side ${side}`
-          : !grooved ? (lift > 0.5 ? 'Arm raised' : armAngle > -0.02 ? 'Arm on its rest' : 'Arm lowering')
-          : spin < 0.05 ? 'Needle down · platter stopped'
-          : pos < LEAD - 0.5 ? 'Lead-in groove'
-          : pos >= end() ? 'Run-out groove · lift the arm to stop'
-          : `${side}${i + 1} · ${SIDES[side][i][0]} · ${clock(Math.max(0, pos - s[i]))} / ${clock(SIDES[side][i][1])}`;
-        if (line !== now) status.textContent = now = line;
-        if (panel.hidden) { panel.hidden = false; ctx.stage.dataset.deck = ''; }
-      }
+      if (openNear !== undefined && (!onDeck || ctx.host.dataset.roomNear !== openNear)) closeHud();
+      if (openNear !== undefined && onDeck) syncHud();
       return busy;
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      ctx.reach(null);
       window.removeEventListener('keydown', onEscape, true);
       canvas.removeEventListener('pointerdown', onDown, true);
       canvas.removeEventListener('pointermove', onMove, true);
@@ -647,14 +807,23 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       canvas.removeEventListener('click', onClick, true);
       audio.pause();
       audio.removeAttribute('src');
+      audio.load();
+      audio.removeEventListener('error', onAudioError);
       for (const type of ['play', 'pause', 'timeupdate', 'seeked', 'emptied', 'loadstart']) audio.removeEventListener(type, report);
+      audio.removeEventListener('playing', onSound);
+      playAttempt++;
+      for (const request of lyricRequests) request.abort();
+      lyricRequests.clear();
+      for (const retry of lyricRetries) clearTimeout(retry);
+      lyricRetries.clear();
+      clearInterval(pump);
       if (ctx.shared.deck) delete ctx.shared.deck;
       ctx.reportVinyl(null);
       ctx.shared.vinyl = false;
       ctx.shared.nowPlaying = '';
       speakers.dispose();
-      closePanel();
-      panel.remove();
+      closeHud();
+      hud.remove();
       sprite.removeFromParent();
       texture.dispose();
       material.dispose();

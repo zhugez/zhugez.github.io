@@ -268,21 +268,23 @@
           </button>
           <div class="music-options" id="music-options" hidden={!v.musicOpen}>
             <div class="music-track">
-              <div><small>{(v.live ? 'Now playing' : 'Paused') + ' · Adele · 30 · vinyl'}</small><strong>{v.title}</strong></div>
-              <span class="music-note">{v.vinyl?.track}</span>
+              <strong>{v.title}</strong>
+              <span class="music-where">{v.vinyl?.where}</span>
+              <span class="music-status">{v.vinyl?.status}</span>
+            </div>
+            <div class="music-scrub">
+              <span class="vinyl-time">{v.curLabel}</span>
+              <input type="range" class="music-seek vinyl-range" aria-label="Seek" aria-valuetext={v.curLabel + ' of ' + v.durLabel} min={0} max={v.dur || 1} step="0.1" value={v.cur} disabled={!v.dur} oninput={runtime.onSeek} />
+              <span class="vinyl-time">{v.durLabel}</span>
             </div>
             <div class="music-transport">
-              <button type="button" class="music-play" onclick={runtime.onPlayer} aria-label={v.playerAction}><PlaybackIcon playing={v.live} /></button>
-              <div class="music-scrub">
-                <input type="range" class="music-seek" aria-label={'Seek ' + v.title} aria-valuetext={v.curLabel + ' of ' + v.durLabel} min={0} max={v.dur || 1} step="0.1" value={v.cur} disabled={!v.dur} oninput={runtime.onSeek} />
-                <div class="music-time"><span>{v.curLabel}</span><span>{v.durLabel}</span></div>
-              </div>
+              <button type="button" class="vinyl-btn" onclick={runtime.onPrev} aria-label="Previous track" title="Previous track"><PlaybackIcon name="prev" /></button>
+              <button type="button" class="vinyl-btn vinyl-play music-play" onclick={runtime.onPlayer} aria-label={v.playerAction} title={v.playerAction}><PlaybackIcon name={v.live ? 'pause' : 'play'} /></button>
+              <button type="button" class="vinyl-btn" onclick={runtime.onNext} aria-label="Next track" title="Next track"><PlaybackIcon name="next" /></button>
+              <button type="button" class="vinyl-btn music-flip" onclick={runtime.onFlip} aria-label="Flip the record" title="Flip the record"><PlaybackIcon name="flip" /></button>
+              <button type="button" class="vinyl-btn music-mute" onclick={runtime.onMute} aria-label="Mute" title="Mute" aria-pressed={!!v.vinyl?.muted}><PlaybackIcon name={v.vinyl?.muted ? 'muted' : 'volume'} /></button>
             </div>
-            <div class="music-actions">
-              <button type="button" onclick={runtime.onRestart}>Restart</button>
-              <button type="button" onclick={runtime.onMute}>{v.vinyl?.muted ? 'Unmute' : 'Mute'}</button>
-              <button type="button" onclick={runtime.goToTurntable}>Studio ↗</button>
-            </div>
+            <button type="button" class="music-studio" onclick={runtime.goToTurntable}>Open the studio</button>
           </div>
         </aside>
 

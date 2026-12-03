@@ -3,6 +3,8 @@ import type { RoomContext } from './room-feature';
 
 const SWEEP = 270 * Math.PI / 180;
 const EXCURSION = 0.004;
+/** Seconds of a sound fade. The deck waits this long after it closes the sound before it pauses the audio. */
+export const FADE = 0.2;
 type Knob = 'volume' | 'bass' | 'treble';
 
 export function createSpeakers(ctx: RoomContext, media: HTMLMediaElement) {
@@ -17,7 +19,7 @@ export function createSpeakers(ctx: RoomContext, media: HTMLMediaElement) {
   [...Object.values(knobs), ledNode].forEach((part) => part && ctx.keep(part));
   let led: { material: THREE.MeshStandardMaterial; color: THREE.Color; intensity: number } | undefined;
 
-  let audio: AudioContext | undefined, bass: BiquadFilterNode | undefined, treble: BiquadFilterNode | undefined, gain: GainNode | undefined;
+  let audio: AudioContext | undefined, bass: BiquadFilterNode | undefined, treble: BiquadFilterNode | undefined, gain: GainNode | undefined, fader: GainNode | undefined;
   const meters: { analyser: AnalyserNode; panner: PannerNode; data: Float32Array<ArrayBuffer>; level: number }[] = [];
   const middle = new THREE.Vector3(), facing = new THREE.Vector3(), ear = new THREE.Vector3(), forward = new THREE.Vector3();
 
@@ -43,8 +45,9 @@ export function createSpeakers(ctx: RoomContext, media: HTMLMediaElement) {
     bass = new BiquadFilterNode(audio, { type: 'lowshelf', frequency: 120 });
     treble = new BiquadFilterNode(audio, { type: 'highshelf', frequency: 6000 });
     gain = audio.createGain();
+    fader = new GainNode(audio, { gain: 0 });
     const split = audio.createChannelSplitter(2);
-    source.connect(bass).connect(treble).connect(gain).connect(split);
+    source.connect(bass).connect(treble).connect(gain).connect(fader).connect(split);
     ctx.model.updateMatrixWorld(true);
     middle.set(0, 0, 0);
     facing.set(0, 0, 0);
@@ -78,6 +81,8 @@ export function createSpeakers(ctx: RoomContext, media: HTMLMediaElement) {
       apply();
     },
     mute() { state.muted = !state.muted; apply(); },
+    /** Opens or closes the sound in about 200 ms, so that a needle that lands or lifts makes no click. */
+    fade(open: boolean) { if (fader && audio) fader.gain.setTargetAtTime(open ? 1 : 0, audio.currentTime, FADE / 4); },
     ready() {
       if (ledNode instanceof THREE.Mesh && ledNode.material instanceof THREE.MeshStandardMaterial) {
         const material = ledNode.material = ledNode.material.clone();

@@ -1,7 +1,8 @@
 <script lang="ts">
-  let { playing }: { playing: boolean } = $props();
+  import { DECK_ICONS } from './room-feature';
+  let { name }: { name: keyof typeof DECK_ICONS } = $props();
 </script>
 
-<svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
-  {#if playing}<path d="M7 5h3v14H7zm7 0h3v14h-3z" />{:else}<path d="M8 5v14l11-7z" />{/if}
+<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <path d={DECK_ICONS[name]} />
 </svg>

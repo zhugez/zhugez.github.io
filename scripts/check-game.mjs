@@ -90,14 +90,14 @@ try {
   evaluate(`(s=>{s.value=[...s.options].find(o=>o.text==='Adele · 30 · LP 1').value;s.dispatchEvent(new Event('change',{bubbles:true}));return 1})(document.querySelector('.room-goto select'))`);
   until(() => room('roomVinyl') === 'A playing', 150, 'LP 1 is carried to the deck and plays');
   run('mouse', 'move', '5', '300');
-  evaluate(`document.querySelector('.room-deck [data-deck="done"]')?.click()`);
+  evaluate(`document.querySelector('.deck-hud [data-deck="done"]')?.click()`);
   run('press', 'e');
-  until(() => room('roomVinyl') === 'A stopped', 15, 'E lifts the arm once');
+  until(() => room('roomVinyl') === 'A stopped', 15, 'E lifts the needle once');
   execFileSync('sleep', ['1.5']);
   assert.equal(room('roomVinyl'), 'A stopped', 'one E press must not toggle twice');
 
   run('press', 'Escape');
-  assert.equal(evaluate(`document.querySelector('.room-deck').hidden`), true, 'first Escape closes the turntable panel');
+  assert.equal(evaluate(`document.querySelector('.deck-hud').hidden`), true, 'first Escape closes the record player HUD');
   assert.equal(room('roomMode'), 'play');
   run('press', 'Escape');
   assert.equal(evaluate(`document.querySelector('.room-card').classList.contains('on')`), false, 'second Escape closes the object card');

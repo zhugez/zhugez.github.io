@@ -94,6 +94,48 @@ for (const g of ['wave', 'water', 'press', 'inspect', 'jump', 'cheer', 'stretch'
   assert.ok(Math.abs(joints.arm_r.rotation.z) < 0.01, 'sitting change cancels gesture');
 }
 
+// Counts how many times the right arm goes up and how many times it turns around on the way.
+const armWatch = (joints) => {
+  const seen = { raises: 0, turns: 0 };
+  let up = false, last = 0, dir = 0;
+  seen.each = () => {
+    const x = joints.arm_r.rotation.x, d = Math.abs(x - last) > 1e-4 ? Math.sign(x - last) : 0;
+    if (!up && x < -0.6) { up = true; seen.raises++; } else if (up && x > -0.3) up = false;
+    if (d && dir && d !== dir) seen.turns++;
+    if (d) dir = d;
+    last = x;
+  };
+  return seen;
+};
+
+{
+  const { joints, rig } = setup();
+  const seen = armWatch(joints);
+  sim(rig, 0.3, {}, seen.each);
+  sim(rig, 1, { reach: -1 }, seen.each);
+  sim(rig, 1.2, { reach: 1 }, seen.each);
+  assert.ok(joints.arm_r.rotation.x < -0.9, 'the hand stays at the control for as long as the reach is held');
+  sim(rig, 1, {}, seen.each);
+  assert.deepEqual([seen.raises, seen.turns], [1, 1], `a held reach is one arm motion: up one time, down one time, got ${seen.raises} raises and ${seen.turns} turns`);
+  sim(rig, 0.5, { animate: false });
+  assert.equal(snapshot(joints), rest, 'reach returns to rest');
+  sim(rig, 0.5, { animate: false, reach: 0 });
+  assert.equal(snapshot(joints), rest, 'no reach pose with animate=false');
+}
+
+{
+  const { joints, rig } = setup();
+  const seen = armWatch(joints);
+  sim(rig, 0.1);
+  rig.trigger('press');
+  sim(rig, 0.18, {}, seen.each);
+  rig.trigger('press');
+  sim(rig, 0.18, {}, seen.each);
+  rig.trigger('press');
+  sim(rig, 1, {}, seen.each);
+  assert.deepEqual([seen.raises, seen.turns], [1, 1], `press has no shake, and a second press during the first keeps the arm up, got ${seen.raises} raises and ${seen.turns} turns`);
+}
+
 {
   const { joints, rig } = setup();
   const acts = [null, 'piano', 'computer', 'tv'];
@@ -104,7 +146,7 @@ for (const g of ['wave', 'water', 'press', 'inspect', 'jump', 'cheer', 'stretch'
     const dt = rnd() < 0.05 ? rnd() * 1e3 : rnd() * 0.1;
     now += dt;
     if (rnd() < 0.02) rig.trigger(['wave', 'water', 'press', 'inspect', 'jump', 'cheer', 'stretch'][Math.floor(rnd() * 7)]);
-    const s = rig.update({ dt, now, animate: rnd() > 0.2, speed: Math.floor(rnd() * 3), sitting: rnd(), recline: rnd() > 0.5, activity: acts[Math.floor(rnd() * 4)], keys: Math.floor(rnd() * 12), keySide: rnd() * 2 - 1, typing: rnd() > 0.5, playing: rnd() > 0.5, look: rnd() * 4 - 2 });
+    const s = rig.update({ dt, now, animate: rnd() > 0.2, speed: Math.floor(rnd() * 3), sitting: rnd(), recline: rnd() > 0.5, activity: acts[Math.floor(rnd() * 4)], keys: Math.floor(rnd() * 12), keySide: rnd() * 2 - 1, typing: rnd() > 0.5, playing: rnd() > 0.5, reach: rnd() > 0.7 ? rnd() * 4 - 2 : null, look: rnd() * 4 - 2 });
     assert.ok(Number.isFinite(s.lift) && Number.isFinite(s.walkPhase) && s.lift <= 0.351, 'finite output');
     for (const p of Object.values(joints)) assert.ok(Math.abs(p.rotation.x) < 4 && Math.abs(p.rotation.y) < 4 && Math.abs(p.rotation.z) < 4 && Math.abs(p.position.y - 0.4) < 1 , `bounded ${JSON.stringify(p)}`);
   }
@@ -117,4 +159,4 @@ for (const g of ['wave', 'water', 'press', 'inspect', 'jump', 'cheer', 'stretch'
   assert.equal(snapshot(joints), rest, 'reset restores rest');
 }
 
-console.log('PASS check-character: rest, walk<run, jump arc, sit/recline, piano press, 7 gestures, fuzz, dt clamp');
+console.log('PASS check-character: rest, walk<run, jump arc, sit/recline, piano press, 7 gestures, held reach, press without shake, fuzz, dt clamp');

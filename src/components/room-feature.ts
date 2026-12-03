@@ -2,8 +2,21 @@ import type * as THREE from 'three';
 import type { LedMode } from './room-lights';
 import type { Gesture } from './room-character';
 
-export type VinylState = { title: string; track: string; cur: number; dur: number; playing: boolean; muted: boolean; line?: string; words?: string[]; sung?: number; lyricKey?: string; lyricAt?: number; wordTimes?: number[]; lineEnd?: number };
-export type DeckRemote = { toggle(): void; pause(): void; seek(seconds: number): void; restart(): void; mute(): void };
+/** where: album, side and track position. status: the state of the deck in one or two words. playing: the visitor asked for music, also while the deck still starts. */
+export type VinylState = { title: string; where: string; status: string; cur: number; dur: number; playing: boolean; muted: boolean; line?: string; words?: string[]; sung?: number; lyricKey?: string; lyricAt?: number; wordTimes?: number[]; lineEnd?: number };
+export type DeckRemote = { toggle(): void; seek(seconds: number): void; skip(by: -1 | 1): void; flip(): void; mute(): void };
+/** The icons of the vinyl controls, one stroked path each on a 24 px grid. The studio HUD and the page badge draw the same set. */
+export const DECK_ICONS = {
+  play: 'M8.5 5.5v13l10-6.5z',
+  pause: 'M9 5.5v13M15 5.5v13',
+  prev: 'M18 6v12l-8.5-6zM6.5 6v12',
+  next: 'M6 6v12l8.5-6zM17.5 6v12',
+  flip: 'M4.5 10a7.8 7.8 0 0 1 14-3.2M19.5 3.5v4h-4M19.5 14a7.8 7.8 0 0 1-14 3.2M4.5 20.5v-4h4',
+  volume: 'M4 9.5v5h3.5l4.5 3.5V6L7.5 9.5zM15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.8a7.6 7.6 0 0 1 0 10.4',
+  muted: 'M4 9.5v5h3.5l4.5 3.5V6L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
+  more: 'M5 8h6M15 8h4M13 6v4M5 16h2M11 16h8M9 14v4',
+  close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
+} as const;
 
 export type FeatureTarget = {
   object: THREE.Object3D;
@@ -48,6 +61,8 @@ export type RoomContext = {
   walkTo(object: THREE.Object3D): void;
   carry(on: boolean): THREE.Object3D | undefined;
   gesture(name: Gesture): void;
+  /** Holds the right hand of the character at a control (-1 to 1 across the controls) until null. */
+  reach(side: number | null): void;
   addTarget(target: FeatureTarget): void;
   keep(object: THREE.Object3D): void;
   showCard(label: string, note: string): void;

@@ -14,6 +14,8 @@ export type RigInput = {
   typing: boolean;
   playing: boolean;
   carry?: boolean;
+  /** The right hand stays at a control for as long as this is a number: -1 is the left end of the controls, 1 the right end. */
+  reach?: number | null;
   clip?: boolean;
   /** The angle of the thighs from straight down when seated, in radians. Default 1.45: thighs level, for a seat as high as the shin is long. */
   fold?: number;
@@ -38,7 +40,7 @@ export function createRig(joints: Joints) {
     return [name, j ? { x: j.rotation.x, y: j.rotation.y, z: j.rotation.z, py: j.position.y } : null];
   })) as Record<typeof JOINT_NAMES[number], { x: number; y: number; z: number; py: number } | null>;
 
-  const fresh = () => ({ stride: 0, run: 0, rec: 0, piano: 0, comp: 0, tv: 0, press: 0, typing: 0, music: 0, carry: 0, alive: 0, yaw: 0 });
+  const fresh = () => ({ stride: 0, run: 0, rec: 0, piano: 0, comp: 0, tv: 0, press: 0, typing: 0, music: 0, carry: 0, reach: 0, side: 0, alive: 0, yaw: 0 });
   let w = fresh();
   let out = blank();
   let phase = 0, animateNow = true, sittingNow = 0, wasSeated = false;
@@ -71,8 +73,9 @@ export function createRig(joints: Joints) {
   function trigger(g: Gesture) {
     if (g === 'jump' && sittingNow > 0.5) return false;
     if (!animateNow) return true;
+    // The same gesture again keeps the pose it has: a restart from zero drops the arm and raises it again.
+    gestureTime = g === gesture && g !== 'jump' ? Math.min(gestureTime, RAMP, DURATION[g] - gestureTime) : 0;
     gesture = g;
-    gestureTime = 0;
     return true;
   }
 
@@ -117,6 +120,9 @@ export function createRig(joints: Joints) {
     w.typing = chase(w.typing, animate && input.typing ? 1 : 0, 10);
     w.music = chase(w.music, animate && input.playing ? 1 : 0, 4);
     w.carry = chase(w.carry, input.carry ? 1 : 0, 8);
+    const reachSide = typeof input.reach === 'number' ? clamp(finite(input.reach), -1, 1) : null;
+    w.reach = chase(w.reach, animate && reachSide !== null ? 1 : 0, 7);
+    if (reachSide !== null) w.side = chase(w.side, reachSide, 5);
     w.alive = chase(w.alive, animate ? 1 : 0, 4);
     w.yaw = chase(w.yaw, clamp(finite(input.look), -0.6, 0.6), 8);
     if (moving) phase += dt * lerp(6.7, 8.5, w.run);
@@ -159,6 +165,12 @@ export function createRig(joints: Joints) {
     p.hrx += 0.07 * beat * w.piano * w.music * k;
     p.by += 0.006 * Math.abs(Math.sin(now * 9)) * w.tv * w.music * k;
 
+    p.arx = lerp(p.arx, -1.05, w.reach);
+    p.erx = lerp(p.erx, -0.3, w.reach);
+    p.arz += 0.14 * w.side * w.reach;
+    p.brx += 0.08 * w.reach;
+    p.hrx += 0.1 * w.reach;
+
     let lift = 0;
     if (gesture) {
       gestureTime += dt;
@@ -175,7 +187,7 @@ export function createRig(joints: Joints) {
           p.brx += 0.15 * e;
           p.hrx += 0.15 * e;
         } else if (gesture === 'press') {
-          mix('arx', -1 - 0.2 * Math.sin(t * 25));
+          mix('arx', -1);
         } else if (gesture === 'inspect') {
           p.brx += 0.2 * e;
           p.hrx += 0.15 * e;

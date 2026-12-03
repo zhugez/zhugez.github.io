@@ -524,7 +524,9 @@ export class ProfileRuntime {
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ behavior: this._rm ? 'auto' : 'smooth', block: 'start' });
   };
-  onRestart = () => this._deck()?.restart();
+  onPrev = () => this._deck()?.skip(-1);
+  onNext = () => this._deck()?.skip(1);
+  onFlip = () => this._deck()?.flip();
   onMute = () => this._deck()?.mute();
 
   view() {
@@ -556,7 +558,7 @@ export class ProfileRuntime {
     const curLabel = this.fmt(cur), durLabel = this.fmt(dur);
     const live = !!vinyl?.playing;
     const title = vinyl?.title ?? '';
-    const playerAction = (live ? 'Pause ' : 'Play ') + title;
+    const playerAction = live ? 'Pause' : 'Play';
     const panelOpen = this.state.panelOpen, gearOpen = this.state.gearOpen, paletteOpen = this.state.paletteOpen;
     const btnFlex = { fontFamily: "'JetBrains Mono',monospace", fontSize: '12px', fontWeight: 600, cursor: 'pointer', borderRadius: '10px', padding: '8px 0', flex: 1, transition: '.15s' };
     const darkBtnStyle = Object.assign({}, btnFlex, this.state.theme === 'dark' ? { border: '1px solid ' + acc.c, background: acc.soft, color: 'var(--t1)' } : { border: '1px solid var(--bd)', background: 'transparent', color: 'var(--t2)' });
