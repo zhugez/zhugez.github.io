@@ -43,6 +43,28 @@ try {
   runtime._commands().find(command => command.id === 'go-about').run();
   assert.equal(scroll.behavior, 'smooth');
 
+  assert.equal(state.studioZone, -1);
+  runtime.selectStudioZone(1);
+  assert.equal(state.studioZone, 1);
+  globalThis.document = { getElementById: id => ({
+    focus: () => assert.equal(id, 'make-title'),
+    scrollIntoView: options => { scroll = options; }
+  }) };
+  runtime.goToTurntable();
+  assert.equal(state.studioZone, 2);
+  assert.equal(scroll.behavior, 'smooth');
+
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { connection: { saveData: true } } });
+  runtime.roomRef({});
+  assert.equal(state.studioDeferred, true);
+  let studioLoads = 0;
+  runtime._loadStudio = async () => { studioLoads++; };
+  runtime.loadStudio();
+  runtime.loadStudio();
+  assert.equal(state.studioDeferred, false);
+  assert.equal(studioLoads, 1);
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: {} } });
+
   globalThis.fetch = async url => ({ ok: true, json: async () => url.includes('/repos?') ? [{ stargazers_count: 2 }, { stargazers_count: 3 }] : { public_repos: 7, followers: 9 } });
   runtime._fetchGitHub();
   await settle();
@@ -64,7 +86,7 @@ try {
   finishCopy();
   await pendingCopy;
   assert.equal(state.copyStatus, '');
-  console.log('PASS profile state: clipboard success/denial/missing API/disposal, static reduced-motion status, palette scroll preferences, live GitHub counts and HTTP/network failure.');
+  console.log('PASS profile state: clipboard success/denial/missing API/disposal, static reduced-motion status, palette scroll preferences, studio chapter selection and deferred loading, live GitHub counts and HTTP/network failure.');
 } finally {
   clearTimeout(runtime._copyT);
   globalThis.fetch = nativeFetch;

@@ -1175,8 +1175,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     } else if (exploring) {
       zoomGoal = viewZoom;
     } else {
-      lookGoal.copy(center);
-      zoomGoal = 1;
+      camZone = opts.get().cam ?? -1;
+      frameZone(camZone);
     }
     host.classList.toggle('room-focused', !!target);
     host.dataset.roomFocus = target?.label ?? '';
@@ -1864,7 +1864,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     .catch((error: Error) => {
       if (disposed || error.name === 'AbortError') return;
       host.dataset.roomState = 'error';
-      status.textContent = 'The studio could not load. Music controls below still work.';
+      status.textContent = 'The 3D studio could not load.';
       console.error('Studio room:', error);
       opts.onReady?.();
     });

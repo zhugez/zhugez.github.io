@@ -3,7 +3,7 @@
   import Rise from './Rise.svelte';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
-  import { ProfileRuntime, createProfileState, MAKE, STEPS, type ProfileProps } from './profile-runtime';
+  import { ProfileRuntime, createProfileState, STUDIO_STOPS, STEPS, type ProfileProps } from './profile-runtime';
   let props: ProfileProps = $props();
   const state = $state(createProfileState());
   const runtime = new ProfileRuntime(state, () => props);
@@ -49,7 +49,7 @@
           <h1 class={'hero-word' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '')}>Zhuge<span class="word-z">Z</span></h1>
           <p class="hero-role">Designer, developer<br /><em>&amp; music lover.</em></p>
           <p class="hero-note">Turning ideas into things<br />you can see, hear and use.</p>
-          <div class="hero-actions"><a class="hero-primary" href="#sec-about">Meet the maker <span aria-hidden="true">↓</span></a><a class="hero-secondary" href="#sec-music">Explore the studio <span aria-hidden="true">↓</span></a></div>
+          <div class="hero-actions"><a class="hero-primary" href="#sec-music">Explore the studio <span aria-hidden="true">↓</span></a><a class="hero-secondary" href="#sec-about">Meet the maker <span aria-hidden="true">↓</span></a></div>
           <div class="hero-id">
             <div class="hero-who">
                   <div style="position:relative;flex:none;">
@@ -82,6 +82,35 @@
                 <div class="hero-joined" style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">Joined since 2024</div>
           </div>
           </div>
+          <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
+            <div class="studio-head">
+              <h2 id="make-title" tabindex="-1">Inside the studio</h2>
+              <span>Three.js · Interactive</span>
+            </div>
+            {#if state.studioDeferred}
+              <button type="button" class="studio-load" onclick={runtime.loadStudio}>Load 3D studio</button>
+            {/if}
+            <div id="studio-preview" class="room" hidden={state.studioDeferred} {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Isometric studio with a producer desk, record player and server rack"></div>
+            <div class="studio-stops" role="group" aria-label="Studio camera views">
+              {#each STUDIO_STOPS as [zone, label]}
+                <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}>{label}</button>
+              {/each}
+            </div>
+            <p class="studio-caption" aria-live="polite">{STUDIO_STOPS.find(([zone]) => zone === state.studioZone)?.[2]}</p>
+            <p class="studio-off">The 3D studio needs WebGL.</p>
+          </section>
+          </div>
+
+          <button type="button" aria-label="Greet Encore" class={'mascot' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '') + (v.live ? ' dance' : '')} onclick={runtime.onMascot}>
+            <span class="mascot-bob">
+              <span class={'mascot-pop' + (v.poke ? (v.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
+              <span class="say">{v.say}</span>
+            </span>
+          </button>
+        </header>
+
+        <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
+
           <section id="sec-works" class="works">
             <div class="works-head">
               <h2 class="works-title">Artworks<span class="wob" aria-hidden="true">✦</span></h2>
@@ -96,36 +125,10 @@
             </div>
 
           </section>
-          </div>
-
-          <button type="button" aria-label="Greet Encore" class={'mascot' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '') + (v.live ? ' dance' : '')} onclick={runtime.onMascot}>
-            <span class="mascot-bob">
-              <span class={'mascot-pop' + (v.poke ? (v.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
-              <span class="say">{v.say}</span>
-            </span>
-          </button>
-        </header>
-
-        <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
 
           <section class="intro-block">
             <Rise as="h2" chars class="display" text="Design, code & sound." />
             <Rise class="lede" text="I work across interfaces and software, and I’m curious about the details that make them feel right: a transition, a sound, or a tool that gets out of the way." />
-          </section>
-
-          <section id="sec-music" class="make" aria-labelledby="make-title">
-            <Rise as="h2" id="make-title" tabindex={-1} chars class="display" text="Inside the studio." />
-            <div class="make-grid">
-            <div class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Isometric studio with a two-tier producer desk, MIDI controller, record player and server rack"></div>
-            <ol class="make-list" {@attach (element) => { untrack(() => runtime.makeRef(element)); }}>
-              {#each MAKE as m, i}<li class={state.zone === i ? 'on' : ''} aria-current={state.zone === i ? 'true' : undefined} onpointerenter={() => runtime.onZone(i)} onpointerleave={() => runtime.onZone(-1)}>
-                  <span class="make-n">{'0' + (i + 1)}</span>
-                  <Rise as="h3" chars class="make-t" text={m[0]} />
-                  <Rise class="make-d" text={m[1]} />
-                  <span class="make-tags">{m[2]}</span>
-                </li>{/each}
-            </ol>
-            </div>
           </section>
 
           <section class="process">

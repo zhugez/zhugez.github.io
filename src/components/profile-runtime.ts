@@ -26,12 +26,13 @@ const GEAR = [
   { ic: '🔊', name: 'Ortizan C7', desc: 'Studio monitor speakers', variation: 'White', img: '', url: '' }
 ];
 
-export const MAKE = [
-  ['Interfaces', 'Product UI, portfolios and small web apps that feel quick in the hand and calm to the eye.', 'design · web · motion'],
-  ['Software', 'Front to back: Astro, Preact, TypeScript, Python. Built lean, shipped often, measured after.', 'dev · tooling · perf'],
-  ['Sound', 'A MIDI controller, a pair of monitors and a record player. Put an Adele · 30 LP on the deck to play it.', 'music · audio · sfx'],
-  ['Research', 'Tiny AI models and security work: training, testing, and taking things apart to see how they fail.', 'ai · cyber · lab']
-];
+export const STUDIO_STOPS = [
+  [-1, 'Room', 'Look around the desk, record player and lab rack. Enter the studio to explore on foot.'],
+  [1, 'Desk', 'The keyboard, task light and pegboard frame the laptop station.'],
+  [2, 'Vinyl', 'The turntable shares this corner with the speakers and MIDI keys. Enter the studio to put on a record.'],
+  [3, 'Lab rack', 'The home lab occupies the rack beside the desk.']
+] as const;
+type StudioZone = (typeof STUDIO_STOPS)[number][0];
 export const STEPS = [
   ['i', 'Listen', 'Start with the people and the problem. Write down what “done” feels like before drawing anything.'],
   ['ii', 'Sketch', 'Rough frames, rough loops. Cheap to throw away, so I throw a lot away.'],
@@ -40,7 +41,7 @@ export const STEPS = [
 ];
 
 
-export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, zone: -1, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
+export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
 export type ProfileState = ReturnType<typeof createProfileState>;
 export type ProfileProps = { artistName?: string; handle?: string; statusText?: string; aboutText?: string };
 declare global { interface Window { ARISE_WORKS: string[]; } }
@@ -57,11 +58,11 @@ export class ProfileRuntime {
   _sfx: any; _loading = true;
   _paletteInput: any; _gearClose: any; _lastFocus: any;
   _fine = false; _rm = false; _lyricWords: HTMLElement[] = []; _lyricKey = ''; _lyricHidden = false; _room: any;
-  _float: HTMLElement[] = []; _fi = 0; _sung = 0; _roomIO: any; _aurora: any;
+  _float: HTMLElement[] = []; _fi = 0; _sung = 0; _aurora: any;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
   _typeT: any; _loadT: any; _sfxStop: any; _copyT: any;
   _roomAsked = false; _roomEager = false; _load: Partial<Record<LoadPart, number>> = {}; _shown = -1; _held: Element[] = []; _capT: any;
-  _listZone = -1; _scrollZone = -1; _roomZone = -1; _zoneIO: any;
+  _roomZone = -1; _loadStudio?: () => Promise<void>;
   _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any; _raf: any; _pRaf: any;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
   _pResize: any; _heroResize?: ResizeObserver;
@@ -206,7 +207,7 @@ export class ProfileRuntime {
     this._held = [...this._page.children].filter((el) => el !== boot);
     this._held.forEach((el) => { (el as HTMLElement).inert = true; });
     document.fonts.ready.then(() => this._progress('fonts'));
-    // Data saver keeps the studio lazy (see roomRef): the screen then waits for the page only.
+    // With Data Saver on, the studio loads only after the visitor requests it.
     if (!this._roomEager) this._studioDone();
     // wordmark and mascot greet at centre, then fly home into the hero while the screen clears.
     // performance.now() counts from navigation start, so a slow load adds no extra wait.
@@ -283,7 +284,7 @@ export class ProfileRuntime {
       set('stars', stars);
     }).catch(() => unavailable('stars'));
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); if (this._roomIO) this._roomIO.disconnect(); if (this._zoneIO) this._zoneIO.disconnect(); this._heroResize?.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._copyT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); this._loadStudio = undefined; this._heroResize?.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._copyT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -353,34 +354,22 @@ export class ProfileRuntime {
     this._sung = sung;
   }
   auroraRef = (el: any) => { if (el && !this._aurora) this._aurora = mountAurora(el, () => this.state.hue, () => [this._tx || 0, this._ty || 0]); };
-  // Three things pick the zone: a pointer on a studio object, a pointer on a list item, and the list item on the centre line of the viewport.
-  // The studio camera follows only the list, so a pointer on the studio does not move the object under it.
-  _syncZone() {
-    const zone = this._roomZone >= 0 ? this._roomZone : this._listZone >= 0 ? this._listZone : this._scrollZone;
-    if (zone !== this.state.zone) this.setState({ zone });
-  }
-  onZone = (index: number) => { this._listZone = index; this._syncZone(); };
-  makeRef = (el: any) => {
-    if (!el || this._zoneIO || !('IntersectionObserver' in window)) return;
-    const items = [...el.children];
-    this._zoneIO = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const index = items.indexOf(entry.target);
-        if (entry.isIntersecting) this._scrollZone = index;
-        else if (this._scrollZone === index) this._scrollZone = -1;
-      }
-      this._syncZone();
-    }, { rootMargin: '-50% 0px -50% 0px' });
-    items.forEach((item) => this._zoneIO.observe(item));
+  selectStudioZone = (studioZone: StudioZone) => { this.setState({ studioZone }); };
+  loadStudio = () => {
+    if (!this._loadStudio) return;
+    this.setState({ studioDeferred: false });
+    const load = this._loadStudio;
+    this._loadStudio = undefined;
+    void load();
   };
   roomRef = (el: any) => {
     if (!el || this._roomAsked) return;
     this._roomAsked = true;
-    const load = () => import('./room').then((m) => {
+    this._loadStudio = () => import('./room').then((m) => {
         if (this._disposed || !el.isConnected) return;
         this._room = m.mountRoom(el, {
-          get: () => ({ active: this.state.zone, cam: this._listZone >= 0 ? this._listZone : this._scrollZone }),
-          onHover: (z) => { this._roomZone = z; this._syncZone(); },
+          get: () => ({ active: this._roomZone >= 0 ? this._roomZone : this.state.studioZone, cam: this.state.studioZone }),
+          onHover: (z) => { this._roomZone = z; },
                     onVinyl: (vinyl) => {
             if (vinyl?.line && (vinyl.lyricKey !== this._lyricKey || (vinyl.sung ?? 0) < this._sung)) this._floatLyric(vinyl.words ?? [], vinyl.lyricKey ?? '', vinyl.wordTimes ?? [], vinyl.lyricAt ?? 0, vinyl.lineEnd ?? 0);
             if (!vinyl?.line) this._clearLyrics();
@@ -397,16 +386,9 @@ export class ProfileRuntime {
           warm: () => this._loading
         });
       }).catch(() => { el.classList.add('room-off'); this._studioDone(); });
-    // Eager: the studio loads behind the loading screen (see _startLoader). Data saver keeps the load on scroll.
-    this._roomEager = !(navigator as any).connection?.saveData;
-    if (this._roomEager) { load(); return; }
-    if (!('IntersectionObserver' in window)) return;
-    this._roomIO = new IntersectionObserver((en) => {
-      if (!en[0].isIntersecting) return;
-      this._roomIO.disconnect();
-      load();
-    }, { rootMargin: '600px' });
-    this._roomIO.observe(el);
+    this._roomEager = !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    if (this._roomEager) this.loadStudio();
+    else this.setState({ studioDeferred: true });
   };
   _makeSprite(rgb: string) {
     const s = 64, cv = document.createElement('canvas'); cv.width = cv.height = s;
@@ -545,7 +527,7 @@ export class ProfileRuntime {
     try { localStorage.setItem('zhugez.music.open', musicOpen ? '1' : '0'); } catch {}
   };
   goToTurntable = () => {
-    this.setState({ zone: 2 });
+    this.selectStudioZone(2);
     const heading = document.getElementById('make-title');
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ behavior: this._rm ? 'auto' : 'smooth', block: 'start' });
