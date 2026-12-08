@@ -108,7 +108,7 @@ const OFFSET = new THREE.Vector3(-7.5, 6.5, 8);
 const UP = new THREE.Vector3(0, 1, 0);
 const YAW = 0.45;
 const SPEED = 1.5;
-const KEY = new THREE.Vector3(-5, 6, 2.5);
+const KEY = new THREE.Vector3(-5.8, 5.2, 3.4);
 const ROAM_GESTURES: Gesture[] = ['wave', 'stretch', 'inspect', 'cheer'];
 const SHADOW_MS = 500;
 const SWAY = [0.06, 0.05];
@@ -191,8 +191,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0005;
-  key.shadow.normalBias = 0.03;
-  key.shadow.intensity = 0.65;
+  key.shadow.normalBias = 0.014;
+  key.shadow.intensity = 0.76;
   key.shadow.autoUpdate = false;
   scene.add(key, key.target);
   const pendants = new THREE.PointLight(0xffb070, 0, 4.2, 2);
@@ -213,7 +213,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   haloContext.fillRect(0, 0, 64, 64);
   const haloTexture = new THREE.CanvasTexture(haloCanvas);
   // [light, size in metres, strength, the intensity of the light at which the halo has its full strength]
-  const halos = ([[pendants, 1.5, 0.45, 2.6], [screenGlow, 1.4, 0.4, 2.2], [deskGlow, 1.2, 0.4, 1.6]] as const).map(([light, size, strength, full]) => {
+  const halos = ([[pendants, 1.1, 0.24, 2.2], [screenGlow, 1.0, 0.20, 1.65], [deskGlow, 0.9, 0.23, 1.2]] as const).map(([light, size, strength, full]) => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
     sprite.scale.setScalar(size);
     sprite.raycast = () => {};
@@ -359,33 +359,35 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     return colorContext.fillStyle as string;
   }
 
+  const deskIntensity = (light: boolean) => shared.ledMode === 'off' ? 0 : light ? 0.4 : 1.2;
+
   function readAccent() {
     accent.set(cssColor('--accent', '#7d97ec'));
     const hsl = accent.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
-    exposure = light ? 1.08 : 1.14;
+    exposure = light ? 1.08 : 1.09;
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     sky.color.setHSL(h, light ? 0.3 : 0.24, light ? 0.92 : 0.8, srgb);
     sky.groundColor.setHSL(0.07, 0.35, light ? 0.55 : 0.16, srgb);
-    sky.intensity = light ? 1.6 : 0.95;
-    key.color.setHSL(0.09, light ? 0.45 : 0.6, light ? 0.9 : 0.84, srgb);
-    key.intensity = light ? 2 : 1.7;
+    sky.intensity = light ? 1.5 : 0.62;
+    key.color.set(light ? 0xfff3e7 : 0xffe9d2);
+    key.intensity = light ? 2 : 2.15;
     wallColor.setHSL(h, light ? 0.18 : 0.3, light ? 0.74 : 0.3, srgb);
     walls.forEach((material) => material.color.copy(wallColor));
-    floorTint.setHSL(0.07, 0.3, light ? 0.92 : 0.86, srgb);
-    floorSat.value = 0.9;
-    woodTint.setHSL(0.08, 0.2, 0.92, srgb);
-    woodSat.value = 0.95;
+    floorTint.setHSL(0.08, 0.16, light ? 0.92 : 0.86, srgb);
+    floorSat.value = light ? 0.9 : 0.74;
+    woodTint.setHSL(0.08, 0.14, 0.92, srgb);
+    woodSat.value = 0.9;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.7, 0.75, srgb);
     deskGlow.color.set(cssColor('--accent2', '#a48af0'));
     if (light) deskGlow.color.offsetHSL(0, 0, 0.3);
-    pendants.intensity = pendantBase = light ? 0.9 : 2.6;
-    deskKey.intensity = deskKeyBase = light ? 0.7 : 2.6;
-    glowBase = light ? 0.6 : 2.2;
+    pendants.intensity = pendantBase = light ? 0.9 : 1.6;
+    deskKey.intensity = deskKeyBase = light ? 0.7 : 1.7;
+    glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
-    deskGlow.intensity = shared.ledMode === 'off' ? 0 : light ? 0.4 : 1.6;
+    deskGlow.intensity = deskIntensity(light);
     features.forEach((feature) => feature.theme?.());
   }
 
@@ -1257,7 +1259,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       movie.draw(now, animate);
       busy = true;
     }
-    const desk = shared.ledMode === 'off' ? 0 : isLight() ? 0.4 : 1.6;
+    const desk = deskIntensity(isLight());
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
@@ -1630,7 +1632,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       const grounding = footprints.length ? mergeGeometries(footprints) : null;
       footprints.forEach((geometry) => geometry.dispose());
       if (grounding) {
-        const contact = new THREE.Mesh(grounding, new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, opacity: 0.55, depthWrite: false }));
+        const contact = new THREE.Mesh(grounding, new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, opacity: 0.65, depthWrite: false }));
         contact.raycast = () => {};
         world.add(contact);
       }
@@ -1739,16 +1741,22 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       const panel = model.getObjectByName('lg_screen');
       if (panel) screenBox.setFromObject(panel);
 
+      const timberAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       model.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
           if (!(material instanceof THREE.MeshStandardMaterial) || material.userData.graded) continue;
           material.userData.graded = true;
-          if (material.metalness < 0.5) material.roughness = THREE.MathUtils.clamp(material.roughness, 0.45, 0.95);
-          if (material.name === 'Material.030') grade(material, floorTint, floorSat);
-          else if (/walnut|oak|Material\.034/i.test(material.name)) grade(material, woodTint, woodSat);
-          else if (material.name === 'Material.036') walls.push(material);
-          else if (material.name === 'Material.035') material.color.multiplyScalar(0.6);
+          const floor = material.name === 'Material.030';
+          if (floor || /walnut|oak|Material\.034/i.test(material.name)) {
+            grade(material, floor ? floorTint : woodTint, floor ? floorSat : woodSat);
+            if (material.map) material.map.anisotropy = timberAnisotropy;
+            if (material.roughnessMap) material.roughnessMap.anisotropy = timberAnisotropy;
+          } else {
+            if (material.metalness < 0.5) material.roughness = THREE.MathUtils.clamp(material.roughness, 0.45, 0.95);
+            if (material.name === 'Material.036') walls.push(material);
+            else if (material.name === 'Material.035') material.color.multiplyScalar(0.6);
+          }
         }
       });
 
