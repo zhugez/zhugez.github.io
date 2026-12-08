@@ -6,7 +6,8 @@ const BACK = -1.88;
 const END = 2;
 const FLOOR = 0.037;
 const CROWN = 2.731;
-const FOLD = 1.73;
+const FOLD = 1.79;
+const WALL_THICKNESS = 0.145;
 
 export function createAcousticShell(wallX: number) {
   const group = new THREE.Group();
@@ -15,7 +16,8 @@ export function createAcousticShell(wallX: number) {
   const lining = new THREE.MeshStandardMaterial({ roughness: 0.72 });
   const copper = new THREE.MeshStandardMaterial({ roughness: 0.51, metalness: 0.28 });
   const base = new THREE.MeshStandardMaterial({ roughness: 0.8 });
-  const seam = new THREE.MeshBasicMaterial({ color: 0xffb57c });
+  const maple = new THREE.MeshStandardMaterial({ roughness: 0.57 });
+  const edge = new THREE.MeshStandardMaterial({ roughness: 0.65 });
 
   function box(w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) {
     const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, 0.04), material);
@@ -31,12 +33,8 @@ export function createAcousticShell(wallX: number) {
   box(5.88, 0.098, 3.88, 0, -0.092, 0, base);
 
   function wall(s: number, t: number, layer = 0) {
-    const end = THREE.MathUtils.smoothstep(s, 0.6, 1);
-    const height = THREE.MathUtils.lerp(CROWN - 0.025, 1.64, end) - 0.08 * (1 - s) ** 5;
-    const y = THREE.MathUtils.lerp(FLOOR, height, t);
-    const roll = Math.max(0, (y - FOLD) / (CROWN - FOLD));
-    const reach = 0.35 + 1.04 * Math.sin(Math.PI * s) ** 1.2;
-    return [wallX - reach * roll ** 2.2 + layer, y, THREE.MathUtils.lerp(BACK, END, s)] as const;
+    const top = THREE.MathUtils.lerp(2.27, 1.64, THREE.MathUtils.smoothstep(s, 0.73, 1));
+    return [wallX + layer, THREE.MathUtils.lerp(FLOOR, top, t), THREE.MathUtils.lerp(BACK, END, s)] as const;
   }
 
   function skin(point: (s: number, t: number) => readonly [number, number, number], material: THREE.Material, rows = 14) {
@@ -57,50 +55,65 @@ export function createAcousticShell(wallX: number) {
     mesh.receiveShadow = true;
     group.add(mesh);
   }
-  plaster.side = lining.side = copper.side = seam.side = THREE.DoubleSide;
-  skin((s, t) => wall(s, t * 0.84), lining);
-  skin((s, t) => wall(s, 0.84 + 0.16 * t), plaster, 8);
-  skin((s, t) => wall(s, t, 0.145), plaster);
-  skin((s, t) => wall(s, 1, 0.145 * t), copper, 1);
-  skin((s, t) => wall(s, 0.829 + 0.012 * t, -0.012), seam, 1);
+  plaster.side = lining.side = copper.side = THREE.DoubleSide;
+  skin((s, t) => wall(s, t), lining, 1);
+  skin((s, t) => wall(s, t, WALL_THICKNESS), plaster, 1);
+  skin((s, t) => wall(s, 1, WALL_THICKNESS * t), copper, 1);
 
-  const ribMaterial = new THREE.MeshStandardMaterial({ roughness: 0.73 });
   const ribs: THREE.BufferGeometry[] = [];
-  for (let i = 2; i <= 21; i++) {
-    const s = i / 23;
-    const points = Array.from({ length: 10 }, (_, j) => {
-      const [x, y, z] = wall(s, 0.72 + 0.276 * j / 9, -0.021);
-      return new THREE.Vector3(x, y, z);
-    });
-    ribs.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 14, 0.022, 6));
-  }
-  const ribGeometry = mergeGeometries(ribs);
-  ribs.forEach((geometry) => geometry.dispose());
-  if (ribGeometry) group.add(new THREE.Mesh(ribGeometry, ribMaterial));
+  const veneers: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 15; i++) {
+    const s = i / 14;
+    const spread = Math.sin(Math.PI * (0.17 + 0.83 * s)) ** 1.15;
+    const reach = 0.52 + 1.23 * spread;
+    const crown = 2.37 + 0.56 * spread - 0.28 * s;
+    const tip = wallX - reach;
+    const root = FOLD - 0.19 * s ** 4;
+    const plate = new THREE.Shape();
+    plate.moveTo(wallX + 0.09, root);
+    plate.bezierCurveTo(wallX + 0.09, crown - 0.49, wallX - 0.12, crown + 0.2, tip, crown);
+    plate.lineTo(tip + 0.08, crown - 0.16);
+    plate.bezierCurveTo(wallX - 0.25, crown - 0.02, wallX - 0.14, crown - 0.56, wallX - 0.045, root);
+    plate.closePath();
 
-  const endCap = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 1.64 - FLOOR), copper);
-  endCap.position.set(wallX + 0.0725, (1.64 + FLOOR) / 2, END);
+    const ribZ = -1.73 + s * 3.48;
+    const blade = new THREE.ExtrudeGeometry(plate, { depth: 0.133, curveSegments: 16, bevelEnabled: true, bevelThickness: 0.013, bevelSize: 0.013, bevelSegments: 1 });
+    ribs.push(blade.translate(0, 0, ribZ));
+    const veneer = new THREE.ShapeGeometry(plate, 16);
+    veneers.push(veneer.translate(0, 0, ribZ + 0.147));
+  }
+  for (const [parts, material, name] of [[ribs, edge, 'canopy_ribs'], [veneers, maple, 'canopy_veneers']] as const) {
+    const geometry = mergeGeometries(parts);
+    parts.forEach((part) => part.dispose());
+    if (!geometry) throw new Error('The acoustic canopy could not be built');
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    group.add(mesh);
+  }
+
+  const endCap = new THREE.Mesh(new THREE.PlaneGeometry(WALL_THICKNESS, 1.64 - FLOOR), copper);
+  endCap.position.set(wallX + WALL_THICKNESS / 2, (1.64 + FLOOR) / 2, END);
   group.add(endCap);
 
   function theme(light: boolean) {
-    plaster.color.setHex(light ? 0xffe5bf : 0xe2b594);
-    lining.color.setHex(light ? 0x527a73 : 0x254d49);
-    ribMaterial.color.setHex(light ? 0xe7b787 : 0xaf784f);
+    plaster.color.setHex(light ? 0xffe5bf : 0xc8a889);
+    lining.color.setHex(light ? 0x587d74 : 0x233e3c);
+    maple.color.setHex(light ? 0xe7be89 : 0xc99462);
+    edge.color.setHex(light ? 0xa05c37 : 0x7b442c);
     copper.color.setHex(light ? 0xb77954 : 0xa86548);
     base.color.setHex(light ? 0x584337 : 0x2c252b);
-    seam.color.setHex(light ? 0xf4c796 : 0xffc493);
   }
   theme(false);
 
   const sign = new THREE.Object3D();
   sign.name = 'acoustic_shell_sign';
-  sign.position.set(wallX - 0.045, 1.59, 0.37);
+  sign.position.set(wallX - 0.045, 1.36, 1.03);
   group.add(sign);
 
   return {
     group,
     theme,
-    mural: new THREE.Vector3(wallX - 0.016, 1.51, 1.43),
+    mural: new THREE.Vector3(wallX - 0.016, 1.53, -0.59),
   };
 }
 

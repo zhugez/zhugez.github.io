@@ -100,7 +100,12 @@ assert.equal(shellSign(model), undefined);
 const shell = createAcousticShell(2.821);
 model.add(shell.group);
 const bounds = new Box3().setFromObject(shell.group);
-assert.ok(bounds.max.y <= 2.732 && bounds.max.x <= 3.001 && bounds.max.z <= 2.001);
+assert.ok(bounds.max.y < 2.95 && bounds.max.x <= 3.001 && bounds.max.z <= 2.001);
+const ribs = shell.group.getObjectByName('canopy_ribs');
+const canopy = new Box3().setFromObject(ribs);
+assert.ok(canopy.min.x < 1.2 && canopy.max.y > 2.8, 'The canopy projects above and out into the room');
+const ribRay = (z) => new Raycaster(new Vector3(2.5, 3.4, z), new Vector3(0, -1, 0)).intersectObject(ribs).length;
+assert.ok(ribRay(-1.67) > 0 && ribRay(-1.54) === 0, 'Air separates the canopy ribs');
 const floor = new Raycaster(new Vector3(0, 0.12, 0), new Vector3(0, -1, 0)).intersectObject(shell.group, true)[0];
 assert.ok(floor && floor.point.y < 0.0367, 'The copper plinth sits below the original timber floor');
 const sign = shellSign(model);
@@ -109,6 +114,14 @@ for (const target of [sign, shell.mural, new Vector3(2.51, 1.44, 0.36)]) {
   const ray = new Raycaster(target.clone().addScaledVector(inward, -1), inward);
   const hit = ray.intersectObject(shell.group, true)[0];
   assert.ok(hit && hit.point.x > target.x, 'The shell stays behind the sign, mural and desk display');
+}
+const cameraOffset = new Vector3(-7.5, 6.5, 8).normalize();
+for (const angle of [-0.16, 0, 0.16]) {
+  const view = cameraOffset.clone().applyAxisAngle(new Vector3(0, 1, 0), angle);
+  for (const target of [sign, new Vector3(2.51, 1.24, 0.36), new Vector3(2.35, 0.73, -1.18)]) {
+    const sightline = new Raycaster(target.clone().addScaledVector(view, 12), view.clone().negate(), 0, 12);
+    assert.equal(sightline.intersectObject(ribs).length, 0, 'The canopy leaves the sign, display and platter visible');
+  }
 }
 const openEnd = new Raycaster(new Vector3(1, 2.1, 1.92), inward);
 assert.equal(openEnd.intersectObject(shell.group, true).length, 0, 'The opening has no wall at eye level');
