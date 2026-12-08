@@ -1,25 +1,26 @@
 import * as THREE from 'three';
 import type { FeatureFactory } from './room-feature';
 import { createHexWord } from './room-hexword';
+import { shellSign } from './room-acoustic-shell';
 import { SKYDIMO_ZONES, edgeSamples, ledBusy, ledColor, nextMode, zoneU, type LedState } from './room-lights';
 
-export const WORD = { y: 1.66, z: 0.4, height: 0.4 };
-const WORD_Y = WORD.y;
-const WORD_Z = WORD.z;
+const WORD = { y: 1.66, z: 0.4, height: 0.4 };
 
 export const ledsyncFeature: FeatureFactory = (ctx) => {
   const { model } = ctx;
   model.getObjectByName('Plane018')?.removeFromParent();
   model.updateMatrixWorld(true);
 
-  const center = new THREE.Vector3(2.81, WORD_Y, WORD_Z);
-  const hit = new THREE.Raycaster(new THREE.Vector3(2, WORD_Y, WORD_Z), new THREE.Vector3(1, 0, 0), 0, 3)
-    .intersectObject(model, true)
-    .find((entry) => entry.object instanceof THREE.Mesh);
-  if (hit) center.x = hit.point.x;
-  center.x -= 0.005;
+  const sign = shellSign(model);
+  const center = sign ?? new THREE.Vector3(2.81, WORD.y, WORD.z);
+  if (!sign) {
+    const hit = new THREE.Raycaster(new THREE.Vector3(2, WORD.y, WORD.z), new THREE.Vector3(1, 0, 0), 0, 3)
+      .intersectObject(model, true)
+      .find((entry) => entry.object instanceof THREE.Mesh);
+    center.x = (hit?.point.x ?? center.x) - 0.005;
+  }
 
-  const word = createHexWord({ center, normal: new THREE.Vector3(-1, 0, 0), maxWidth: 2.2, maxHeight: WORD.height });
+  const word = createHexWord({ center, normal: new THREE.Vector3(-1, 0, 0), maxWidth: sign ? 1.34 : 2.2, maxHeight: sign ? 0.21 : WORD.height });
   model.add(word.mesh, word.light);
 
   const label = { sync: 'Sync', static: 'Static', off: 'Off' } as const;

@@ -4,9 +4,14 @@ import { hangWallArt } from './room-wallart';
 export const wallartFeature: FeatureFactory = (ctx) => {
   const art = hangWallArt(ctx.model, ctx.base, ctx.renderer.capabilities.getMaxAnisotropy());
   for (const { mesh, label, detail } of art.pieces) ctx.addTarget({ object: mesh, label, detail, use: () => detail });
-  art.tint(ctx.accent);
+  ctx.keep(art.shell.group);
+  const theme = () => {
+    art.tint(ctx.accent);
+    art.shell.theme(ctx.isLight());
+  };
+  theme();
   return {
-    theme: () => art.tint(ctx.accent),
+    theme,
     dispose: () => art.dispose(),
   };
 };

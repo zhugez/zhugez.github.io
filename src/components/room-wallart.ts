@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORD } from './feature-ledsync';
+import { createAcousticShell } from './room-acoustic-shell';
 
 export type WallPiece = { mesh: THREE.Mesh; label: string; detail: string };
 
@@ -55,19 +55,25 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
   });
 
   const ray = new THREE.Raycaster(new THREE.Vector3(middle.x, room.min.y + 1.8, middle.z), new THREE.Vector3(1, 0, 0));
-  const wall = ray.intersectObject(model, true).find((hit) => hit.distance > 1)?.point.x ?? room.max.x - 0.2;
+  const architecturalShell = model.getObjectByName('Plane_1');
+  const wall = architecturalShell && ray.intersectObject(architecturalShell, false)[0]?.point.x;
+  const shell = createAcousticShell(wall ?? room.max.x - 0.18);
+  for (const node of [architecturalShell, model.getObjectByName('Cube145')]) {
+    if (node) node.visible = false;
+  }
+  group.add(shell.group);
   const circuit = new THREE.MeshBasicMaterial({ map: load('circuit.webp'), color: 0x7d97ec, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.9, side: THREE.DoubleSide });
-  const bottom = WORD.y + WORD.height / 2 + 0.04, top = Math.min(room.max.y - 0.08, bottom + 1.23);
-  const mural = new THREE.Mesh(new THREE.PlaneGeometry((top - bottom) * 0.78 / 1.23, top - bottom), circuit);
-  mural.position.set(wall - 0.004, (bottom + top) / 2, WORD.z);
+  const mural = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.38), circuit);
+  mural.position.copy(shell.mural);
   mural.rotation.y = -Math.PI / 2;
   mural.name = 'wall_circuit';
   group.add(mural);
-  pieces.push({ mesh: mural, label: 'Circuit mural', detail: 'Wall decal · traces in the site accent' });
+  pieces.push({ mesh: mural, label: 'Circuit mural', detail: 'Circuit traces on the acoustic wall beside the desk.' });
 
   model.add(group);
   return {
     pieces,
+    shell,
     tint(color: THREE.Color) {
       circuit.color.copy(color);
     },

@@ -220,9 +220,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     scene.add(sprite);
     return { light, sprite, strength, full };
   });
-  const wallColor = new THREE.Color(), floorTint = new THREE.Color(), woodTint = new THREE.Color();
+  const floorTint = new THREE.Color(), woodTint = new THREE.Color();
   const floorSat = { value: 0.35 }, woodSat = { value: 0.6 };
-  const walls: THREE.MeshStandardMaterial[] = [];
   const blob = document.createElement('canvas');
   blob.width = blob.height = 64;
   const blobContext = blob.getContext('2d')!;
@@ -373,8 +372,6 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     sky.intensity = light ? 1.5 : 0.62;
     key.color.set(light ? 0xfff3e7 : 0xffe9d2);
     key.intensity = light ? 2 : 2.15;
-    wallColor.setHSL(h, light ? 0.18 : 0.3, light ? 0.74 : 0.3, srgb);
-    walls.forEach((material) => material.color.copy(wallColor));
     floorTint.setHSL(0.08, 0.16, light ? 0.92 : 0.86, srgb);
     floorSat.value = light ? 0.9 : 0.74;
     woodTint.setHSL(0.08, 0.14, 0.92, srgb);
@@ -384,6 +381,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     deskGlow.color.set(cssColor('--accent2', '#a48af0'));
     if (light) deskGlow.color.offsetHSL(0, 0, 0.3);
     pendants.intensity = pendantBase = light ? 0.9 : 1.6;
+    deskKey.color.setHex(light ? 0xffe7c8 : 0xffba85);
     deskKey.intensity = deskKeyBase = light ? 0.7 : 1.7;
     glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
@@ -1504,7 +1502,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       const batches = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[] }>();
       const visit = (node: THREE.Object3D) => {
         if (node !== group && boundaries.has(node)) return;
-        if (node !== group && node instanceof THREE.Mesh && !Array.isArray(node.material) && node.children.length === 0) {
+        if (node !== group && node instanceof THREE.Mesh && node.visible && !Array.isArray(node.material) && node.children.length === 0) {
           const geometry = node.geometry;
           const signature = Object.keys(geometry.attributes).map((name) => {
             const attribute = geometry.getAttribute(name);
@@ -1754,8 +1752,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
             if (material.roughnessMap) material.roughnessMap.anisotropy = timberAnisotropy;
           } else {
             if (material.metalness < 0.5) material.roughness = THREE.MathUtils.clamp(material.roughness, 0.45, 0.95);
-            if (material.name === 'Material.036') walls.push(material);
-            else if (material.name === 'Material.035') material.color.multiplyScalar(0.6);
+            if (material.name === 'Material.035') material.color.multiplyScalar(0.6);
           }
         }
       });

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { Box3, Group, Raycaster, Vector3 } from 'three';
+import { createAcousticShell, shellSign } from '../src/components/room-acoustic-shell.ts';
 import { SKYDIMO_ZONES, edgeSamples, ledBusy, ledColor, ledHue, nextMode, zoneU } from '../src/components/room-lights.ts';
 
 const base = { time: 10, playing: false, note: -1, noteAt: 0, hue: 226, light: false, mode: 'sync', still: false };
@@ -93,4 +95,28 @@ for (let i = 0; i < 1000; i++) {
   for (const v of c) assert.ok(Number.isFinite(v) && v >= 0 && v <= 1.4, `bad ${v}`);
 }
 
-console.log('PASS check-lights: zones, sync/static/off, note kick, hue band, edge samples, 1000 random states');
+const model = new Group();
+assert.equal(shellSign(model), undefined);
+const shell = createAcousticShell(2.821);
+model.add(shell.group);
+const bounds = new Box3().setFromObject(shell.group);
+assert.ok(bounds.max.y <= 2.732 && bounds.max.x <= 3.001 && bounds.max.z <= 2.001);
+const floor = new Raycaster(new Vector3(0, 0.12, 0), new Vector3(0, -1, 0)).intersectObject(shell.group, true)[0];
+assert.ok(floor && floor.point.y < 0.0367, 'The copper plinth sits below the original timber floor');
+const sign = shellSign(model);
+const inward = new Vector3(1, 0, 0);
+for (const target of [sign, shell.mural, new Vector3(2.51, 1.44, 0.36)]) {
+  const ray = new Raycaster(target.clone().addScaledVector(inward, -1), inward);
+  const hit = ray.intersectObject(shell.group, true)[0];
+  assert.ok(hit && hit.point.x > target.x, 'The shell stays behind the sign, mural and desk display');
+}
+const openEnd = new Raycaster(new Vector3(1, 2.1, 1.92), inward);
+assert.equal(openEnd.intersectObject(shell.group, true).length, 0, 'The opening has no wall at eye level');
+const finish = shell.group.children[0].material.color;
+const dusk = finish.r;
+shell.theme(true);
+assert.ok(finish.r > dusk, 'Plaster brightens in light mode');
+shell.theme(false);
+assert.equal(finish.r, dusk);
+
+console.log('PASS check-lights: LED modes, note colors, edge sampling, and acoustic shell clearance and palettes');
