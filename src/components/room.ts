@@ -1336,7 +1336,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function render(now: number) {
     frame = 0;
     if (!(visible || exploring) || document.hidden || disposed || !loaded || graphicsPaused) return;
-    const cap = slow ? 100 : dragging || exploring ? 0 : 33;
+    const cap = dragging || exploring ? 0 : slow ? 100 : 33;
     if (now - drawn < cap) { schedule(); return; }
     const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
     lastTime = now;
