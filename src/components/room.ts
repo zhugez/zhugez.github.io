@@ -14,6 +14,7 @@ import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
+import { makeTerrace, terraceOffset } from './room-terrace';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -265,7 +266,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   let px = 0, pz = 0, stride = 0, heading = 0, stuck = 0, bodyRest = 0, spawned = false;
   const facing = new THREE.Vector2(0, 1);
   let route: [number, number][] = [], routeTarget: Target | null = null, near: Target | null = null, carded: Target | null = null;
-  const floorPlane = new THREE.Plane(UP.clone(), 0);
+  let terrace: ReturnType<typeof makeTerrace> | undefined;
+  const groundAt = (x: number, z: number) => floorY + terraceOffset(x, z);
   const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);
   let pinned: Target | null = null, seat: Target | null = null, activity: Activity | null = null, chair: Target | undefined, tv: Target | undefined;
   // hip and shin: the heights of the hip joint and of the knee joint above the feet of the character.
@@ -386,6 +388,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
+    terrace?.theme(light);
     features.forEach((feature) => feature.theme?.());
   }
 
@@ -818,7 +821,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   // On a seat that is lower than the shin is long, the thighs point up so that the feet stay on the floor.
   function sitFold() {
     if (!seat?.seat || !shin || hip <= shin) return undefined;
-    const height = seat.seat.y + 0.01 - floorY;
+    const height = seat.seat.y + 0.01 - groundAt(seat.seat.x, seat.seat.z);
     return Math.PI / 2 + Math.asin(THREE.MathUtils.clamp((shin - height) / (hip - shin), -0.2, 0.6));
   }
 
@@ -879,8 +882,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     skin?.update(animate ? dt : 1, moving && animate, running);
     player.rotation.y = heading;
     const anchor = seat?.seat;
-    if (anchor) player.position.set(THREE.MathUtils.lerp(px, anchor.x, k), THREE.MathUtils.lerp(floorY, anchor.y + 0.01 - hip, k), THREE.MathUtils.lerp(pz, anchor.z, k));
-    else player.position.set(px, floorY + (pose?.lift ?? 0), pz);
+    const ground = groundAt(px, pz);
+    if (anchor) player.position.set(THREE.MathUtils.lerp(px, anchor.x, k), THREE.MathUtils.lerp(ground, anchor.y + 0.01 - hip, k), THREE.MathUtils.lerp(pz, anchor.z, k));
+    else player.position.set(px, ground + (pose?.lift ?? 0), pz);
     shadow.visible = k < 0.5;
     const settling = Math.abs(delta) > 0.01 || stride > 0.01 || (!!seat && sitting !== sitGoal) || !!pose?.busy;
     // Idle life in the embedded view moves the character only. The prompt and the camera follow belong to play mode.
@@ -913,7 +917,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     }
     host.dataset.roomNear = near?.label ?? '';
     host.dataset.roomPlayer = `${px.toFixed(2)},${pz.toFixed(2)}`;
-    if (!focused && !activity) lookGoal.set(player.position.x, floorY + 0.9, player.position.z);
+    if (!focused && !activity) lookGoal.set(player.position.x, ground + 0.9, player.position.z);
     return moving || settling || held.size > 0 || stick.id >= 0 || route.length > 0;
   }
 
@@ -973,7 +977,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     host.classList.remove('room-focused');
     host.dataset.roomFocus = '';
     zoomGoal = viewZoom;
-    lookGoal.set(px, floorY + 0.9, pz);
+    lookGoal.set(px, groundAt(px, pz) + 0.9, pz);
     window.addEventListener('keydown', onPlayKey, true);
     window.addEventListener('keyup', onPlayKey, true);
     window.addEventListener('blur', clearInput);
@@ -1442,7 +1446,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     const target = pickAt(event.clientX, event.clientY);
     if (exploring) {
       if (target) walkTo(target);
-      else if (ray.ray.intersectPlane(floorPlane, new THREE.Vector3())) walkTo(null, ray.ray.intersectPlane(floorPlane, new THREE.Vector3())!);
+      else if (terrace) {
+        const hit = ray.intersectObjects(terrace.walkable, false)[0];
+        if (hit) walkTo(null, hit.point);
+      }
       return;
     }
     let note = '';
@@ -1501,8 +1508,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       const inverse = group.matrixWorld.clone().invert();
       const batches = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[] }>();
       const visit = (node: THREE.Object3D) => {
-        if (node !== group && boundaries.has(node)) return;
-        if (node !== group && node instanceof THREE.Mesh && node.visible && !Array.isArray(node.material) && node.children.length === 0) {
+        if (!node.visible || (node !== group && boundaries.has(node))) return;
+        if (node !== group && node instanceof THREE.Mesh && !Array.isArray(node.material) && node.children.length === 0) {
           const geometry = node.geometry;
           const signature = Object.keys(geometry.attributes).map((name) => {
             const attribute = geometry.getAttribute(name);
@@ -1598,8 +1605,26 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         if (hit) floorHits.push(hit.point.y);
       }
       floorY = floorHits.length ? Math.min(...floorHits) : bounds.min.y;
-      floorPlane.constant = -floorY;
+      const loungeDrop = terraceOffset(-1, 0);
+      const relocate = (names: string[], x = 0, z = 0, y = loungeDrop) => {
+        const delta = new THREE.Vector3(x, y, z);
+        for (const name of names) {
+          const node = model!.getObjectByName(name);
+          if (node?.parent) node.position.copy(node.parent.worldToLocal(node.getWorldPosition(new THREE.Vector3()).add(delta)));
+        }
+      };
+      const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
+      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.45, 0.11);
+      relocate([...parts('room_side_sofa'), ...parts('room_coffee_table'), 'Cylinder054', 'cushion_clay', 'decor_floor_lamp', 'decor_monstera']);
+      relocate([...parts('room_tv_console'), 'Cylinder046', 'Cylinder049', 'Cylinder050'], -0.78);
+      relocate(['Plane002'], -0.39, 0, -0.27);
+      for (const name of ['Plane_2', 'decor_rug']) {
+        const node = model.getObjectByName(name);
+        if (node) node.visible = false;
+      }
+      model.updateMatrixWorld(true);
       const footprint = new THREE.Box3();
+      const foot = new THREE.Vector3();
       const roomArea = (bounds.max.x - bounds.min.x) * (bounds.max.z - bounds.min.z);
       const shells: THREE.Object3D[] = [];
       model.traverse((node) => {
@@ -1608,7 +1633,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         footprint.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld);
         const w = footprint.max.x - footprint.min.x, d = footprint.max.z - footprint.min.z;
         if (w * d > roomArea * 0.4) { shells.push(node); return; }
-        if (footprint.min.y > floorY + 0.95 || footprint.max.y < floorY + 0.08 || w * d < 0.0009) return;
+        if (!node.visible || !node.parent?.visible) return;
+        footprint.getCenter(foot);
+        const ground = groundAt(foot.x, foot.z);
+        if (footprint.min.y > ground + 0.95 || footprint.max.y < ground + 0.08 || w * d < 0.0009) return;
         rects.push({ x0: footprint.min.x, z0: footprint.min.z, x1: footprint.max.x, z1: footprint.max.z });
       });
       const wall = (dx: number, dz: number, fallback: number) => {
@@ -1625,7 +1653,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         const box = new THREE.Box3().setFromObject(object);
         const x0 = Math.max(area.x0 - 0.03, box.min.x - 0.12), x1 = Math.min(area.x1 + 0.03, box.max.x + 0.12);
         const z0 = Math.max(area.z0 - 0.03, box.min.z - 0.12), z1 = Math.min(area.z1 + 0.03, box.max.z + 0.12);
-        if (x1 > x0 && z1 > z0) footprints.push(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, floorY + 0.004, (z0 + z1) / 2));
+        const x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+        if (x1 > x0 && z1 > z0) footprints.push(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate(x, groundAt(x, z) + 0.004, z));
       }
       const grounding = footprints.length ? mergeGeometries(footprints) : null;
       footprints.forEach((geometry) => geometry.dispose());
@@ -1647,6 +1676,12 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
+      terrace = makeTerrace(floorY);
+      world.add(terrace.group);
+      bounds.min.y = Math.min(bounds.min.y, terrace.bottom);
+      bounds.getCenter(center);
+      look.copy(center);
+      lookGoal.copy(center);
 
       for (const [name, , , , , parts] of ITEMS) {
         const nodes = (parts ?? []).map((part) => model!.getObjectByName(part)).filter((node): node is THREE.Object3D => !!node);
@@ -1822,7 +1857,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         if (score > open) { open = score; spawn = [x, z]; }
       }
       if (spawn) [px, pz] = spawn;
-      player.position.set(px, floorY, pz);
+      player.position.set(px, groundAt(px, pz), pz);
       spawned = !!spawn;
       syncEnter();
       features.forEach((feature) => feature.ready?.());
