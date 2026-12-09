@@ -48,7 +48,7 @@ try {
   await enter();
   console.log('PASS WebGL room opens');
 
-  run('set', 'viewport', '1280', '800');
+  if (shots) run('set', 'viewport', '1280', '800');
   shot('after-wide');
   assert.equal(read('document.querySelector(".room-help").open'), false);
   run('focus', help);
@@ -91,13 +91,38 @@ try {
   run('click', help);
   run('select', '.room-goto select', 'Sofa');
   await wait(room + '.dataset.roomActivity === "tv"');
+  assert.ok(read('document.querySelector(".room-seat").getBoundingClientRect().height') < 96, 'TV controls stay in a short dock on mobile');
   shot('seated');
+  run('click', '[data-act=tv-toggle]');
+  assert.equal(read(room + '.dataset.roomTv'), 'off');
+  assert.equal(read('document.querySelector("[data-act=tv-toggle]").getAttribute("aria-label")'), 'Turn on TV');
+  run('click', '[data-act=tv-toggle]');
+  assert.equal(read(room + '.dataset.roomTv'), 'on');
   run('click', '[data-act=back-to-seat]');
   assert.equal(read(room + '.dataset.roomActivity === "" && ' + room + '.dataset.roomSeat === "Sofa"'), true);
+  run('select', '.room-goto select', 'LG 24GS60F-B');
+  await wait(room + '.dataset.roomActivity === "computer"');
+  assert.equal(read('document.querySelector(".room-seat strong").textContent'), 'Computer');
+  shot('computer');
+  run('focus', '[data-act=back-to-seat]');
+  run('press', 'Escape');
+  assert.equal(read(room + '.dataset.roomActivity === "" && document.activeElement.matches(".room-seat [data-act=piano]")'), true);
+  assert.equal(read(`[...document.querySelectorAll('.room-seat button')].every((button) => {
+    const r = button.getBoundingClientRect();
+    return r.width >= 44 && r.height >= 44
+      && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+  })`), true, 'the joystick must not cover seated touch controls');
+  run('click', '.room-seat [data-act=piano]');
+  await wait(room + '.dataset.roomActivity === "piano"');
+  run('click', '.room-seat [data-act=sustain]');
+  assert.equal(read(room + '.dataset.roomSustain'), 'on');
+  assert.equal(read('document.querySelector(".room-seat small").textContent.endsWith("Sustain on")'), true);
+  shot('piano');
+  run('click', '[data-act=back-to-seat]');
   run('click', '.room-seat [data-act=stand]');
   run('click', '.room-hud-actions [data-exit]');
   assert.equal(read(room + '.dataset.roomMode === "embed" && document.activeElement.matches(".room-enter")'), true);
-  console.log('PASS touch HUD targets, Back to seat and exit focus');
+  console.log('PASS compact TV dock, power toggle, computer, piano sustain, Back to seat and exit focus');
 
   run('click', 'button[aria-label="Theme settings"]');
   run('click', '#theme-panel button:nth-of-type(2)');

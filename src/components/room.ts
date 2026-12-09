@@ -657,15 +657,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     }
     const head = document.createElement('header');
     const title = document.createElement('strong');
-    const meta = document.createElement('span');
-    const hint = document.createElement('p');
+    const status = document.createElement('small');
     const row = document.createElement('div');
-    const tag = (text: string, on = false) => {
-      const chip = document.createElement('small');
-      chip.textContent = text;
-      if (on) chip.className = 'on';
-      meta.append(chip);
-    };
+    row.className = 'room-seat-actions';
+    let keys: HTMLElement | undefined;
     const button = (text: string, act: string, pressed?: boolean, into: HTMLElement = row) => {
       const element = document.createElement('button');
       element.type = 'button';
@@ -677,9 +672,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     };
     if (activity === 'piano' && piano) {
       title.textContent = 'Piano';
-      tag(`${noteName(piano.base)}–${noteName(piano.base + 16)}`);
-      tag(`Sustain ${piano.pedal ? 'on' : 'off'}`, piano.pedal);
-      hint.className = 'room-seat-keys';
+      status.textContent = `${noteName(piano.base)}–${noteName(piano.base + 16)} · Sustain ${piano.pedal ? 'on' : 'off'}`;
+      keys = document.createElement('div');
+      keys.className = 'room-seat-keys';
       const down = piano.down();
       for (const { key, midi } of keyLegend(piano.base)) {
         const cell = document.createElement('kbd');
@@ -688,39 +683,40 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         cell.dataset.midi = String(midi);
         if ([1, 3, 6, 8, 10].includes(midi % 12)) cell.className = 'sharp';
         if (down.includes(midi)) cell.classList.add('on');
-        hint.append(cell);
+        keys.append(cell);
       }
       const tips = document.createElement('span');
-      tips.className = 'room-seat-tip';
-      tips.textContent = 'Z/X octave · Space sustain · tap or slide on the keys · Esc steps back';
-      hint.append(tips);
+      tips.textContent = 'Z/X change octave · Space holds sustain';
+      keys.append(tips);
       const octave = document.createElement('span');
       octave.className = 'room-seat-group';
       octave.setAttribute('role', 'group');
       octave.setAttribute('aria-label', 'Octave');
-      button('Oct −', 'octave-down', undefined, octave);
-      button('Oct +', 'octave-up', undefined, octave);
+      button('Oct −', 'octave-down', undefined, octave).setAttribute('aria-label', 'Octave down');
+      button('Oct +', 'octave-up', undefined, octave).setAttribute('aria-label', 'Octave up');
       row.append(octave);
       button('Sustain', 'sustain', piano.pedal);
     } else if (activity === 'computer') {
       title.textContent = 'Computer';
-      tag('Desktop');
-      hint.textContent = 'Double-click or Enter to open apps · Esc steps back';
+      status.textContent = 'Double-click or press Enter to open apps';
     } else if (activity === 'tv') {
       title.textContent = 'TV';
-      tag(tvOn ? 'Artwork slideshow' : 'Off', tvOn);
-      hint.textContent = 'A slideshow of the artworks on this page · Esc steps back';
-      button(tvOn ? 'TV off' : 'TV on', 'tv-toggle');
+      status.textContent = tvOn ? 'Slideshow' : 'Off';
+      const power = button(tvOn ? 'Turn off' : 'Turn on', 'tv-toggle');
+      power.className = 'primary';
+      power.setAttribute('aria-label', tvOn ? 'Turn off TV' : 'Turn on TV');
     } else {
       title.textContent = seat.label;
-      tag('Seated');
-      hint.textContent = 'E, Esc or a move key to stand up';
-      for (const option of seat.seat.activities) button(ACTIVITY_LABEL[option], option).className = 'primary';
+      for (const [index, option] of seat.seat.activities.entries()) {
+        const action = button(ACTIVITY_LABEL[option], option);
+        if (index === 0) action.className = 'primary';
+      }
     }
+    if (activity) button('Back', 'back-to-seat').setAttribute('aria-label', 'Back to seat');
     button('Stand up', 'stand');
-    head.append(title, meta);
-    if (activity) button('Back to seat', 'back-to-seat', undefined, head);
-    seatPanel.replaceChildren(head, hint, row);
+    head.append(title);
+    if (status.textContent) head.append(status);
+    seatPanel.replaceChildren(head, row, ...(keys ? [keys] : []));
     seatPanel.hidden = false;
     if (active) (seatPanel.querySelector<HTMLElement>(`[data-act="${active}"]`) ?? seatPanel.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   }
