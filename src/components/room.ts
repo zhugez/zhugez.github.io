@@ -271,7 +271,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const screenGlow = new THREE.PointLight(0x9fb2ff, 0, 2.6, 2);
   const deskGlow = new THREE.PointLight(0x9f8cff, 0, 2, 2);
   const deskKey = new THREE.PointLight(0xffd2a0, 0, 3.2, 2);
-  const recordKey = new THREE.PointLight(0xffc38c, 0, 2.05, 2);
+  const recordKey = new THREE.PointLight(0xffd0a0, 0, 2.05, 2);
   scene.add(pendants, screenGlow, deskGlow, deskKey, recordKey);
   // ponytail: fake bloom. One additive sprite for each practical light, with the colour and the level of that light.
   // The canvas is transparent over the page and a bloom pass does not keep alpha. Use UnrealBloomPass if the stage becomes opaque.
@@ -442,12 +442,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const light = host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
     exposure = light ? 1.08 : 1.09;
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
-    sky.color.setHSL(h, light ? 0.3 : 0.24, light ? 0.92 : 0.8, srgb);
-    sky.groundColor.setHSL(0.07, 0.35, light ? 0.55 : 0.16, srgb);
-    sky.intensity = light ? 1.5 : 0.62;
-    key.color.set(light ? 0xfff3e7 : 0xffe9d2);
-    key.intensity = light ? 2 : 2.15;
-    floorTint.setHSL(0.08, 0.16, light ? 0.92 : 0.86, srgb);
+    sky.color.setHSL(h, light ? 0.25 : 0.20, light ? 0.92 : 0.83, srgb);
+    sky.groundColor.setHSL(0.07, 0.26, light ? 0.55 : 0.22, srgb);
+    sky.intensity = light ? 1.5 : 0.82;
+    key.color.set(light ? 0xfff3e7 : 0xffeee1);
+    key.intensity = light ? 2 : 2.05;
+    floorTint.setHSL(0.08, 0.11, light ? 0.92 : 0.86, srgb);
     floorSat.value = light ? 0.9 : 0.74;
     woodTint.setHSL(0.08, 0.14, 0.92, srgb);
     woodSat.value = 0.9;
@@ -455,10 +455,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     screenGlow.color.setHSL(h, 0.7, 0.75, srgb);
     deskGlow.color.set(cssColor('--accent2', '#a48af0'));
     if (light) deskGlow.color.offsetHSL(0, 0, 0.3);
-    pendants.intensity = pendantBase = light ? 0.9 : 1.6;
-    deskKey.color.setHex(light ? 0xffe7c8 : 0xffba85);
-    deskKey.intensity = deskKeyBase = light ? 0.7 : 1.7;
-    recordKey.intensity = light ? 0.55 : 1.15;
+    pendants.intensity = pendantBase = light ? 0.7 : 0.98;
+    deskKey.color.setHex(light ? 0xffead4 : 0xffdbc0);
+    deskKey.intensity = deskKeyBase = light ? 0.66 : 1.2;
+    recordKey.intensity = light ? 0.62 : 1.2;
     glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -1844,7 +1844,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
-      practical(recordKey, ['record_cabinet'], 0.3, 1.18);
+      practical(recordKey, ['record_cabinet'], 0.20, 0.96);
       terrace = makeTerrace(floorY);
       world.add(terrace.group);
       bounds.min.y = Math.min(bounds.min.y, terrace.bottom);

@@ -6,7 +6,7 @@ import type { FeatureFactory } from './room-feature';
 // under the beam of the back wall, and the hands of the wall clock, which show the time of the visitor.
 // Tuning: CONE and POOL are the opacity of a lit cone and of its pool. FLOOR_GLOW is the TV glow with the TV off and on.
 const BULBS = ['Sphere006', 'Sphere008', 'Sphere010'];
-const CONE = 0.5, POOL = 0.34, FLOOR_GLOW = [0.16, 0.4], STRIP = 0.9, WASH = 0.42;
+const CONE = 0.31, POOL = 0.23, FLOOR_GLOW = [0.16, 0.4], STRIP = 0.9, WASH = 0.42;
 const WARM = 0xffc48a;
 
 type Lamp = { level: number; cones: THREE.ShaderMaterial[]; pools: THREE.MeshBasicMaterial[]; lit: () => boolean };
