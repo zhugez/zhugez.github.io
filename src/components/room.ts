@@ -167,10 +167,15 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   stage.innerHTML = `
     <div class="room-hud" role="group" aria-label="Explorer controls">
       <div class="room-nav">
-        <label class="room-goto"><span>Go to</span><select><option value="" disabled selected>Choose a destination</option></select></label>
+        <label class="room-goto"><span class="sr-only">Destination</span><select><option value="" disabled selected>Go to…</option></select></label>
         <div class="room-route"><p role="status"></p><button type="button" data-stop-route hidden>Stop<span class="sr-only"> walking</span></button></div>
         <details class="room-help">
-          <summary>Controls</summary>
+          <summary>
+            <span>Controls</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 2.5M12 17h.01"/>
+            </svg>
+          </summary>
           <div class="room-help-panel">
             <dl class="room-help-keys">
               <div><dt>Walk</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>

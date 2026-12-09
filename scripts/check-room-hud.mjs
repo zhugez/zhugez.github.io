@@ -84,14 +84,20 @@ try {
     const r = el.getBoundingClientRect();
     return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth;
   })`), true);
-  assert.equal(read(`document.querySelector('.room-goto').getBoundingClientRect().right
-    < document.querySelector('.room-hud-actions').getBoundingClientRect().left`), true, 'the picker must not overlap the zoom controls');
+  assert.equal(read(`(() => {
+    const [picker, help, actions] = ['.room-goto', '.room-help summary', '.room-hud-actions']
+      .map((selector) => document.querySelector(selector).getBoundingClientRect());
+    return picker.right < help.left && help.right < actions.left
+      && Math.abs(picker.top - help.top) < 1 && Math.abs(help.top - actions.top) < 1;
+  })()`), true, 'destination, help and zoom share the phone row without overlap');
   run('click', help);
   assert.equal(read('getComputedStyle(document.querySelector(".room-help-touch")).display'), 'block');
   run('click', help);
   run('select', '.room-goto select', 'Sofa');
   await wait(room + '.dataset.roomActivity === "tv"');
   assert.ok(read('document.querySelector(".room-seat").getBoundingClientRect().height') < 96, 'TV controls stay in a short dock on mobile');
+  assert.equal(read(`getComputedStyle(document.querySelector('.room-seat')).backgroundColor
+    === getComputedStyle(document.querySelector('.room-goto')).backgroundColor`), true, 'the dock and navigation use the same surface');
   shot('seated');
   run('click', '[data-act=tv-toggle]');
   assert.equal(read(room + '.dataset.roomTv'), 'off');
@@ -128,7 +134,8 @@ try {
   run('click', '#theme-panel button:nth-of-type(2)');
   run('click', 'button[aria-label="Theme settings"]');
   await enter();
-  assert.equal(read('document.querySelector(".room-stage").dataset.theme === "light" && matchMedia("(prefers-reduced-motion:reduce)").matches'), true);
+  assert.equal(read(`getComputedStyle(document.querySelector('.room-stage')).colorScheme === 'light'
+    && matchMedia('(prefers-reduced-motion:reduce)').matches`), true);
   shot('light-phone');
   assert.deepEqual(run('errors').errors, []);
   console.log('PASS light theme, reduced motion and browser errors');

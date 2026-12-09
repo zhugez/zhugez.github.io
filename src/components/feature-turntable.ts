@@ -470,7 +470,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   hud.hidden = true;
   const nowBox = make('div', hud, 'deck-hud-now');
   const titleText = make('strong', nowBox), whereText = make('span', nowBox);
-  const statusText = make('span', hud, 'deck-hud-status');
+  const statusText = make('span', nowBox);
   button(hud, 'done', 'Close the player', 'close').classList.add('deck-hud-close');
   const scrub = make('div', hud, 'deck-hud-scrub');
   const curText = make('span', scrub, 'vinyl-time');
