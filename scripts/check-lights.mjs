@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Box3, Group, Raycaster, Vector3 } from 'three';
 import { createAcousticShell, shellSign } from '../src/components/room-acoustic-shell.ts';
-import { makeTerrace, terraceOffset } from '../src/components/room-terrace.ts';
+import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from '../src/components/room-terrace.ts';
 import { SKYDIMO_ZONES, edgeSamples, ledBusy, ledColor, ledHue, nextMode, zoneU } from '../src/components/room-lights.ts';
 
 const base = { time: 10, playing: false, note: -1, noteAt: 0, hue: 226, light: false, mode: 'sync', still: false };
@@ -115,7 +115,7 @@ model.add(terrace.group);
 model.updateMatrixWorld(true);
 for (const z of [-1.75, 0, 1.9]) {
   let previous = -Infinity;
-  for (const x of [-2.9, -1.1, 0.22, 0.49, 0.75, 2.7]) {
+  for (const x of [-2.9, -1.1, -0.12, 0.12, 0.35, 0.55, 0.75, 2.7]) {
     const ray = new Raycaster(new Vector3(x, 1, z), new Vector3(0, -1, 0));
     const hit = ray.intersectObjects(terrace.walkable, false)[0];
     const expected = 0.037 + terraceOffset(x, z);
@@ -124,7 +124,15 @@ for (const z of [-1.75, 0, 1.9]) {
     previous = expected;
   }
 }
-assert.deepEqual([-1, 0.22, 0.49, 0.75].map((x) => Math.round(terraceOffset(x, 0) * 1000)), [-435, -290, -145, 0]);
+assert.deepEqual([-1, 0.12, 0.35, 0.55].map((x) => Math.round(terraceOffset(x, 0) * 1000)), [-435, -290, -145, 0]);
+for (const x of [2.133, 2.587]) for (const z of [-1.557, -0.890]) {
+  const ray = new Raycaster(new Vector3(x + DECK_SLIDE.x, 2.7, z + DECK_SLIDE.z), new Vector3(0, -1, 0));
+  const top = ray.intersectObject(terrace.group, true)[0];
+  assert.ok(top && Math.abs(top.point.y - 0.037 - STAGE.height) < 1e-6, 'The platform supports every corner of the cabinet');
+}
+const screenRay = new Raycaster(new Vector3(2.74, 2.7, STAGE.z0 + 0.35), new Vector3(0, -1, 0));
+assert.ok(screenRay.intersectObject(terrace.group, true)[0]?.point.y > 1, 'The screen rises from the stage');
+assert.equal(screenRay.intersectObjects(terrace.walkable, false)[0]?.point.y, 0.037, 'The screen is not a walkable surface');
 const finish = shell.group.children[0].material.color;
 const dusk = finish.r;
 shell.theme(true);

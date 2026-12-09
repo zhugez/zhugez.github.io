@@ -14,7 +14,7 @@ import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
-import { makeTerrace, terraceOffset } from './room-terrace';
+import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from './room-terrace';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -86,7 +86,7 @@ const ITEMS: [string, string, number, string, Kind, string[]?][] = [
   ['record_cabinet', 'Record cabinet', -1, 'Holds the record player and the record collection', 'gear'],
   ['studio_chair', 'Studio chair', -1, 'Sit here to play the KeyLab or use the computer', 'seat'],
   ['secondary_workstation', 'Laptop station', -1, 'Laptop desk with the MSI Modern 14 and the lamp', 'laptop'],
-  ['room_sofa', 'Sofa', -1, 'Faces the TV', 'seat', ['Cube005', 'Cube006', 'Cube007']],
+  ['room_sofa', 'Sofa', -1, 'Looks across the listening room', 'seat', ['Cube005', 'Cube006', 'Cube007']],
   ['room_side_sofa', 'Side sofa', -1, 'Along the left wall', 'seat', ['Cube075', 'Cube076', 'Cube077']],
   ['Plane002', 'TV', -1, 'Wall-mounted TV', 'tv'],
   ['room_tv_console', 'TV console', -1, 'Two game consoles and a controller', 'gear', ['Plane007', 'Plane008', 'Plane009', 'Cube008', 'Cube009', 'Cylinder004', 'Cylinder048', 'Cube129', 'Cylinder005', 'Cylinder014', 'Cylinder021', 'Cylinder017', 'Cylinder018', 'Cylinder026', 'Cylinder028', 'Cylinder037', 'Cylinder038', 'Sphere002', 'Sphere003', ...range('Cube', 37, 47)]],
@@ -200,7 +200,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const screenGlow = new THREE.PointLight(0x9fb2ff, 0, 2.6, 2);
   const deskGlow = new THREE.PointLight(0x9f8cff, 0, 2, 2);
   const deskKey = new THREE.PointLight(0xffd2a0, 0, 3.2, 2);
-  scene.add(pendants, screenGlow, deskGlow, deskKey);
+  const recordKey = new THREE.PointLight(0xffc38c, 0, 2.05, 2);
+  scene.add(pendants, screenGlow, deskGlow, deskKey, recordKey);
   // ponytail: fake bloom. One additive sprite for each practical light, with the colour and the level of that light.
   // The canvas is transparent over the page and a bloom pass does not keep alpha. Use UnrealBloomPass if the stage becomes opaque.
   const haloCanvas = document.createElement('canvas');
@@ -385,6 +386,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     pendants.intensity = pendantBase = light ? 0.9 : 1.6;
     deskKey.color.setHex(light ? 0xffe7c8 : 0xffba85);
     deskKey.intensity = deskKeyBase = light ? 0.7 : 1.7;
+    recordKey.intensity = light ? 0.55 : 1.15;
     glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -1606,17 +1608,29 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       }
       floorY = floorHits.length ? Math.min(...floorHits) : bounds.min.y;
       const loungeDrop = terraceOffset(-1, 0);
-      const relocate = (names: string[], x = 0, z = 0, y = loungeDrop) => {
+      const relocate = (names: string[], x = 0, z = 0, y = loungeDrop, yaw = 0, pivot = new THREE.Vector3()) => {
         const delta = new THREE.Vector3(x, y, z);
+        const rotation = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
         for (const name of names) {
           const node = model!.getObjectByName(name);
-          if (node?.parent) node.position.copy(node.parent.worldToLocal(node.getWorldPosition(new THREE.Vector3()).add(delta)));
+          if (!node?.parent) continue;
+          const position = node.getWorldPosition(new THREE.Vector3()).sub(pivot).applyQuaternion(rotation).add(pivot).add(delta);
+          if (yaw) {
+            const basis = node.parent.getWorldQuaternion(new THREE.Quaternion());
+            node.quaternion.premultiply(basis.clone().invert().multiply(rotation).multiply(basis));
+          }
+          node.position.copy(node.parent.worldToLocal(position));
         }
       };
       const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
-      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.45, 0.11);
-      relocate([...parts('room_side_sofa'), ...parts('room_coffee_table'), 'Cylinder054', 'cushion_clay', 'decor_floor_lamp', 'decor_monstera']);
-      relocate([...parts('room_tv_console'), 'Cylinder046', 'Cylinder049', 'Cylinder050'], -0.78);
+      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.435, -2.22, loungeDrop, Math.PI + 0.11, new THREE.Vector3(-0.534, 0, 1.434));
+      relocate([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], 0, 0.52);
+      relocate(parts('room_coffee_table'), -0.39, 0.47);
+      relocate(['decor_floor_lamp', 'decor_monstera']);
+      relocate(['studio_desk', 'studio_chair'], 0, -0.62, 0);
+      relocate(['record_cabinet'], DECK_SLIDE.x, DECK_SLIDE.z, STAGE.height);
+      relocate(['decor_snake_plant'], 0, 0, STAGE.height);
+      relocate([...parts('room_tv_console'), 'Cylinder046', 'Cylinder049', 'Cylinder050'], -0.78, -0.09);
       relocate(['Plane002'], -0.39, 0, -0.27);
       for (const name of ['Plane_2', 'decor_rug']) {
         const node = model.getObjectByName(name);
@@ -1645,9 +1659,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         return hit ? (dx ? hit.point.x : hit.point.z) - (dx + dz) * 0.03 : fallback;
       };
       area = { x0: wall(-1, 0, bounds.min.x + 0.12), x1: wall(1, 0, bounds.max.x - 0.12), z0: wall(0, -1, bounds.min.z + 0.12), z1: wall(0, 1, bounds.max.z - 0.12) };
+      rects.push(STAGE);
 
       const footprints: THREE.BufferGeometry[] = [];
-      for (const name of [...OCCLUDERS, 'home_lab_rack', 'Cube005', 'Cube075', 'Cylinder002', 'Plane007']) {
+      for (const name of [...OCCLUDERS.filter((name) => name !== 'record_cabinet'), 'home_lab_rack', 'Cube005', 'Cube075', 'Cylinder002', 'Plane007']) {
         const object = model.getObjectByName(name);
         if (!object) continue;
         const box = new THREE.Box3().setFromObject(object);
@@ -1676,6 +1691,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
+      practical(recordKey, ['record_cabinet'], 0.3, 1.18);
       terrace = makeTerrace(floorY);
       world.add(terrace.group);
       bounds.min.y = Math.min(bounds.min.y, terrace.bottom);

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const BACK = -1.88;
 const END = 2;
@@ -13,7 +12,6 @@ export function createAcousticShell(wallX: number) {
   group.name = 'acoustic_shell';
   const plaster = new THREE.MeshStandardMaterial({ roughness: 0.83, side: THREE.DoubleSide });
   const lining = new THREE.MeshStandardMaterial({ roughness: 0.72, side: THREE.DoubleSide });
-  const acoustic = new THREE.MeshStandardMaterial({ roughness: 0.84, vertexColors: true });
   const copper = new THREE.MeshStandardMaterial({ roughness: 0.51, metalness: 0.28, side: THREE.DoubleSide });
 
   function box(w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) {
@@ -26,7 +24,7 @@ export function createAcousticShell(wallX: number) {
   box(5.85, 0.055, 0.51, -0.067, 2.68, -1.69, plaster);
   box(5.85, 0.028, 0.045, -0.067, 2.645, -1.447, copper);
 
-  const crown = (z: number) => 2.5 - 0.75 * THREE.MathUtils.smoothstep(z, 0.9, END);
+  const crown = (z: number) => 2.45 - 0.58 * THREE.MathUtils.smoothstep(z, 0.35, END);
   const wall = (depth: number, material: THREE.Material, cap = false) => {
     const v: number[] = [];
     for (let i = 0; i < 48; i++) {
@@ -48,37 +46,18 @@ export function createAcousticShell(wallX: number) {
   wall(WALL_THICKNESS, copper, true);
   box(WALL_THICKNESS, crown(END) - FLOOR, 0.022, wallX + WALL_THICKNESS / 2, (crown(END) + FLOOR) / 2, END - 0.011, copper);
 
-  const panels: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 22; i++) {
-    const z = -1.755 + i * 0.159;
-    const top = crown(z + 0.075) - 0.065;
-    const bottom = Math.min(top - 0.28, 1.91 - 0.22 * Math.sin(i * 0.29));
-    const geometry = new RoundedBoxGeometry(0.056, top - bottom, 0.142, 2, 0.027);
-    geometry.translate(wallX - 0.022, (top + bottom) / 2, z);
-    const color = new THREE.Color().setHex(i % 6 === 0 ? 0xd38461 : i % 2 === 0 ? 0x9c5c56 : 0xb16c5b);
-    const colors = new Float32Array(geometry.getAttribute('position').count * 3);
-    for (let k = 0; k < colors.length; k += 3) color.toArray(colors, k);
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    panels.push(geometry);
-  }
-  const panelGeometry = mergeGeometries(panels);
-  panels.forEach((panel) => panel.dispose());
-  if (!panelGeometry) throw new Error('The acoustic panels could not be built');
-  group.add(new THREE.Mesh(panelGeometry, acoustic));
-
   function theme(light: boolean) {
-    plaster.color.setHex(light ? 0xffedcd : 0xccac91);
-    lining.color.setHex(light ? 0x745461 : 0x4d3547);
-    acoustic.color.setHex(light ? 0xffffff : 0xdfbfa7);
+    plaster.color.setHex(light ? 0xffedcd : 0xd8b798);
+    lining.color.setHex(light ? 0x9e8e7d : 0x615648);
     copper.color.setHex(light ? 0xb8795b : 0xa26352);
   }
   theme(false);
 
   const sign = new THREE.Object3D();
   sign.name = 'acoustic_shell_sign';
-  sign.position.set(wallX - 0.045, 1.43, 0.72);
+  sign.position.set(wallX - 0.045, 1.79, -0.47);
   group.add(sign);
-  return { group, theme, mural: new THREE.Vector3(wallX - 0.016, 1.5, -0.71) };
+  return { group, theme, mural: new THREE.Vector3(wallX - 0.016, 1.60, -1.49) };
 }
 
 export function shellSign(model: THREE.Object3D) {
