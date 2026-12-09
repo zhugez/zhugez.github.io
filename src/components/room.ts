@@ -14,7 +14,7 @@ import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
-import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from './room-terrace';
+import { ALCOVE_PIERS, DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from './room-terrace';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -1288,6 +1288,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     const continuous = playing && animate;
     if (hovered?.deck && playing !== lastPlaying) tip.textContent = label(hovered);
 
+    // Cut away the alcove for the existing desk framing; the floor and collision stay in place.
+    if (terrace) terrace.vault.visible = exploring ? activity !== 'computer' && activity !== 'piano' : cam !== 1;
     renderer.render(scene, camera);
     drawn = now;
     lastPlaying = playing;
@@ -1623,13 +1625,13 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         }
       };
       const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
-      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.435, -2.22, loungeDrop, Math.PI + 0.11, new THREE.Vector3(-0.534, 0, 1.434));
+      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.50, -2.13, loungeDrop, Math.PI + 0.24, new THREE.Vector3(-0.534, 0, 1.434));
       relocate([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], 0, 0.52);
       relocate(parts('room_coffee_table'), -0.39, 0.47);
       relocate(['decor_floor_lamp', 'decor_monstera']);
       relocate(['studio_desk', 'studio_chair'], 0, -0.62, 0);
       relocate(['record_cabinet'], DECK_SLIDE.x, DECK_SLIDE.z, STAGE.height);
-      relocate(['decor_snake_plant'], 0, 0, STAGE.height);
+      relocate(['decor_snake_plant'], -5.25, 0.04, loungeDrop);
       relocate([...parts('room_tv_console'), 'Cylinder046', 'Cylinder049', 'Cylinder050'], -0.78, -0.09);
       relocate(['Plane002'], -0.39, 0, -0.27);
       for (const name of ['Plane_2', 'decor_rug']) {
@@ -1659,10 +1661,10 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
         return hit ? (dx ? hit.point.x : hit.point.z) - (dx + dz) * 0.03 : fallback;
       };
       area = { x0: wall(-1, 0, bounds.min.x + 0.12), x1: wall(1, 0, bounds.max.x - 0.12), z0: wall(0, -1, bounds.min.z + 0.12), z1: wall(0, 1, bounds.max.z - 0.12) };
-      rects.push(STAGE);
+      rects.push(...ALCOVE_PIERS);
 
       const footprints: THREE.BufferGeometry[] = [];
-      for (const name of [...OCCLUDERS.filter((name) => name !== 'record_cabinet'), 'home_lab_rack', 'Cube005', 'Cube075', 'Cylinder002', 'Plane007']) {
+      for (const name of [...OCCLUDERS, 'home_lab_rack', 'Cube005', 'Cube075', 'Cylinder002', 'Plane007']) {
         const object = model.getObjectByName(name);
         if (!object) continue;
         const box = new THREE.Box3().setFromObject(object);

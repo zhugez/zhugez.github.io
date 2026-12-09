@@ -8,11 +8,15 @@ const RIGHT = 2.821;
 const BACK = -1.88;
 const FRONT = 2;
 const BASE = -4 * STEP;
-export const STAGE = { x0: 0.83, x1: 2.805, z0: 1.015, z1: 1.96, height: 0.145 };
-export const DECK_SLIDE = { x: -1.15, z: 2.67 };
+export const STAGE = { x0: 0.97, x1: 2.821, z0: 0.995, z1: 1.968, height: 0.145 };
+export const DECK_SLIDE = { x: -0.02, z: 2.71 };
+const mouthAt = (z: number) => 1.62 + 0.83 * (z - STAGE.z0);
+const piers = [[STAGE.z0 + 0.012, STAGE.z0 + 0.147], [STAGE.z1 - 0.126, STAGE.z1]];
+export const ALCOVE_PIERS = piers.map(([z0, z1]) => ({ x0: mouthAt(z0), x1: STAGE.x1, z0, z1 }));
 const edgeAt = (x: number, z: number) => x - 0.22 * Math.cos((z - 0.38) * Math.PI / 4) ** 2;
 
 export function terraceOffset(x: number, z: number) {
+  if (x >= STAGE.x0 && x <= STAGE.x1 && z >= STAGE.z0 && z <= STAGE.z1) return STAGE.height;
   for (let i = 0; i < EDGES.length; i++) {
     if (x < edgeAt(EDGES[i], z)) return (i - EDGES.length) * STEP;
   }
@@ -22,10 +26,11 @@ export function terraceOffset(x: number, z: number) {
 export function makeTerrace(floor: number) {
   const group = new THREE.Group();
   group.name = 'listening_terrace';
-  const materials = Array.from({ length: 5 }, () => new THREE.MeshStandardMaterial({ roughness: 0.79, side: THREE.DoubleSide }));
-  const [carpet, tread, stone, riser, brass] = materials;
+  const materials = Array.from({ length: 7 }, () => new THREE.MeshStandardMaterial({ roughness: 0.79, side: THREE.DoubleSide }));
+  const [carpet, tread, stone, riser, brass, plaster, reveal] = materials;
+  const felt = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   brass.metalness = 0.29;
-  const positions = [...materials, tread].map((): number[] => []);
+  const positions = materials.map((): number[] => []);
   const edges = [LEFT, ...EDGES, RIGHT];
 
   function quad(n: number, a: number[], b: number[], c: number[], d: number[]) {
@@ -53,33 +58,48 @@ export function makeTerrace(floor: number) {
     }
   }
 
-  for (let i = 0; i < 16; i++) {
-    const t = i / 15;
-    const x = 1.58 + t * 1.16;
-    const z = STAGE.z0 + 0.09 + t * t * 0.22;
-    const y = STAGE.height;
-    const h = 0.34 + 0.89 * THREE.MathUtils.smoothstep(t, 0, 0.9);
-    const a = x - 0.022, b = x + 0.022, c = z + 0.082;
-    quad(5, [a, y, c], [b, y, c], [b, y + h, c], [a, y + h, c]);
-    quad(5, [b, y, z], [a, y, z], [a, y + h, z], [b, y + h, z]);
-    quad(5, [a, y, z], [a, y, c], [a, y + h, c], [a, y + h, z]);
-    quad(5, [b, y, c], [b, y, z], [b, y + h, z], [b, y + h, c]);
-    quad(5, [a, y + h, c], [b, y + h, c], [b, y + h, z], [a, y + h, z]);
+  const profile = (outer: boolean) => {
+    const [left, right] = piers;
+    const a = left[outer ? 0 : 1], b = right[outer ? 1 : 0];
+    const points = [[a, STAGE.height], [a, 1.15]];
+    const radius = outer ? 0.59 : 0.436;
+    const rise = outer ? 0.94 : 0.75;
+    for (let i = 0; i <= 40; i++) {
+      const theta = i * Math.PI / 40;
+      points.push([1.378 - radius * Math.cos(theta), 1.50 + rise * Math.sin(theta)]);
+    }
+    return [...points, [b, 1.15], [b, STAGE.height]];
+  };
+  const vault = new THREE.Group();
+  vault.name = 'listening_vault';
+  group.add(vault);
+  const outside = profile(true), inside = profile(false);
+  const at = ([z, y]: number[], rear: boolean) => [rear ? STAGE.x1 : mouthAt(z), y, z];
+  for (let i = 1; i < inside.length; i++) {
+    const a = outside[i - 1], b = outside[i], c = inside[i], d = inside[i - 1];
+    quad(5, at(a, false), at(a, true), at(b, true), at(b, false));
+    quad(5, at(a, false), at(b, false), at(c, false), at(d, false));
+    quad(6, at(d, false), at(c, false), at(c, true), at(d, true));
   }
+  const rear = new THREE.Shape(inside.map(([z, y]) => new THREE.Vector2(z, y)));
+  const backing = new THREE.Mesh(new THREE.ShapeGeometry(rear).rotateY(-Math.PI / 2), felt);
+  backing.position.set(STAGE.x1 - 0.007, floor, 0);
+  backing.receiveShadow = true;
+  vault.add(backing);
 
   const surfaces = positions.map((vertices, i) => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, materials[i] ?? tread);
+    const mesh = new THREE.Mesh(geometry, materials[i]);
     mesh.position.y = floor;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    (i >= 5 ? vault : group).add(mesh);
     return mesh;
   });
 
   const podiumWidth = STAGE.x1 - STAGE.x0, podiumDepth = STAGE.z1 - STAGE.z0;
-  const podium = new THREE.Mesh(new RoundedBoxGeometry(podiumWidth, STAGE.height, podiumDepth, 2, 0.07), tread);
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(podiumWidth, STAGE.height, podiumDepth), tread);
   podium.position.set((STAGE.x0 + STAGE.x1) / 2, floor + STAGE.height / 2, (STAGE.z0 + STAGE.z1) / 2);
   podium.receiveShadow = true;
   const rim = new THREE.Mesh(new RoundedBoxGeometry(podiumWidth + 0.005, 0.035, podiumDepth + 0.005, 2, 0.016), brass);
@@ -92,7 +112,10 @@ export function makeTerrace(floor: number) {
     stone.color.setHex(light ? 0xdbd2bf : 0xa69c88);
     riser.color.setHex(light ? 0x765441 : 0x4a342a);
     brass.color.setHex(light ? 0xba8a5b : 0xc39a68);
+    plaster.color.setHex(light ? 0xe6b795 : 0xc59174);
+    reveal.color.setHex(light ? 0x9b6149 : 0x6c4438);
+    felt.color.setHex(light ? 0x52716c : 0x344b48);
   }
   theme(false);
-  return { group, walkable: surfaces.slice(0, 3), theme, bottom: floor + BASE };
+  return { group, vault, walkable: [...surfaces.slice(0, 3), podium], theme, bottom: floor + BASE };
 }
