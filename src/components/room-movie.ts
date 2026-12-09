@@ -38,7 +38,7 @@ export function createMovie(sources: string[], caption: string) {
     },
     draw(now: number, animate: boolean) {
       const ready = images.filter((image) => image.complete && image.naturalWidth > 0);
-      const elapsed = now - started;
+      const elapsed = Math.max(0, now - started);
       const index = Math.floor(elapsed / SLIDE), progress = (elapsed % SLIDE) / SLIDE;
       const fading = animate && ready.length > 1 && elapsed % SLIDE > SLIDE - FADE;
       const key = `${ready.length}:${index}`;
