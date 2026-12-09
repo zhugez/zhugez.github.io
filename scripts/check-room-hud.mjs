@@ -139,6 +139,33 @@ try {
   shot('light-phone');
   assert.deepEqual(run('errors').errors, []);
   console.log('PASS light theme, reduced motion and browser errors');
+
+  const loseGraphics = () => read(`(() => {
+    window.roomTestCanvas = document.querySelector('.room-stage > canvas');
+    window.roomTestWebGL = window.roomTestCanvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+    if (!window.roomTestWebGL) throw new Error('WEBGL_lose_context is required to test studio recovery');
+    window.roomTestWebGL.loseContext();
+  })()`);
+  loseGraphics();
+  await wait('!!document.querySelector(".room-stage .room-recovery button")');
+  read('window.roomTestWebGL.restoreContext()');
+  await wait(`!document.querySelector('.room-recovery') && ${room}.dataset.roomQuality === 'still'`);
+  assert.equal(read('document.querySelector(".room-stage > canvas") === window.roomTestCanvas'), true);
+  await wait(`Number(${room}.dataset.roomDrawCalls) > 0`);
+  console.log('PASS WebGL restores in the same studio');
+
+  loseGraphics();
+  await wait('!!document.querySelector(".room-stage .room-recovery button")');
+  run('focus', '.room-recovery button');
+  run('press', 'Enter');
+  await wait(room + '.dataset.roomState === "ready" && !document.querySelector(".room-enter")?.hidden', 330);
+  assert.equal(read(`!window.roomTestCanvas.isConnected && ${room}.dataset.roomMode === 'embed'
+    && ${room}.dataset.roomQuality === 'still' && !document.querySelector('.room-recovery')`), true);
+  await enter();
+  await wait(`Number(${room}.dataset.roomDrawCalls) > 0`);
+  run('select', '.room-goto select', 'Sofa');
+  await wait(room + '.dataset.roomActivity === "tv"');
+  console.log('PASS Restart studio replaces the lost canvas without refreshing the page');
 } finally {
   run('close');
 }

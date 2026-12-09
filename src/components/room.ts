@@ -127,6 +127,15 @@ const REACH = 0.6;
 const MOVES: Record<string, string> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
 
 export function mountRoom(host: HTMLElement, opts: Opts) {
+  const restart = () => {
+    room.dispose();
+    room = mountRoomScene(host, opts, restart, true);
+  };
+  let room = mountRoomScene(host, opts, restart, false);
+  return { deck: () => room.deck?.(), dispose: () => room.dispose() };
+}
+
+function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQuality: boolean) {
   const canvas = document.createElement('canvas');
   let renderer: THREE.WebGLRenderer;
   try {
@@ -211,16 +220,39 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   const seatPanel = stage.querySelector<HTMLElement>('.room-seat')!;
   const stickPad = stage.querySelector<HTMLElement>('.room-stick')!;
   const knob = stickPad.firstElementChild as HTMLElement;
+  const recovery = document.createElement('div');
+  recovery.className = 'room-recovery';
+  const recoveryMessage = document.createElement('p');
+  recoveryMessage.setAttribute('role', 'status');
+  const restartButton = document.createElement('button');
+  restartButton.type = 'button';
+  restartButton.textContent = 'Restart studio';
+  restartButton.addEventListener('click', restart);
+  recovery.append(recoveryMessage, restartButton);
   host.append(status, tip, enter);
+  if (lowQuality && document.activeElement === document.body) {
+    status.tabIndex = -1;
+    status.focus({ preventScroll: true });
+  }
   host.dataset.roomMode = 'embed';
+  host.dataset.roomQuality = lowQuality ? 'still' : '';
 
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomEnvironment = new RoomEnvironment();
-  scene.environment = pmrem.fromScene(roomEnvironment, 0.04).texture;
+  let environment: THREE.WebGLRenderTarget | undefined;
+  function buildEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const source = new RoomEnvironment();
+    try {
+      environment?.dispose();
+      environment = pmrem.fromScene(source, 0.04);
+      scene.environment = environment.texture;
+    } finally {
+      source.dispose();
+      pmrem.dispose();
+    }
+  }
+  buildEnvironment();
   scene.environmentIntensity = 0.12;
-  roomEnvironment.dispose();
-  pmrem.dispose();
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
   const world = new THREE.Group();
   scene.add(world);
@@ -228,7 +260,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   scene.add(sky);
   const key = new THREE.DirectionalLight();
   key.position.copy(KEY);
-  key.castShadow = true;
+  key.castShadow = !lowQuality;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.014;
@@ -287,8 +319,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   let yaw = 0, yawGoal = 0, zoom = 1, zoomGoal = 1;
   // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
   const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
-  let disposed = false, loaded = false, visible = false, slow = false;
-  let frame = 0, drawn = 0, lastTime = 0, probeStart = 0, probeFrames = 0;
+  let disposed = false, loaded = false, visible = false, slow = lowQuality, graphicsPaused = false;
+  let frame = 0, drawn = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
+  const frameSize = new THREE.Vector2(), bufferSize = new THREE.Vector2();
   let exposure = 1, pendantBase = 0, deskKeyBase = 0, camZone = -1, roamTimer = 0, roamUntil = 0, shadowAt = -Infinity;
   // seen: half of the studio has been in the viewport. The entrance waits for that, so it does not play below the fold.
   let entrance: ReturnType<typeof createEntrance> | null = null, seen = false;
@@ -334,7 +367,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   world.add(player);
   const syncEnter = () => {
     player.visible = spawned && !!joints.body;
-    enter.hidden = !player.visible;
+    enter.hidden = !player.visible || recovery.isConnected;
   };
   // Every model starts at once and reports its bytes, so the loading screen shows a real share and no file size is written here.
   // ponytail: the share starts when every file has answered, and stays 0 on a host that sends no Content-Length. Read the sizes from a manifest if that host exists.
@@ -458,9 +491,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   function resize() {
     const frameEl = exploring ? stage : host;
     const width = frameEl.clientWidth, height = frameEl.clientHeight;
+    frameSize.set(width, height);
     if (!width || !height) return;
-    renderer.setPixelRatio(slow ? Math.min(1, 320 / Math.max(width, height)) : Math.min(devicePixelRatio || 1, 1.5));
-    renderer.setSize(width, height, false);
     if (loaded) {
       const saved = look.clone();
       look.copy(center);
@@ -488,10 +520,69 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     start();
   }
 
+  function renderFrame() {
+    const { x: width, y: height } = frameSize;
+    if (!width || !height || graphicsPaused || renderer.getContext().isContextLost()) return false;
+    const maxRatio = Math.min(devicePixelRatio || 1, 1.5);
+    const ratio = slow ? Math.min(maxRatio, 1, 320 / Math.max(width, height)) : maxRatio;
+    renderer.getSize(bufferSize);
+    try {
+      // Resizing clears the canvas. Present a new frame in the same callback.
+      if (width !== bufferSize.x || height !== bufferSize.y || ratio !== renderer.getPixelRatio()) {
+        renderer.setDrawingBufferSize(width, height, ratio);
+      }
+      renderer.render(scene, camera);
+    } catch (error) {
+      console.error('Studio graphics:', error);
+      pauseGraphics('The 3D studio stopped drawing.');
+      return false;
+    }
+    if (renderer.getContext().isContextLost()) return false;
+    if (recovery.isConnected) {
+      const hadFocus = recovery.contains(document.activeElement);
+      recovery.remove();
+      syncEnter();
+      if (hadFocus) (exploring ? stage : enter).focus({ preventScroll: true });
+    }
+    return true;
+  }
+
   function schedule() {
-    if (!frame && (visible || exploring) && !document.hidden && !disposed && loaded) frame = requestAnimationFrame(render);
+    if (!frame && (visible || exploring) && !document.hidden && !disposed && loaded && !graphicsPaused) frame = requestAnimationFrame(render);
   }
   const start = schedule;
+
+  function pauseGraphics(message: string) {
+    graphicsPaused = true;
+    cancelAnimationFrame(frame);
+    frame = lastTime = 0;
+    clearInput();
+    recoveryMessage.textContent = message;
+    (exploring ? stage : host).append(recovery);
+    syncEnter();
+  }
+
+  const onContextLost = (event: Event) => {
+    event.preventDefault();
+    pauseGraphics('The browser paused 3D graphics.');
+  };
+  const onContextRestored = () => {
+    try {
+      buildEnvironment();
+      slow = true;
+      key.castShadow = false;
+      probeStart = -1;
+      drawn = -Infinity;
+      host.dataset.roomQuality = 'still';
+      graphicsPaused = false;
+      resize();
+    } catch (error) {
+      console.error('Studio graphics recovery:', error);
+      pauseGraphics('The 3D studio could not recover.');
+    }
+  };
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   function pickAt(clientX: number, clientY: number) {
     const rect = canvas.getBoundingClientRect();
@@ -1001,7 +1092,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   }
 
   function enterExplore() {
-    if (!loaded || exploring || !grid) return;
+    if (!loaded || exploring || !grid || recovery.isConnected) return;
     exploring = true;
     route = [];
     routeTarget = null;
@@ -1055,6 +1146,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     prompt.dataset.text = '';
     host.prepend(canvas);
     host.insertBefore(tip, enter);
+    if (recovery.isConnected) host.append(recovery);
     stage.remove();
     inertState.forEach(([el, was]) => { el.inert = was; });
     inertState = [];
@@ -1065,11 +1157,11 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     host.dataset.roomNear = '';
     focus(null);
     resize();
-    (restoreFocus?.isConnected ? restoreFocus : enter).focus({ preventScroll: true });
+    (recovery.isConnected ? restartButton : restoreFocus?.isConnected ? restoreFocus : enter).focus({ preventScroll: true });
   }
 
   const onPlayKey = (event: KeyboardEvent) => {
-    if (event.key === 'Tab') return;
+    if (event.key === 'Tab' || (graphicsPaused && event.key !== 'Escape')) return;
     running = event.shiftKey;
     if (event.key === 'Escape' && screen.querySelector('[aria-expanded="true"]')) return;
     if (event.key !== 'Escape' && (event.target as Element | null)?.closest?.('.room-screen')) {
@@ -1243,7 +1335,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
 
   function render(now: number) {
     frame = 0;
-    if (!(visible || exploring) || document.hidden || disposed || !loaded) return;
+    if (!(visible || exploring) || document.hidden || disposed || !loaded || graphicsPaused) return;
     const cap = slow ? 100 : dragging || exploring ? 0 : 33;
     if (now - drawn < cap) { schedule(); return; }
     const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
@@ -1349,12 +1441,6 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
 
     // Cut away the alcove for the existing desk framing; the floor and collision stay in place.
     if (terrace) terrace.vault.visible = exploring ? activity !== 'computer' && activity !== 'piano' : cam !== 1;
-    renderer.render(scene, camera);
-    drawn = now;
-    lastPlaying = playing;
-    lastActive = active;
-    host.dataset.roomDrawCalls = String(renderer.info.render.calls);
-    host.dataset.roomTriangles = String(renderer.info.render.triangles);
     if ((continuous || (exploring && busy)) && probeStart >= 0) {
       if (!probeStart) probeStart = now + 800;
       else if (now > probeStart) {
@@ -1365,12 +1451,17 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
             slow = true;
             key.castShadow = false;
             host.dataset.roomQuality = 'still';
-            resize();
           }
           probeStart = -1;
         }
       }
     }
+    if (!renderFrame()) return;
+    drawn = now;
+    lastPlaying = playing;
+    lastActive = active;
+    host.dataset.roomDrawCalls = String(renderer.info.render.calls);
+    host.dataset.roomTriangles = String(renderer.info.render.triangles);
     if (busy) schedule();
     else lastTime = 0;
   }
@@ -1964,6 +2055,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       loaded = true;
       canvas.style.cursor = 'grab';
       host.dataset.roomState = 'ready';
+      if (status === document.activeElement && !enter.hidden) enter.focus({ preventScroll: true });
       status.remove();
       resize();
       // Warm the GPU behind the boot overlay: shaders compile off the main thread where the driver allows it,
@@ -1974,7 +2066,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       character.then(() => renderer.compileAsync(scene, camera)).catch(() => {}).then(() => {
         if (disposed) return;
         opts.onLoad?.('compile', 1);
-        renderer.render(scene, camera);
+        renderFrame();
         opts.onReady?.();
       });
     })
@@ -2002,6 +2094,8 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       clearTimeout(roamTimer);
       motion.removeEventListener('change', start);
       document.removeEventListener('visibilitychange', onVisibility);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
@@ -2022,11 +2116,11 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       piano?.dispose();
       movie.dispose();
       release(scene);
-      scene.environment?.dispose();
+      environment?.dispose();
       renderer.dispose();
       // dispose() frees the resources but keeps the WebGL context until the canvas is collected. A browser allows few contexts.
       renderer.forceContextLoss();
-      canvas.remove(); status.remove(); tip.remove(); enter.remove(); stage.remove();
+      canvas.remove(); status.remove(); tip.remove(); enter.remove(); recovery.remove(); stage.remove();
     },
   };
 }
