@@ -1678,8 +1678,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       visit(group);
       for (const { material, meshes } of batches.values()) {
         if (meshes.length < 2) continue;
+        const indexed = meshes.every((mesh) => mesh.geometry.index !== null);
         const pieces = meshes.map((mesh) => {
-          const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+          const geometry = !indexed && mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
           for (const name of ['position', 'normal', 'tangent']) {
             const attribute = geometry.getAttribute(name);
             if (!attribute || attribute.array instanceof Float32Array) continue;
