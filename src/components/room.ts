@@ -164,10 +164,44 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   stage.setAttribute('role', 'dialog');
   stage.setAttribute('aria-modal', 'true');
   stage.setAttribute('aria-label', 'Studio explorer');
-  stage.innerHTML = '<div class="room-hud"><p class="room-hint"><small>Studio explorer</small><span class="room-hint-key">WASD to walk · Shift run · Space jump · Q wave · E use · Esc leave</span><span class="room-hint-touch">Stick or tap to walk · pinch to zoom</span><label class="room-goto"><span>Go to</span><select><option value="">Pick an object…</option></select></label></p><div class="room-hud-actions"><button type="button" data-zoom="-1" aria-label="Zoom out">−</button><button type="button" data-zoom="1" aria-label="Zoom in">+</button><button type="button" data-exit>Exit</button></div></div><button type="button" class="room-prompt" hidden></button><div class="room-card" role="status" aria-live="polite"></div><div class="room-screen" role="region" aria-label="Studio computer" hidden></div><div class="room-seat" role="group" aria-label="Seat controls" hidden></div><div class="room-stick" aria-hidden="true"><span></span></div>';
+  stage.innerHTML = `
+    <div class="room-hud" role="group" aria-label="Explorer controls">
+      <div class="room-nav">
+        <label class="room-goto"><span>Go to</span><select><option value="" disabled selected>Choose a destination</option></select></label>
+        <div class="room-route"><p role="status"></p><button type="button" data-stop-route hidden>Stop<span class="sr-only"> walking</span></button></div>
+        <details class="room-help">
+          <summary>Controls</summary>
+          <div class="room-help-panel">
+            <dl class="room-help-keys">
+              <div><dt>Walk</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
+              <div><dt>Run</dt><dd><kbd>Shift</kbd> + move</dd></div>
+              <div><dt>Jump</dt><dd><kbd>Space</kbd></dd></div>
+              <div><dt>Wave</dt><dd><kbd>Q</kbd></dd></div>
+              <div><dt>Use object</dt><dd><kbd>E</kbd></dd></div>
+              <div><dt>Back</dt><dd><kbd>Esc</kbd></dd></div>
+            </dl>
+            <p class="room-help-touch">Drag the stick to walk. Tap an object to go to it. Pinch to zoom.</p>
+          </div>
+        </details>
+      </div>
+      <div class="room-hud-actions">
+        <button type="button" data-zoom="-1" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="1" aria-label="Zoom in">+</button>
+        <button type="button" data-exit>Exit</button>
+      </div>
+    </div>
+    <button type="button" class="room-prompt" hidden></button>
+    <div class="room-card" role="status" aria-live="polite"></div>
+    <div class="room-screen" role="region" aria-label="Studio computer" hidden></div>
+    <div class="room-seat" role="group" aria-label="Seat controls" hidden></div>
+    <div class="room-stick" aria-hidden="true"><span></span></div>`;
   const prompt = stage.querySelector<HTMLButtonElement>('.room-prompt')!;
   const card = stage.querySelector<HTMLElement>('.room-card')!;
   const goto = stage.querySelector<HTMLSelectElement>('.room-goto select')!;
+  const routeStatus = stage.querySelector<HTMLElement>('.room-route p')!;
+  const stopRoute = stage.querySelector<HTMLButtonElement>('[data-stop-route]')!;
+  const help = stage.querySelector<HTMLDetailsElement>('.room-help')!;
+  const helpToggle = help.querySelector('summary')!;
   const screen = stage.querySelector<HTMLElement>('.room-screen')!;
   const seatPanel = stage.querySelector<HTMLElement>('.room-seat')!;
   const stickPad = stage.querySelector<HTMLElement>('.room-stick')!;
@@ -685,6 +719,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     }
     button('Stand up', 'stand');
     head.append(title, meta);
+    if (activity) button('Back to seat', 'back-to-seat', undefined, head);
     seatPanel.replaceChildren(head, hint, row);
     seatPanel.hidden = false;
     if (active) (seatPanel.querySelector<HTMLElement>(`[data-act="${active}"]`) ?? seatPanel.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
@@ -742,6 +777,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     framePending = next === 'piano' && !!piano && !piano.extended;
     if (!framePending) frameActivity();
     renderSeat();
+    if (next === 'piano') stage.focus({ preventScroll: true });
     start();
   }
 
@@ -945,9 +981,19 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     piano?.releaseAll();
   }
 
+  function stopWalking() {
+    route = [];
+    routeTarget = null;
+    start();
+  }
+
   function back() {
-    if (activity) setActivity(null);
+    if (help.open) {
+      help.open = false;
+      helpToggle.focus({ preventScroll: true });
+    } else if (activity) setActivity(null);
     else if (seat) standUp();
+    else if (route.length) stopWalking();
     else if (focused) focus(null);
     else if (carded) hideCard();
     else exitExplore();
@@ -974,6 +1020,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     root.classList.remove('dc-cursor-on');
     root.classList.add('room-locked');
     host.dataset.roomMode = 'play';
+    help.open = false;
     setHover(null, 0, 0);
     focused = null;
     host.classList.remove('room-focused');
@@ -1028,9 +1075,9 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       if (event.type === 'keydown') typedAt = performance.now();
       return;
     }
-    const control = (event.target as Element | null)?.closest?.('button, a, select, input');
-    if (control?.matches('select, input') && event.key !== 'Escape') return;
-    if (activity === 'piano' && piano && !event.ctrlKey && !event.metaKey && !event.altKey && piano.key(event)) {
+    const control = (event.target as Element | null)?.closest?.('button, a, select, input, summary');
+    if (control?.matches('select, input, summary') && event.key !== 'Escape') return;
+    if (activity === 'piano' && piano && !(control && event.code === 'Space') && !event.ctrlKey && !event.metaKey && !event.altKey && piano.key(event)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
@@ -1063,21 +1110,25 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     if (!button) return;
     if (button.dataset.zoom) zoomBy(button.dataset.zoom === '1' ? 1.25 : 0.8);
     else if (button.hasAttribute('data-exit')) exitExplore();
+    else if (button === stopRoute) stopWalking();
     else if (button === prompt && near) use(near);
     const act = button.dataset.act;
     if (act === 'stand') standUp();
+    else if (act === 'back-to-seat') setActivity(null);
     else if (act === 'piano' || act === 'computer' || act === 'tv') setActivity(act);
     else if (act === 'octave-down' || act === 'octave-up') piano?.octave(act === 'octave-up' ? 1 : -1);
     else if (act === 'sustain') piano?.sustain(!piano.pedal);
     else if (act === 'tv-toggle') setTv(!tvOn);
   };
   const onGoto = () => {
+    if (!goto.value) return;
     const target = targets[Number(goto.value)];
     goto.value = '';
+    help.open = false;
     if (target) walkTo(target);
   };
   const onWheel = (event: WheelEvent) => {
-    if ((event.target as Element).closest('.room-screen')) return;
+    if ((event.target as Element).closest('.room-screen,.room-hud')) return;
     event.preventDefault();
     zoomBy(Math.exp(-event.deltaY * 0.0015));
   };
@@ -1211,6 +1262,13 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
       for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate)) busy = true;
     }
 
+    const walking = exploring && route.length > 0;
+    const routeText = walking ? (routeTarget ? `Walking to ${routeTarget.label}` : 'Walking') : '';
+    if (routeText !== routeStatus.textContent) {
+      routeStatus.textContent = routeText;
+      if (!walking && document.activeElement === stopRoute) goto.focus({ preventScroll: true });
+      stopRoute.hidden = !walking;
+    }
     if (exploring || dragging || activity || focused || !animate) swayGoal.set(0, 0);
     sway.lerp(swayGoal, animate ? 1 - Math.exp(-dt * 4) : 1);
     if (sway.distanceToSquared(swayGoal) > 1e-7) busy = true;
