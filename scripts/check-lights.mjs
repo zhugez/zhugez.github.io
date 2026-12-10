@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Box3, Group, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createAcousticShell, shellSign } from '../src/components/room-acoustic-shell.ts';
-import { Grid } from '../src/components/collide.ts';
-import { ALCOVE_PIERS, DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from '../src/components/room-terrace.ts';
+import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from '../src/components/room-terrace.ts';
 import { SKYDIMO_ZONES, edgeSamples, ledBusy, ledColor, ledHue, nextMode, zoneU } from '../src/components/room-lights.ts';
 
 const base = { time: 10, playing: false, note: -1, noteAt: 0, hue: 226, light: false, mode: 'sync', still: false };
@@ -136,17 +135,21 @@ for (const x of [2.133, 2.587]) for (const z of [-1.557, -0.890]) {
   const top = ray.intersectObject(terrace.group, true)[0];
   assert.ok(top && Math.abs(top.point.y - 0.037 - STAGE.height) < 1e-6, 'The platform supports every corner of the cabinet');
 }
-const roofRay = new Raycaster(new Vector3(2.33, 2.7, 1.378), new Vector3(0, -1, 0));
-assert.ok(roofRay.intersectObject(terrace.group, true)[0]?.point.y > 2.4, 'The vault extends over the player');
-const step = roofRay.intersectObjects(terrace.walkable, false)[0];
-assert.ok(step && Math.abs(step.point.y - 0.037 - terraceOffset(2.33, 1.378)) < 1e-6, 'Walkthrough follows the raised threshold, not the vault');
-const sight = new Raycaster(new Vector3(2.33, 0.865, 1.48), new Vector3(-7.5, 6.5, 8).normalize());
-assert.equal(sight.intersectObject(terrace.group, true).length, 0, 'Room camera can see the platter through the opening');
-const recess = new Raycaster(new Vector3(STAGE.x0, 0.8, 1.44), inward);
-const rear = recess.intersectObject(terrace.group, true)[0];
-assert.ok(rear && rear.point.x > 2.8, 'The recess stays open in front of its back wall');
-const grid = new Grid({ x0: -3, x1: STAGE.x1, z0: -1.88, z1: 2 }, 0.08, 0.17, ALCOVE_PIERS);
-assert.ok(grid.path(0.72, 1.48, (x, z) => Math.hypot(x - 1.95, z - 1.48) < 0.09), 'The doorway admits the walkthrough character');
+const mount = shell.group.getObjectByName('vinyl_wall_mount').getWorldPosition(new Vector3());
+for (const offset of [-0.345, 0, 0.345]) {
+  const center = mount.clone().add(new Vector3(-0.028, 0.165, offset));
+  const backing = new Raycaster(center, inward).intersectObject(shell.group, true)[0];
+  assert.ok(backing && backing.object.name === 'Shell_felt' && backing.distance < 0.06, 'Each record has a backing panel');
+  const support = new Raycaster(center, new Vector3(0, -1, 0)).intersectObject(shell.group, true)[0];
+  assert.ok(support && support.object.name === 'Shell_walnut' && Math.abs(support.point.y - 1.075) < 1e-6, 'The wall rail supports each record');
+}
+for (const z of [1.04, 1.48, 1.90]) {
+  const down = new Raycaster(new Vector3(1.92, 2.7, z), new Vector3(0, -1, 0));
+  const hit = down.intersectObject(terrace.group, true)[0];
+  assert.ok(hit && Math.abs(hit.point.y - 0.037 - STAGE.height) < 1e-6, 'The approach is open across the listening platform');
+}
+const sight = new Raycaster(new Vector3(2.33, 0.785, 1.48), new Vector3(-7.5, 6.5, 8).normalize());
+assert.equal(sight.intersectObject(terrace.group, true).length, 0, 'The platter is visible from the room');
 const finish = shell.group.getObjectByName('Shell_plaster').material.color;
 const dusk = finish.r;
 shell.theme(true);

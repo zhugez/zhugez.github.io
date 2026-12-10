@@ -14,7 +14,7 @@ import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
-import { ALCOVE_PIERS, DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from './room-terrace';
+import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from './room-terrace';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -120,7 +120,6 @@ const SHADE = new THREE.Color(0.2, 0.2, 0.33);
 // The same for materials named skin*: the shadow of skin is warm, as in cel animation.
 const SKIN_SHADE = new THREE.Color(0.3, 0.2, 0.2);
 // The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
-// The wall is at z = -1.88, the laptop lid reaches y = 0.96 and the record ledge starts at x = 1.43.
 const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
 const RADIUS = 0.17;
 const REACH = 0.6;
@@ -1451,8 +1450,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const continuous = playing && animate;
     if (hovered?.deck && playing !== lastPlaying) tip.textContent = label(hovered);
 
-    // Cut away the alcove for the existing desk framing; the floor and collision stay in place.
-    if (terrace) terrace.vault.visible = exploring ? activity !== 'computer' && activity !== 'piano' : cam !== 1;
     if ((continuous || (exploring && busy)) && probeStart >= 0) {
       if (!probeStart) probeStart = now + 800;
       else if (now > probeStart) {
@@ -1822,7 +1819,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         return hit ? (dx ? hit.point.x : hit.point.z) - (dx + dz) * 0.03 : fallback;
       };
       area = { x0: wall(-1, 0, bounds.min.x + 0.12), x1: wall(1, 0, bounds.max.x - 0.12), z0: wall(0, -1, bounds.min.z + 0.12), z1: wall(0, 1, bounds.max.z - 0.12) };
-      rects.push(...ALCOVE_PIERS);
 
       const footprints: THREE.BufferGeometry[] = [];
       for (const name of [...OCCLUDERS, 'home_lab_rack', 'Cube005', 'Cube075', 'Cylinder002', 'Plane007']) {
@@ -1892,6 +1888,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         showCard: (title, text) => { if (exploring) showNote(title, text); },
         reportVinyl: (state) => opts.onVinyl?.(state),
       };
+      if (!shell.scene.getObjectByName('vinyl_wall_mount')) throw new Error('The studio shell is missing the record display mount');
       shell.scene.name = 'acoustic_shell';
       model.add(shell.scene);
       features = FEATURES.flatMap((make) => {

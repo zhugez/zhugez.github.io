@@ -81,21 +81,15 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   deck?.add(holder);
 
   const set = node('vinyl_set');
+  const mount = node('vinyl_wall_mount');
   const discs: Disc[] = [];
-  if (set) {
-    set.removeFromParent();
-    const room = new THREE.Box3().setFromObject(ctx.model).getCenter(new THREE.Vector3());
-    ctx.model.add(set);
-    const frames = ['Cube031', 'Cube032', 'Cube035'].map(node).filter((frame): frame is THREE.Object3D => !!frame).map((frame) => new THREE.Box3().setFromObject(frame));
-    if (frames.length) {
-      frames.sort((a, b) => a.getCenter(new THREE.Vector3()).x - b.getCenter(new THREE.Vector3()).x);
-      const all = frames.reduce((box, frame) => box.union(frame), new THREE.Box3());
-      const size = all.getSize(new THREE.Vector3()), middle = frames[Math.floor(frames.length / 2)].getCenter(new THREE.Vector3());
-      const thinX = size.x < size.z, sign = Math.sign(thinX ? room.x - middle.x : room.z - middle.z) || 1;
-      const wall = thinX ? (sign > 0 ? all.min.x : all.max.x) : (sign > 0 ? all.min.z : all.max.z);
-      const y = all.min.y - 0.07 - 0.33;
-      if (thinX) { set.position.set(wall, y, middle.z); set.rotation.y = sign * Math.PI / 2; } else { set.position.set(middle.x, y, wall); set.rotation.y = sign > 0 ? 0 : Math.PI; }
-    }
+  if (set && mount) {
+    set.position.copy(ctx.model.worldToLocal(mount.getWorldPosition(new THREE.Vector3())));
+    set.rotation.y = -Math.PI / 2;
+    const shelf = node('Walnut_ledge');
+    if (shelf) shelf.visible = false;
+    const jacket = node('Adele_30_Jacket');
+    if (jacket) jacket.position.x = -0.345;
     set.traverse((part) => {
       if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial) || !part.material.map) return;
       part.material.emissive.set(0xffffff);
@@ -105,6 +99,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     ([[1, ['A', 'B']], [2, ['C', 'D']]] as const).forEach(([n, sides]) => {
       const lp = node(`LP${n}`);
       if (!lp) return;
+      lp.position.x = (n - 1) * 0.345;
       ctx.keep(lp);
       discs.push({ node: lp, n, sides: [...sides], pos: lp.position.clone(), quat: lp.quaternion.clone(), parent: set });
     });

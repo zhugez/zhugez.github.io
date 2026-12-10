@@ -91,8 +91,8 @@ box(brass, LEFT + .018, RIGHT - .033, .4, .419, BACK + .002, BACK + .025, .003)
 box(graphite, -1.93, .15, .52, 1.91, BACK + .001, BACK + .015)
 box(felt, .54, 2.78, 1.36, 2.44, BACK + .001, BACK + .012)
 for x in (.56, 1.33, 2.04, 2.745):
-    box(oak, x, x + .023, 1.385, 2.406, BACK + .013, BACK + .032, .004)
-box(oak, .556, 2.768, 2.405, 2.437, BACK + .013, BACK + .033, .003)
+    box(oak, x, x + .023, 1.385, 2.404, BACK + .013, BACK + .032, .004)
+box(oak, .556, 2.768, 2.408, 2.437, BACK + .013, BACK + .039, .003)
 
 box(felt, RIGHT - .018, RIGHT - .001, 1.49, 2.25, -1.22, .32)
 for i in range(29):
@@ -100,6 +100,11 @@ for i in range(29):
     box(oak, RIGHT - .03, RIGHT - .019, 1.515, 2.224, z, z + .027, .003)
 box(brass, RIGHT - .034, RIGHT - .002, 1.478, 1.494, -1.218, .318, .002)
 box(brass, RIGHT - .034, RIGHT - .002, 2.246, 2.262, -1.218, .318, .002)
+
+box(felt, RIGHT - .030, RIGHT - .001, 1.035, 1.625, .875, 1.975)
+box(oak, RIGHT - .052, RIGHT - .026, 1.618, 1.648, .875, 1.975, .004)
+box(oak, RIGHT - .127, RIGHT - .031, 1.042, 1.075, .900, 1.950)
+box(brass, RIGHT - .119, RIGHT - .108, 1.070, 1.091, .901, 1.949, .003)
 
 box(plaster, LEFT + .02, RIGHT - .014, 2.625, 2.7, BACK + .001, -1.44)
 box(graphite, LEFT + .04, RIGHT - .03, 2.606, 2.624, -1.493, -1.443, .003)
@@ -117,6 +122,7 @@ for mat, bm in batches.items():
 for name, xyz in (
     ("acoustic_shell_sign", (RIGHT - .055, 1.858, -.454)),
     ("acoustic_shell_mural", (RIGHT - .016, 1.60, -1.49)),
+    ("vinyl_wall_mount", (RIGHT - .043, 1.062, 1.425)),
 ):
     anchor = bpy.data.objects.new(name, None)
     anchor.location = point(*xyz)
