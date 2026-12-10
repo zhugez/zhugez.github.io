@@ -4,11 +4,10 @@ colors:
   linen: "#bda68c"
   fired-orange: "#a44d28"
   veneer: "#68442f"
-  hud-dark: "#2a211d"
-  hud-light: "#f6ebe1"
-  hud-text: "#fff4e7"
-  hud-light-text: "#221913"
-  hud-accent: "#ffbb87"
+  hud-dark: "#0a0f1f"
+  hud-light: "#f4f3fc"
+  hud-text: "#e8ebf5"
+  hud-light-text: "#241f3a"
 rounded:
   hud: 12px
 components:
@@ -42,6 +41,6 @@ Use a flat plank floor with an open approach to the record player. The preview l
 
 ## Components
 
-Use liquid glass on the entry button, the explorer action bar, and the current activity HUD. When the vinyl HUD is visible, the seat HUD stays solid. A light edge and one soft highlight mark the glass. The tint keeps text legible over moving geometry. Without backdrop filtering, under reduced transparency, and in forced colors, keep a solid control surface.
+Use liquid glass on the entry button, the explorer action bar, and the current activity HUD. When the vinyl HUD is visible, the seat HUD stays solid. The HUD uses the portfolio theme for its tint, text, and accent. Keep the warm palette on the room geometry only. A thin rim and a soft white highlight mark the glass. Without backdrop filtering, under reduced transparency, and in forced colors, keep a solid control surface.
 
 The **Walk around** button is available during assembly and skips directly to play. Reduced motion opens on the assembled room.
