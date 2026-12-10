@@ -26,11 +26,11 @@ components:
 
 This design applies only to the playable studio and its explorer. The portfolio around the studio uses its existing design.
 
-The approved 808 reference supplies the room layout. The active portfolio theme supplies the colors. The room is live geometry, not a screenshot. Keep the sofa opposite the TV, the computer and piano at the back, and the two Adele LPs immediately above the cabinet to the right.
+The approved 808 reference supplies the room layout. The site controls the day and dusk finishes and the accent color. The room is live geometry, not a screenshot. Keep the sofa opposite the TV, the computer and piano at the back, and the two Adele LPs immediately above the cabinet to the right.
 
 ## Colors
 
-The walls, floor, cabinets, and upholstery use shades of the site panel hue. The acoustic absorbers use the active accent hue. A neutral key light preserves the colors of record sleeves, posters, and screens.
+Keep the model’s wood grain, walnut cabinets, smoked oak floor, and oatmeal upholstery in both themes. Use the lighter material finishes in day mode; do not tint natural materials with the HUD panel color. The acoustic absorbers use the active accent hue. A neutral key light preserves the colors of record sleeves, posters, and screens.
 
 ## Layout
 

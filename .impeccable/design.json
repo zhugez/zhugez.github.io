@@ -14,7 +14,7 @@
     }
   },
   "studioRoom": {
-    "neutralSource": "--panel",
+    "finishSource": "glTF base color (dusk), day_color (day)",
     "accentSource": "--accent",
     "keyLight": "#fffaf2"
   },

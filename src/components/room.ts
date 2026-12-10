@@ -438,8 +438,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const hsl = accent.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = isLight();
-    const panel = new THREE.Color(cssColor('--panel', '#0a0f1f'));
-    applyFinishes?.(panel, accent, light);
+    applyFinishes?.(accent, light);
     exposure = light ? 1.07 : 1.06;
     sky.color.setHex(light ? 0xf8faff : 0xe8eeff);
     sky.groundColor.setHex(light ? 0x9398ad : 0x636b87);

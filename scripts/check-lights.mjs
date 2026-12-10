@@ -141,19 +141,20 @@ for (const part of [floor, scene.getObjectByName('lounge_rug')]) {
 }
 const plank = floor.children[0].material.color;
 const cushion = scene.getObjectByName('Cube006').children[0].material.color;
-const dark = new Color('#0a0f1f'), light = new Color('#f4f3fc');
+const duskPlank = plank.clone();
 const blue = new Color().setHSL(226 / 360, .72, .68, SRGBColorSpace);
 const mint = new Color().setHSL(155 / 360, .72, .68, SRGBColorSpace);
 const hsl = (color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
-theme(dark, blue, false);
+theme(blue, false);
 const night = [linen, plank, cushion].map((color) => color.clone());
-assert.ok(night.every((color) => Math.abs(hsl(color).h - hsl(dark).h) < 1e-5), 'Studio surfaces take the site background hue');
+assert.ok(plank.equals(duskPlank) && hsl(plank).s > .3 && plank.r > plank.g && plank.g > plank.b, 'Floor keeps its authored brown wood finish');
+assert.ok(linen.r > linen.b && cushion.r > cushion.b, 'Walls and upholstery keep their warm fabric colors');
 assert.ok(hsl(absorber).s > .4 && Math.abs(hsl(absorber).h - hsl(blue).h) < 1e-5);
-theme(dark, mint, false);
+theme(mint, false);
 assert.ok(hsl(absorber).s > .4 && Math.abs(hsl(absorber).h - hsl(mint).h) < 1e-5, 'Absorbers follow the selected accent');
 assert.ok(night.every((color, i) => color.equals([linen, plank, cushion][i])), 'Changing the accent does not recolor the neutral finishes');
-theme(light, blue, true);
+theme(blue, true);
 assert.ok(night.every((color, i) => hsl(color).l < hsl([linen, plank, cushion][i]).l), 'Walls, floor, and sofa brighten in light mode');
-theme(dark, blue, false);
+theme(blue, false);
 assert.ok(night.every((color, i) => color.equals([linen, plank, cushion][i])), 'Switching back restores the exact dark finishes');
 console.log('PASS check-lights: LEDs, flat studio floor, clear aisle, opposite sofa and TV, record rail, finishes');
