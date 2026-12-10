@@ -131,7 +131,10 @@ for (const z of [-.345, 0, .345]) {
   const rail = new Raycaster(origin, new Vector3(0, -1, 0)).intersectObject(wall, true)[0];
   assert.ok(rail && Math.abs(rail.point.y - mount.y) < 1e-6, 'The walnut rail supports each sleeve');
 }
-assert.ok(mount.x < ROOM.x1 && mount.z > ROOM.z0 && mount.z < ROOM.z1 && shellSign(scene).x < ROOM.x1);
+assert.ok(mount.x < ROOM.x1 && mount.z > ROOM.z0 && mount.z < ROOM.z1);
+const sign = shellSign(scene);
+const backPanel = new Raycaster(sign.clone().setZ(0), new Vector3(0, 0, -1)).intersectObject(scene.getObjectByName('wall_back'), true)[0].point.z;
+assert.ok(Math.abs(sign.x) < .3 && sign.y > 1.45 && sign.z > backPanel && sign.z - backPanel < .02, 'The hex sign hangs on the wall behind the monitor');
 const back = scene.getObjectByName('wall_back');
 const linen = back.children.find((mesh) => mesh.material.name === 'Acoustic linen').material.color;
 const absorber = back.children.find((mesh) => mesh.material.name === 'Fired orange wool').material.color;

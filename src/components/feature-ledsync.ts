@@ -20,7 +20,7 @@ export const ledsyncFeature: FeatureFactory = (ctx) => {
     center.x = (hit?.point.x ?? center.x) - 0.005;
   }
 
-  const word = createHexWord({ center, normal: new THREE.Vector3(-1, 0, 0), maxWidth: sign ? 1.34 : 2.2, maxHeight: sign ? 0.21 : WORD.height });
+  const word = createHexWord({ center, normal: sign ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(-1, 0, 0), maxWidth: sign ? 1.15 : 2.2, maxHeight: sign ? 0.27 : WORD.height });
   model.add(word.mesh, word.light);
 
   const label = { sync: 'Sync', static: 'Static', off: 'Off' } as const;
@@ -87,6 +87,8 @@ export const ledsyncFeature: FeatureFactory = (ctx) => {
       if (glow instanceof THREE.Mesh && glow.material instanceof THREE.MeshStandardMaterial) {
         wallGlowMesh = glow;
         wallGlow = glow.material;
+        // Added light, not paint: a blended halo vanishes on the cobalt wall behind the desk.
+        wallGlow.blending = THREE.AdditiveBlending;
       }
     },
     frame(info) {

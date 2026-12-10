@@ -191,8 +191,9 @@ for (part, mat), bm in batches.items():
     mesh.data.materials.append(mat)
 
 for name, xyz in (
-    ("acoustic_shell_sign", (3.301, 2.085, -.989)),
-    ("acoustic_shell_mural", (3.301, 1.49, -1.58)),
+    # Both face the desk: the hex sign above the monitor, the circuit mural to its right.
+    ("acoustic_shell_sign", (-.03, 1.63, BACK + .046)),
+    ("acoustic_shell_mural", (.88, 1.30, BACK + .043)),
     ("vinyl_wall_mount", (3.271, 1.061, .705)),
 ):
     anchor = root(name)

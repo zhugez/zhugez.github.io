@@ -58,7 +58,7 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
   const circuit = new THREE.MeshBasicMaterial({ map: load('circuit.webp'), color: 0x7d97ec, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.55, side: THREE.DoubleSide });
   const mural = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.38), circuit);
   architecture.getObjectByName('acoustic_shell_mural')!.getWorldPosition(mural.position);
-  mural.rotation.y = -Math.PI / 2;
+
   mural.name = 'wall_circuit';
   group.add(mural);
   pieces.push({ mesh: mural, label: 'Circuit mural', detail: 'Circuit traces on the acoustic wall beside the desk.' });

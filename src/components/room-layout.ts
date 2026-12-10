@@ -31,7 +31,9 @@ export function fitStudio(model: THREE.Group, shell: THREE.Group, parts: (name: 
   pose([...parts('room_tv_console'), 'Cylinder046', 'Cylinder049', 'Cylinder050'], -1.63, -.015, -.65, quarter);
   pose(parts('room_coffee_table'), -2.51, .013, -.45, quarter);
   pose([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], -2.30, -.02, -.28, quarter);
-  pose(['studio_desk', 'studio_chair', 'skydimo_wall_glow'], -.39, -.016, .34, quarter);
+  pose(['studio_desk', 'studio_chair'], -.39, -.016, .34, quarter);
+  // The monitor's backlight halo sits just in front of the acoustic panels, not inside the wall.
+  pose(['skydimo_wall_glow'], -.39, -.016, .38, quarter);
   pose(['record_cabinet'], .562, .001, 1.411);
   pose(['secondary_workstation'], .44, 0, -.55);
   pose(['home_lab_rack'], .52, 0, -.56);
