@@ -5,7 +5,7 @@ const INTENSITY = 2.5;
 
 export const lampFeature: FeatureFactory = (ctx) => {
   const lamp = ctx.model.getObjectByName('desk_lamp');
-  const light = new THREE.PointLight(0xffc98a, INTENSITY, 2.6, 2);
+  const light = new THREE.PointLight(0xe5e8fb, INTENSITY, 2.6, 2);
   const bulbs: { material: THREE.MeshStandardMaterial; intensity: number }[] = [];
   let on = true;
   ctx.scene.add(light);
@@ -20,7 +20,7 @@ export const lampFeature: FeatureFactory = (ctx) => {
     ctx.addTarget({
       object: lamp,
       label: 'Desk lamp',
-      detail: 'Warm task light',
+      detail: 'Task light',
       zone: 1,
       hover: () => on ? 'Desk lamp · turn off' : 'Desk lamp · turn on',
       action: () => on ? 'Turn the lamp off' : 'Turn the lamp on',

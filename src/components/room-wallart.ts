@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { createAcousticShell } from './room-acoustic-shell';
 
 export type WallPiece = { mesh: THREE.Mesh; label: string; detail: string };
 
@@ -56,10 +55,9 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
 
   const architecture = model.getObjectByName('acoustic_shell');
   if (!(architecture instanceof THREE.Group)) throw new Error('The studio shell is missing');
-  const shell = createAcousticShell(architecture, model);
-  const circuit = new THREE.MeshBasicMaterial({ map: load('circuit.webp'), color: 0xb56d49, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.55, side: THREE.DoubleSide });
+  const circuit = new THREE.MeshBasicMaterial({ map: load('circuit.webp'), color: 0x7d97ec, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.55, side: THREE.DoubleSide });
   const mural = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.38), circuit);
-  mural.position.copy(shell.mural);
+  architecture.getObjectByName('acoustic_shell_mural')!.getWorldPosition(mural.position);
   mural.rotation.y = -Math.PI / 2;
   mural.name = 'wall_circuit';
   group.add(mural);
@@ -68,9 +66,9 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
   model.add(group);
   return {
     pieces,
-    shell,
+    architecture,
     tint(color: THREE.Color) {
-      circuit.color.setHex(0xb56d49).lerp(color, 0.2);
+      circuit.color.copy(color);
     },
     dispose() {
       group.removeFromParent();

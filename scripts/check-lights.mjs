@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Box3, Group, Raycaster, Vector3 } from 'three';
+import { Box3, Color, Group, Raycaster, SRGBColorSpace, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createAcousticShell, shellSign } from '../src/components/room-acoustic-shell.ts';
+import { createStudioFinishes, shellSign } from '../src/components/room-acoustic-shell.ts';
 import { FLOOR, ROOM } from '../src/components/room-layout.ts';
 import { SKYDIMO_ZONES, edgeSamples, ledBusy, ledColor, ledHue, nextMode, zoneU } from '../src/components/room-lights.ts';
 
@@ -61,6 +61,8 @@ for (let note = -1; note <= 40; note++) {
   }
 }
 
+assert.ok(Math.abs(ledHue(0.5, { ...playing, hue: 155 }) - ledHue(0.5, playing) + 71) < 1e-8, 'Note pulses stay relative to a custom accent');
+
 const w = 8;
 const h = 6;
 const px = new Uint8Array(w * h * 4);
@@ -102,7 +104,7 @@ assert.equal(shellSign(new Group()), undefined);
 const glb = readFileSync(new URL('../public/models/studio-shell.glb', import.meta.url));
 assert.ok(glb.byteLength < 400 * 1024, 'Architectural shell stays within its web budget');
 const { scene } = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
-const shell = createAcousticShell(scene);
+const theme = createStudioFinishes(scene);
 scene.updateMatrixWorld(true);
 
 const floor = scene.getObjectByName('studio_planks');
@@ -131,9 +133,22 @@ for (const z of [-.345, 0, .345]) {
 }
 assert.ok(mount.x < ROOM.x1 && mount.z > ROOM.z0 && mount.z < ROOM.z1 && shellSign(scene).x < ROOM.x1);
 const linen = wall.children.find((mesh) => mesh.material.name === 'Acoustic linen').material.color;
-const dusk = linen.r;
-shell.theme(true);
-assert.ok(linen.r > dusk, 'Acoustic linen brightens in light mode');
-shell.theme(false);
-assert.equal(linen.r, dusk);
+const absorber = wall.children.find((mesh) => mesh.material.name === 'Fired orange wool').material.color;
+const plank = floor.children[0].material.color;
+const cushion = scene.getObjectByName('Cube006').children[0].material.color;
+const dark = new Color('#0a0f1f'), light = new Color('#f4f3fc');
+const blue = new Color().setHSL(226 / 360, .72, .68, SRGBColorSpace);
+const mint = new Color().setHSL(155 / 360, .72, .68, SRGBColorSpace);
+const hsl = (color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+theme(dark, blue, false);
+const night = [linen, plank, cushion].map((color) => color.clone());
+assert.ok(night.every((color) => Math.abs(hsl(color).h - hsl(dark).h) < 1e-5), 'Studio surfaces take the site background hue');
+assert.ok(hsl(absorber).s > .4 && Math.abs(hsl(absorber).h - hsl(blue).h) < 1e-5);
+theme(dark, mint, false);
+assert.ok(hsl(absorber).s > .4 && Math.abs(hsl(absorber).h - hsl(mint).h) < 1e-5, 'Absorbers follow the selected accent');
+assert.ok(night.every((color, i) => color.equals([linen, plank, cushion][i])), 'Changing the accent does not recolor the neutral finishes');
+theme(light, blue, true);
+assert.ok(night.every((color, i) => hsl(color).l < hsl([linen, plank, cushion][i]).l), 'Walls, floor, and sofa brighten in light mode');
+theme(dark, blue, false);
+assert.ok(night.every((color, i) => color.equals([linen, plank, cushion][i])), 'Switching back restores the exact dark finishes');
 console.log('PASS check-lights: LEDs, flat studio floor, clear aisle, opposite sofa and TV, record rail, finishes');

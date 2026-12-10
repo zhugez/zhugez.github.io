@@ -15,6 +15,7 @@ import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
 import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
+import { createStudioFinishes } from './room-acoustic-shell';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -268,11 +269,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   key.shadow.intensity = 0.76;
   key.shadow.autoUpdate = false;
   scene.add(key, key.target);
-  const pendants = new THREE.PointLight(0xffb070, 0, 4.2, 2);
+  const pendants = new THREE.PointLight(0xe5e8fb, 0, 4.2, 2);
   const screenGlow = new THREE.PointLight(0x9fb2ff, 0, 2.6, 2);
   const deskGlow = new THREE.PointLight(0x9f8cff, 0, 2, 2);
-  const deskKey = new THREE.SpotLight(0xffd2a0, 0, 3.2, 0.98, 0.65, 2);
-  const recordKey = new THREE.SpotLight(0xffd0a0, 0, 2.05, 0.9, 0.6, 2);
+  const deskKey = new THREE.SpotLight(0xeaf0ff, 0, 3.2, 0.98, 0.65, 2);
+  const recordKey = new THREE.SpotLight(0xeaf0ff, 0, 2.05, 0.9, 0.6, 2);
   scene.add(pendants, screenGlow, deskGlow, deskKey, deskKey.target, recordKey, recordKey.target);
   const blob = document.createElement('canvas');
   blob.width = blob.height = 64;
@@ -334,7 +335,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let features: RoomFeature[] = [];
   const shared: RoomContext['shared'] = { ledMode: 'sync', vinyl: false, nowPlaying: '', lyric: '', level: 0 };
   let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
-  const isLight = () => host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
+  const themed = host.closest<HTMLElement>('[data-theme]');
+  const isLight = () => themed?.dataset.theme === 'light';
+  let applyFinishes: ReturnType<typeof createStudioFinishes> | undefined;
 
   const player = new THREE.Group();
   const joints: Record<string, THREE.Object3D | undefined> = {};
@@ -423,22 +426,30 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   const deskIntensity = (light: boolean) => shared.ledMode === 'off' ? 0 : light ? 0.4 : 1.2;
 
+  function syncStageTheme() {
+    if (!themed) return;
+    stage.dataset.theme = themed.dataset.theme;
+    for (const name of ['--accent', '--accent2', '--accent-soft', '--accent-ring']) stage.style.setProperty(name, themed.style.getPropertyValue(name));
+  }
+
   function readAccent() {
     accent.set(cssColor('--accent', '#7d97ec'));
+    if (exploring) syncStageTheme();
     const hsl = accent.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
-    const light = host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
+    const light = isLight();
+    const panel = new THREE.Color(cssColor('--panel', '#0a0f1f'));
+    applyFinishes?.(panel, accent, light);
     exposure = light ? 1.07 : 1.06;
-    sky.color.setHex(light ? 0xfff6e9 : 0xffe8d2);
-    sky.groundColor.setHex(light ? 0x807063 : 0x6e5140);
-    sky.intensity = light ? 1.48 : 1.27;
-    key.color.set(light ? 0xfff1df : 0xffdec0);
-    key.intensity = light ? 2.10 : 1.72;
+    sky.color.setHex(light ? 0xf8faff : 0xe8eeff);
+    sky.groundColor.setHex(light ? 0x9398ad : 0x636b87);
+    sky.intensity = light ? 1.48 : 1.32;
+    key.color.setHex(0xf5f8ff);
+    key.intensity = light ? 2.10 : 1.82;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
-    deskGlow.color.setHex(0xcdb6a6);
+    deskGlow.color.copy(screenGlow.color);
     pendants.intensity = pendantBase = light ? 0.36 : 0.85;
-    deskKey.color.setHex(light ? 0xffe6cc : 0xffc38a);
     deskKey.intensity = deskKeyBase = light ? 1.8 : 2.5;
     recordKey.intensity = light ? 2.8 : 4.3;
     glowBase = light ? 0.12 : 0.24;
@@ -1090,11 +1101,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     routeTarget = null;
     finishEntrance();
     restoreFocus = document.activeElement as HTMLElement | null;
-    const themed = host.closest<HTMLElement>('[data-theme]');
-    if (themed) {
-      stage.dataset.theme = themed.dataset.theme;
-      for (const name of ['--accent', '--accent2', '--accent-soft', '--accent-ring']) stage.style.setProperty(name, themed.style.getPropertyValue(name));
-    }
+    syncStageTheme();
     document.body.append(stage);
     stage.prepend(canvas, tip);
     inertState = [...document.body.children].filter((el): el is HTMLElement => el !== stage && el instanceof HTMLElement).map((el) => [el, el.inert]);
@@ -1484,13 +1491,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   intersection.observe(host);
   let themeKey = '';
   const themeObserver = new MutationObserver(() => {
-    const next = cssColor('--accent', '#7d97ec') + host.closest('[data-theme]')?.getAttribute('data-theme');
+    const next = cssColor('--accent', '#7d97ec') + themed?.dataset.theme;
     if (next === themeKey) return;
     themeKey = next;
     readAccent();
     start();
   });
-  const themed = host.closest('[data-theme]');
   if (themed) themeObserver.observe(themed, { attributes: true, attributeFilter: ['data-theme', 'style'] });
   const onVisibility = () => {
     lastTime = 0;
@@ -1969,6 +1975,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       spawned = !!spawn;
       syncEnter();
       features.forEach((feature) => feature.ready?.());
+      applyFinishes = createStudioFinishes(model);
       readAccent();
 
       const ceiling = shell.scene.getObjectByName('studio_ceiling');

@@ -1,9 +1,6 @@
 ---
 colors:
-  graphite: "#29241f"
-  linen: "#bda68c"
-  fired-orange: "#a44d28"
-  veneer: "#68442f"
+  site-accent: "#738ee8"
   hud-dark: "#0a0f1f"
   hud-light: "#f4f3fc"
   hud-text: "#e8ebf5"
@@ -29,11 +26,11 @@ components:
 
 This design applies only to the playable studio and its explorer. The portfolio around the studio uses its existing design.
 
-The approved reference is `.impeccable/mocks/decision/rebuild-808.png`. The room is live geometry, not a screenshot. Keep the sofa opposite the TV, the computer and piano at the back, and the two Adele LPs immediately above the cabinet to the right.
+The approved 808 reference supplies the room layout. The active portfolio theme supplies the colors. The room is live geometry, not a screenshot. Keep the sofa opposite the TV, the computer and piano at the back, and the two Adele LPs immediately above the cabinet to the right.
 
 ## Colors
 
-Cream acoustic panels reflect warm light. Fired-orange absorbers mark the workstation and record wall. Graphite edges and smoked veneer frame those surfaces. The floor has no luminous perimeter.
+The walls, floor, cabinets, and upholstery use shades of the site panel hue. The acoustic absorbers use the active accent hue. A neutral key light preserves the colors of record sleeves, posters, and screens.
 
 ## Layout
 
@@ -41,6 +38,6 @@ Use a flat plank floor with an open approach to the record player. The preview l
 
 ## Components
 
-Use liquid glass on the entry button, the explorer action bar, and the current activity HUD. When the vinyl HUD is visible, the seat HUD stays solid. The HUD uses the portfolio theme for its tint, text, and accent. Keep the warm palette on the room geometry only. A thin rim and a soft white highlight mark the glass. Without backdrop filtering, under reduced transparency, and in forced colors, keep a solid control surface.
+Use liquid glass on the entry button, the explorer action bar, and the current activity HUD. When the vinyl HUD is visible, the seat HUD stays solid. The HUD uses the portfolio theme for its tint, text, and accent. A thin rim and a soft white highlight mark the glass. Without backdrop filtering, under reduced transparency, and in forced colors, keep a solid control surface.
 
 The **Walk around** button is available during assembly and skips directly to play. Reduced motion opens on the assembled room.

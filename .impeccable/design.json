@@ -3,10 +3,7 @@
   "scope": "Studio preview and explorer",
   "tokens": {
     "colors": {
-      "graphite": "#29241f",
-      "linen": "#bda68c",
-      "fired-orange": "#a44d28",
-      "veneer": "#68442f",
+      "site-accent": "#738ee8",
       "hud-dark": "#0a0f1f",
       "hud-light": "#f4f3fc",
       "hud-text": "#e8ebf5",
@@ -15,6 +12,11 @@
     "rounded": {
       "hud": "12px"
     }
+  },
+  "studioRoom": {
+    "neutralSource": "--panel",
+    "accentSource": "--accent",
+    "keyLight": "#f5f8ff"
   },
   "studioHud": {
     "blur": "11px",

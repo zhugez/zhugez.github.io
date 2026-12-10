@@ -13,8 +13,6 @@ export type LedState = {
 
 export const SKYDIMO_ZONES = 23;
 
-const HUE_MIN = 210;
-const HUE_MAX = 270;
 const ACCENT2_SHIFT = 28;
 const BREATH_PERIOD = 6;
 const KICK_DECAY = 0.45;
@@ -71,7 +69,7 @@ export function ledHue(u: number, s: LedState): number {
   let h = hue + ACCENT2_SHIFT * g;
   if (hasNote(s)) {
     h += ((Math.floor(s.note) * 5) % 9) * 4 - 12;
-    h = clamp(h, HUE_MIN, HUE_MAX);
+    h = clamp(h, hue - 16, hue + 44);
   }
   return h;
 }

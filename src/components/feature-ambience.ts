@@ -3,7 +3,7 @@ import type { FeatureFactory } from './room-feature';
 
 const BULBS = ['Sphere006', 'Sphere008', 'Sphere010'];
 const CONE = 0.05, POOL = 0.18, FLOOR_GLOW = [0, 0.13];
-const WARM = 0xffc48a;
+const LAMP = 0xe5e8fb;
 
 type Lamp = { level: number; cones: THREE.ShaderMaterial[]; pools: THREE.MeshBasicMaterial[]; lit: () => boolean };
 
@@ -45,14 +45,14 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
     const height = from.y - floor;
     if (height < 0.1) return;
     const cone = new THREE.ShaderMaterial({
-      uniforms: { tint: { value: new THREE.Color(WARM) }, strength: { value: 0 } },
+      uniforms: { tint: { value: new THREE.Color(LAMP) }, strength: { value: 0 } },
       vertexShader: 'varying float rise; varying vec3 facing;\nvoid main() { rise = uv.y; facing = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'uniform vec3 tint; uniform float strength; varying float rise; varying vec3 facing;\nvoid main() { float glow = strength * pow(rise, 1.7) * pow(abs(facing.z), 1.6); gl_FragColor = vec4(tint * glow, glow);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.1 + spread * height, height, 28, 1, true), cone);
     beam.position.set(from.x, from.y - height / 2, from.z);
-    const pool = new THREE.MeshBasicMaterial({ map: spot, color: WARM, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
+    const pool = new THREE.MeshBasicMaterial({ map: spot, color: LAMP, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
     const disc = new THREE.Mesh(new THREE.CircleGeometry(0.16 + spread * height * 1.5, 32).rotateX(-Math.PI / 2), pool);
     disc.position.set(from.x, floor + 0.004, from.z);
     for (const mesh of [beam, disc]) { mesh.raycast = () => {}; group.add(mesh); }
@@ -82,7 +82,7 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
     // The probe is beside the pole: straight down from the shade the ray meets the lamp itself.
     shine(standing, new THREE.Vector3(at.x, box.max.y - 0.27, at.z), 0.55, new THREE.Vector3(at.x + 0.25, box.max.y - 0.27, at.z - 0.2));
     lamps.push(standing);
-    const glow = new THREE.PointLight(WARM, 2.2, 3.4, 2);
+    const glow = new THREE.PointLight(LAMP, 1.7, 3.4, 2);
     glow.position.set(at.x, box.max.y - 0.2, at.z);
     group.add(glow);
   }
@@ -153,6 +153,7 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
       });
       if (shades.length) lamp.lit = () => shades.some((material) => material.emissiveIntensity > 0.01);
     },
+    theme() { floorGlow?.color.copy(ctx.accent); },
     frame({ dt, animate }) {
       const dim = ctx.isLight() ? 0.35 : 1;
       let busy = false;
