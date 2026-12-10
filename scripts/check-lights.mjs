@@ -132,8 +132,10 @@ for (const z of [-.345, 0, .345]) {
   assert.ok(rail && Math.abs(rail.point.y - mount.y) < 1e-6, 'The walnut rail supports each sleeve');
 }
 assert.ok(mount.x < ROOM.x1 && mount.z > ROOM.z0 && mount.z < ROOM.z1 && shellSign(scene).x < ROOM.x1);
-const linen = wall.children.find((mesh) => mesh.material.name === 'Acoustic linen').material.color;
-const absorber = wall.children.find((mesh) => mesh.material.name === 'Fired orange wool').material.color;
+const back = scene.getObjectByName('wall_back');
+const linen = back.children.find((mesh) => mesh.material.name === 'Acoustic linen').material.color;
+const absorber = back.children.find((mesh) => mesh.material.name === 'Fired orange wool').material.color;
+const sand = wall.children.find((mesh) => mesh.material.name === 'Sand linen').material.color;
 for (const part of [floor, scene.getObjectByName('lounge_rug')]) {
   part.traverse((mesh) => {
     if (mesh.isMesh) assert.equal(mesh.geometry.attributes.uv.count, mesh.geometry.attributes.position.count, 'Finish has a UV for every vertex');
@@ -146,15 +148,17 @@ const blue = new Color().setHSL(226 / 360, .72, .68, SRGBColorSpace);
 const mint = new Color().setHSL(155 / 360, .72, .68, SRGBColorSpace);
 const hsl = (color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
 theme(blue, false);
-const night = [linen, plank, cushion].map((color) => color.clone());
-assert.ok(plank.equals(duskPlank) && hsl(plank).s > .3 && plank.r > plank.g && plank.g > plank.b, 'Floor keeps its authored brown wood finish');
-assert.ok(linen.r > linen.b && cushion.r > cushion.b, 'Walls and upholstery keep their warm fabric colors');
+const night = [linen, plank, cushion, sand].map((color) => color.clone());
+assert.ok(plank.equals(duskPlank) && hsl(plank).s > .2 && hsl(plank).l > .5 && plank.r > plank.g && plank.g > plank.b, 'The honey oak floor stays lighter than the furniture');
+assert.ok(linen.b > linen.r * 2, 'A cobalt wall frames the workstation');
+assert.ok(cushion.r > cushion.g * 2 && cushion.b > cushion.g, 'The sofa is wine red');
+assert.ok(sand.r > sand.b, 'The record wall stays warm under the slot light');
 assert.ok(hsl(absorber).s > .4 && Math.abs(hsl(absorber).h - hsl(blue).h) < 1e-5);
 theme(mint, false);
 assert.ok(hsl(absorber).s > .4 && Math.abs(hsl(absorber).h - hsl(mint).h) < 1e-5, 'Absorbers follow the selected accent');
-assert.ok(night.every((color, i) => color.equals([linen, plank, cushion][i])), 'Changing the accent does not recolor the neutral finishes');
+assert.ok(night.every((color, i) => color.equals([linen, plank, cushion, sand][i])), 'Changing the accent does not recolor the room finishes');
 theme(blue, true);
-assert.ok(night.every((color, i) => hsl(color).l < hsl([linen, plank, cushion][i]).l), 'Walls, floor, and sofa brighten in light mode');
+assert.ok(night.every((color, i) => hsl(color).l < hsl([linen, plank, cushion, sand][i]).l), 'Walls, floor, and sofa brighten in light mode');
 theme(blue, false);
-assert.ok(night.every((color, i) => color.equals([linen, plank, cushion][i])), 'Switching back restores the exact dark finishes');
+assert.ok(night.every((color, i) => color.equals([linen, plank, cushion, sand][i])), 'Switching back restores the exact dark finishes');
 console.log('PASS check-lights: LEDs, flat studio floor, clear aisle, opposite sofa and TV, record rail, finishes');

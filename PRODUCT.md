@@ -32,7 +32,7 @@ The studio is a playable 3D model, not a video or a gallery image. Visitors can 
 
 **THESIS:** Build a room organized like an 808: three distinct stations share one clear aisle. Remove the stepped display plinth and luminous perimeter.
 
-**OWN-WORLD:** Keep natural wood and linen colors in both themes. Switch their brightness with the site theme. HUD surfaces use the site tokens. Acoustic absorbers take the site accent. Keep the tone of screens, album covers, and posters intact.
+**OWN-WORLD:** Cobalt workstation wall, wine-red sofa, honey oak floor, and a warm slot light on the record rail. Switch finish brightness with the site theme. HUD surfaces use the site tokens. Acoustic absorbers take the site accent. Keep the tone of screens, album covers, and posters intact.
 
 **STORY:** Enter at the open end. Cross the aisle to select an LP, or turn toward the sofa and the workstation. Keep the existing controls and assembly sequence.
 

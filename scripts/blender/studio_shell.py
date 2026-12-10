@@ -42,19 +42,22 @@ def finish(name, dusk, day, roughness=.8, metal=0, emission=0):
     return mat
 
 
-cream = finish("Acoustic linen", "bda68c", "dbccba", .94)
-rust = finish("Fired orange wool", "a44d28", "bc623a", .97)
-graphite = finish("Graphite powdercoat", "29241f", "37322d", .72)
-wood = finish("Smoked veneer", "68442f", "88644c", .67)
-edge = finish("Veneer end grain", "865a3d", "a27151", .66)
-shadow = finish("Blackened steel", "231e1a", "342c25", .62, .3)
-cloth = finish("Oatmeal weave", "8a7564", "a28f7c", .96)
-seat = finish("Oatmeal seat", "9d8875", "b9a38e", .96)
-rug = finish("Sisal rug", "79664e", "9a8667", .99)
+cream = finish("Acoustic linen", "253b81", "34509c", .94)
+rust = finish("Fired orange wool", "26346b", "34478a", .97)
+rose = finish("Rose plaster", "bc9590", "c9a8a3", .94)
+sand = finish("Sand linen", "aa8865", "bd9f80", .94)
+rib = finish("Oak rib", "986e4d", "ad8666", .66)
+graphite = finish("Graphite powdercoat", "222339", "2e3049", .72)
+wood = finish("Smoked veneer", "3e2827", "573c39", .67)
+edge = finish("Veneer end grain", "947152", "a8876a", .66)
+shadow = finish("Blackened steel", "1b1922", "28252f", .62, .3)
+cloth = finish("Wine weave", "7d253f", "8f3a52", .96)
+seat = finish("Wine seat", "ac4057", "bd586c", .96)
+rug = finish("Sisal rug", "9b786a", "ad8e81", .99)
 lamp = finish("Warm diffuser", "ffd999", "ffe2b8", .65, emission=.65)
 planks = [finish(f"Smoked oak {i + 1}", dusk, day, .7) for i, (dusk, day) in enumerate([
-    ("794b31", "946243"), ("845538", "a2714d"), ("7e5033", "986546"),
-    ("8b5a3b", "a57350"), ("765037", "996b4c"), ("805437", "9b6b49"),
+    ("b29771", "c2a985"), ("ba9c75", "c9ae8a"), ("ad926d", "bea683"),
+    ("c3a788", "d0b89b"), ("b39a7b", "c3ad91"), ("bb9f7e", "c9b193"),
 ])]
 
 
@@ -96,11 +99,11 @@ for part, x, inward in [("wall_left", LEFT, 1), ("wall_right", RIGHT, -1)]:
     panel(graphite, -.13, 0, FLOOR, TOP, BACK + .001, FRONT, 0)
     panel(wood, 0, .042, FLOOR, .223, BACK + .059, FRONT)
     for i, (z0, z1) in enumerate(zip([-2.431, -1.41, -.29, .82, 1.78], [-1.42, -.30, .81, 1.77, FRONT])):
-        panel(rust if part == "wall_right" and i == 0 else cream, 0, .04, .225, 2.387, z0, z1, .003)
+        panel(rose if part == "wall_left" else sand, 0, .04, .225, 2.387, z0, z1, .003)
 
 # Wide ribs leave the vinyl rail clear and cast shadows even at thumbnail scale.
 for z in (.10, .27, .44, .61, .78, .95, 1.12, 1.29):
-    box("wall_right", edge, RIGHT - .082, RIGHT - .04, 1.65, 2.36, z, z + .095, .003)
+    box("wall_right", rib, RIGHT - .082, RIGHT - .04, 1.65, 2.36, z, z + .095, .003)
 
 box("studio_ceiling", cream, LEFT, RIGHT, TOP, TOP + .068, BACK, FRONT, 0)
 box("studio_ceiling", shadow, LEFT + .026, RIGHT - .026, TOP - .04, TOP, -1.51, -1.47)

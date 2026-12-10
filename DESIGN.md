@@ -30,7 +30,7 @@ The approved 808 reference supplies the room layout. The site controls the day a
 
 ## Colors
 
-Keep the model’s wood grain, walnut cabinets, smoked oak floor, and oatmeal upholstery in both themes. Use the lighter material finishes in day mode; do not tint natural materials with the HUD panel color. The acoustic absorbers use the active accent hue. A neutral key light preserves the colors of record sleeves, posters, and screens.
+A cobalt wall frames the workstation. A wine-red sofa sits on a honey oak floor, with dark walnut cabinets. The left wall is rose plaster; the record wall is warm sand. A warm, angled slot of light crosses the Adele rail and casts the shadows of the LPs. Day mode uses the lighter finish of each material. The acoustic absorbers use the active accent hue. The HUD uses the site tokens.
 
 ## Layout
 

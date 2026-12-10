@@ -135,6 +135,21 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
   return { deck: () => room.deck?.(), dispose: () => room.dispose() };
 }
 
+function slotTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#262626';
+  g.fillRect(0, 0, 256, 256);
+  g.translate(128, 128);
+  g.rotate(-0.36);
+  const band = g.createLinearGradient(0, -62, 0, 62);
+  for (const [stop, color] of [[0, '#262626'], [0.14, '#777'], [0.26, '#fff'], [0.75, '#fff'], [0.89, '#777'], [1, '#262626']] as const) band.addColorStop(stop, color);
+  g.fillStyle = band;
+  g.fillRect(-196, -62, 392, 124);
+  return new THREE.CanvasTexture(canvas);
+}
+
 function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQuality: boolean) {
   const canvas = document.createElement('canvas');
   let renderer: THREE.WebGLRenderer;
@@ -273,7 +288,14 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const screenGlow = new THREE.PointLight(0x9fb2ff, 0, 2.6, 2);
   const deskGlow = new THREE.PointLight(0x9f8cff, 0, 2, 2);
   const deskKey = new THREE.SpotLight(0xeaf0ff, 0, 3.2, 0.98, 0.65, 2);
-  const recordKey = new THREE.SpotLight(0xeaf0ff, 0, 2.05, 0.9, 0.6, 2);
+  // A warm, angled slot of light over the record rail. Its gobo needs castShadow.
+  const recordKey = new THREE.SpotLight(0xffdfa7, 0, 4.5, 0.53, 0.52, 2);
+  recordKey.castShadow = !lowQuality;
+  recordKey.shadow.mapSize.set(1024, 1024);
+  recordKey.shadow.bias = -0.00025;
+  recordKey.shadow.normalBias = 0.008;
+  recordKey.shadow.autoUpdate = false;
+  recordKey.map = slotTexture();
   scene.add(pendants, screenGlow, deskGlow, deskKey, deskKey.target, recordKey, recordKey.target);
   const blob = document.createElement('canvas');
   blob.width = blob.height = 64;
@@ -442,15 +464,15 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exposure = light ? 1.07 : 1.06;
     sky.color.setHex(light ? 0xf8faff : 0xe8eeff);
     sky.groundColor.setHex(light ? 0x9398ad : 0x636b87);
-    sky.intensity = light ? 1.12 : .86;
-    key.color.setHex(0xfffaf2);
-    key.intensity = light ? 2.45 : 2.24;
+    sky.intensity = light ? .98 : .70;
+    key.color.setHex(0xffebd6);
+    key.intensity = light ? 1.95 : 1.38;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
     deskGlow.color.copy(screenGlow.color);
     pendants.intensity = pendantBase = light ? 0.36 : 0.85;
     deskKey.intensity = deskKeyBase = light ? 1.8 : 2.5;
-    recordKey.intensity = light ? 2.8 : 4.3;
+    recordKey.intensity = light ? 42 : 65;
     glowBase = light ? 0.12 : 0.24;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -568,7 +590,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     try {
       buildEnvironment();
       slow = true;
-      key.castShadow = false;
+      key.castShadow = recordKey.castShadow = false;
       probeStart = -1;
       drawn = -Infinity;
       host.dataset.roomQuality = 'still';
@@ -1444,7 +1466,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
-    if (key.castShadow && now - shadowAt >= SHADOW_MS) { key.shadow.needsUpdate = true; shadowAt = now; }
+    if (key.castShadow && now - shadowAt >= SHADOW_MS) { key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true; shadowAt = now; }
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
     const beat = animate && playing ? shared.level : 0;
@@ -1461,7 +1483,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           const fps = probeFrames / ((now - probeStart) / 1000);
           if (fps < 15) {
             slow = true;
-            key.castShadow = false;
+            key.castShadow = recordKey.castShadow = false;
             host.dataset.roomQuality = 'still';
           }
           probeStart = -1;
@@ -1815,8 +1837,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
-      recordKey.position.set(2.54, 2.33, 0.79);
-      recordKey.target.position.set(3.18, 0.92, 0.76);
+      recordKey.position.set(1.62, 2.63, -0.30);
+      recordKey.target.position.set(3.12, 1.04, 0.69);
 
       for (const [name, , , , , parts] of ITEMS) {
         const nodes = (parts ?? []).map((part) => model!.getObjectByName(part)).filter((node): node is THREE.Object3D => !!node);
@@ -2070,6 +2092,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       movie.dispose();
       release(scene);
       environment?.dispose();
+      recordKey.map?.dispose();
       renderer.dispose();
       // dispose() frees the resources but keeps the WebGL context until the canvas is collected. A browser allows few contexts.
       renderer.forceContextLoss();

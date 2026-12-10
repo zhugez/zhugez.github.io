@@ -14,7 +14,9 @@ export function createStudioFinishes(room: THREE.Object3D) {
   const surfaces = new Map<THREE.MeshStandardMaterial, { dusk: THREE.Color; day: THREE.Color }>();
   const accents: THREE.MeshStandardMaterial[] = [];
   for (const material of materials) {
-    if (ACCENT_FINISHES.has(material.name)) accents.push(material);
+    if (material.name === 'Material.034') {
+      surfaces.set(material, { dusk: new THREE.Color(0xa8546b), day: new THREE.Color(0xbb6b80) });
+    } else if (ACCENT_FINISHES.has(material.name)) accents.push(material);
     else if (Array.isArray(material.userData.day_color)) {
       surfaces.set(material, { dusk: material.color.clone(), day: new THREE.Color().fromArray(material.userData.day_color) });
     }
