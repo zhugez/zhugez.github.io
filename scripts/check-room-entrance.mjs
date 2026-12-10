@@ -1,16 +1,65 @@
 import assert from 'node:assert/strict';
+import { BoxGeometry, Group, Mesh, Raycaster, Vector3 } from 'three';
 import { createEntrance } from '../src/components/room-entrance.ts';
 
-const intro = createEntrance();
-assert.ok(intro.zoom < 1 && intro.yaw < 0 && intro.light > 0.9);
-let previous = [intro.zoom, intro.yaw, intro.light];
-for (let frame = 0; frame < 8; frame++) {
-  assert.equal(intro.update(0.1), true);
-  const next = [intro.zoom, intro.yaw, intro.light];
-  assert.ok(next.every((value, i) => value > previous[i]));
-  previous = next;
-}
-assert.equal(intro.update(1), false);
-assert.deepEqual([intro.zoom, Math.abs(intro.yaw), intro.light], [1, 0, 1]);
+const scene = new Group();
+const floor = new Mesh(new BoxGeometry(5, 0.2, 5));
+const room = new Group();
+const wall = new Group();
+wall.name = 'wall_art';
+const cabinet = new Group();
+cabinet.rotation.z = Math.PI / 2;
+const base = new Mesh(new BoxGeometry());
+const deck = new Group();
+deck.name = 'turntable';
+deck.position.set(1, 0.4, 0.3);
+const hidden = new Group();
+hidden.visible = false;
+const contact = new Group();
+scene.add(floor, room, contact);
+room.add(wall, cabinet, hidden);
+cabinet.add(base, deck);
+const authored = () => {
+  scene.updateMatrixWorld(true);
+  const parts = [floor, wall, cabinet, base, deck, hidden, contact];
+  return parts.map((part) => [part.visible, ...part.matrixWorld.elements]);
+};
+const before = authored();
+const walk = new Raycaster(new Vector3(1.8, 2, 0), new Vector3(0, -1, 0));
+const intro = createEntrance(floor, room, contact);
+assert.equal(intro.stage, 'pending');
+assert.deepEqual(authored(), before, 'Warm-up uses the full scene before the animation starts');
 
-console.log('PASS check-room-entrance: camera and exposure settle at the resting view');
+intro.seek(0.25);
+assert.equal(intro.stage, 'walls');
+assert.equal(floor.position.y, 0);
+assert.ok(wall.visible && wall.position.y > 0);
+assert.ok(!base.visible && !deck.visible && !contact.visible);
+intro.seek(0.5);
+assert.equal(intro.stage, 'walls');
+assert.ok(wall.visible && !base.visible && !deck.visible);
+
+intro.seek(0.99);
+assert.equal(intro.stage, 'equipment');
+assert.ok(deck.visible && base.visible && contact.visible);
+assert.ok(!hidden.visible);
+assert.equal(base.position.y, 0);
+assert.ok(deck.position.x > 1 && Math.abs(deck.position.y - 0.4) < 1e-12, 'Equipment moves along world up even below a rotated parent');
+const late = authored();
+intro.seek(0.33);
+intro.seek(0.99);
+assert.deepEqual(authored(), late, 'Seeking back and forward produces the same pose');
+
+for (const fps of [15, 30, 60]) {
+  intro.seek(0);
+  let played = 0;
+  while (intro.update(1 / fps)) { assert.ok(played++ <= Math.ceil(2.6 * fps)); }
+  assert.equal(intro.stage, 'complete');
+  assert.deepEqual([intro.zoom, Math.abs(intro.yaw), intro.light], [1, 0, 1]);
+  assert.deepEqual(authored(), before, 'Final transforms and visibility match the normally loaded scene');
+  assert.equal(walk.intersectObject(floor)[0].point.y.toFixed(2), '0.10');
+}
+intro.seek(0.65);
+intro.seek(1);
+assert.deepEqual(authored(), before, 'Skipping from a partially built room restores the exact playable scene');
+console.log('PASS check-room-entrance: staged assembly, deterministic seeking, frame rates, interruption, and playable floor');

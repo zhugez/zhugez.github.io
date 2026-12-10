@@ -365,9 +365,18 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   player.visible = false;
   world.add(player);
   const syncEnter = () => {
-    player.visible = spawned && !!joints.body;
-    enter.hidden = !player.visible || recovery.isConnected;
+    const canEnter = spawned && !!joints.body;
+    player.visible = canEnter && (!entrance || entrance.stage === 'pending');
+    enter.hidden = !canEnter || recovery.isConnected;
   };
+  function finishEntrance() {
+    if (!entrance) return;
+    entrance.seek(1);
+    entrance = null;
+    host.dataset.roomBuild = 'complete';
+    shadowAt = -Infinity;
+    syncEnter();
+  }
   // Every model starts at once and reports its bytes, so the loading screen shows a real share and no file size is written here.
   // ponytail: the share starts when every file has answered, and stays 0 on a host that sends no Content-Length. Read the sizes from a manifest if that host exists.
   let asked = 0, answered = 0, parsed = 0, got = 0, all = 0, totalsKnown = true;
@@ -551,6 +560,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const start = schedule;
 
   function pauseGraphics(message: string) {
+    finishEntrance();
     graphicsPaused = true;
     cancelAnimationFrame(frame);
     frame = lastTime = 0;
@@ -1097,7 +1107,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exploring = true;
     route = [];
     routeTarget = null;
-    entrance = null;
+    finishEntrance();
     restoreFocus = document.activeElement as HTMLElement | null;
     const themed = host.closest<HTMLElement>('[data-theme]');
     if (themed) {
@@ -1348,11 +1358,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     let busy = false;
 
     if (cam !== camZone) {
-      entrance = null;
+      finishEntrance();
       camZone = cam;
       if (!exploring && !focused && !activity) frameZone(cam);
     }
-    if (exploring || roams()) {
+    if (exploring || (!entrance && roams())) {
       const steps = Math.max(1, Math.ceil(dt / 0.05));
       for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate)) busy = true;
     }
@@ -1364,15 +1374,22 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (!walking && document.activeElement === stopRoute) goto.focus({ preventScroll: true });
       stopRoute.hidden = !walking;
     }
-    if (entrance && !animate) entrance = null;
+    if (entrance && !animate) finishEntrance();
     if (entrance || exploring || dragging || activity || focused || !animate) swayGoal.set(0, 0);
     sway.lerp(swayGoal, animate ? 1 - Math.exp(-dt * 4) : 1);
     if (sway.distanceToSquared(swayGoal) > 1e-7) busy = true;
     else sway.copy(swayGoal);
     if (entrance) {
-      if (seen && !opts.warm?.() && !entrance.update(Math.min(dt, 0.08))) {
-        entrance = null;
-        if (roams()) act('wave');
+      if (seen && !opts.warm?.()) {
+        const previous = entrance.stage;
+        if (!entrance.update(dt)) {
+          finishEntrance();
+          if (roams()) act('wave');
+        } else if (entrance.stage !== previous) {
+          host.dataset.roomBuild = entrance.stage;
+          shadowAt = -Infinity;
+          syncEnter();
+        }
       }
       yaw = entrance?.yaw ?? yawGoal;
       zoom = entrance?.zoom ?? zoomGoal;
@@ -1393,7 +1410,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (activity === 'computer') placeScreen();
 
     if (hoverAt && !dragging && !activity) {
-      setHover(pickAt(hoverAt.x, hoverAt.y), hoverAt.x, hoverAt.y);
+      setHover(entrance ? null : pickAt(hoverAt.x, hoverAt.y), hoverAt.x, hoverAt.y);
       hoverAt = null;
     }
 
@@ -1444,7 +1461,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     for (const { light, sprite, strength, full } of halos) {
       sprite.position.copy(light.position);
       sprite.material.color.copy(light.color);
-      sprite.material.opacity = light.visible ? Math.min(1.4, light.intensity / full) * strength : 0;
+      sprite.material.opacity = light.visible && (!entrance || entrance.stage === 'pending') ? Math.min(1.4, light.intensity / full) * strength : 0;
     }
 
     const continuous = playing && animate;
@@ -1578,7 +1595,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const dx = event.clientX - press.x, dy = event.clientY - press.y;
       if (!dragging && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
         dragging = true;
-        entrance = null;
+        finishEntrance();
         canvas.setPointerCapture(event.pointerId);
         host.classList.add('room-dragging');
         setHover(null, event.clientX, event.clientY);
@@ -1606,9 +1623,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (!loaded) return;
     if (suppressClick) { suppressClick = false; return; }
     if (activity) return;
+    if (entrance) { finishEntrance(); start(); return; }
     place();
     const target = pickAt(event.clientX, event.clientY);
-    if (entrance && target) { entrance = null; start(); }
     if (exploring) {
       if (target) walkTo(target);
       else if (terrace) {
@@ -1832,8 +1849,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       }
       const grounding = footprints.length ? mergeGeometries(footprints) : null;
       footprints.forEach((geometry) => geometry.dispose());
-      if (grounding) {
-        const contact = new THREE.Mesh(grounding, new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, opacity: 0.65, depthWrite: false }));
+      const contact = grounding ? new THREE.Mesh(grounding, new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, opacity: 0.65, depthWrite: false })) : null;
+      if (contact) {
         contact.raycast = () => {};
         world.add(contact);
       }
@@ -2055,11 +2072,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
       key.shadow.camera.updateProjectionMatrix();
 
-      if (!motion.matches && !slow) {
-        entrance = createEntrance();
+      if (!motion.matches && !slow && (opts.get().cam ?? -1) === -1) {
+        entrance = createEntrance(terrace.group, model, contact);
         yaw = entrance.yaw;
         zoom = entrance.zoom;
       }
+      host.dataset.roomBuild = entrance?.stage ?? 'complete';
       renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
       roamTimer = window.setTimeout(roam, 9000);
 
