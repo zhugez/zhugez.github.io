@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 
 const FINISHES: Record<string, [number, number, number]> = {
-  'Acoustic linen': [.50, .81, .24],
-  'Graphite powdercoat': [.22, .50, .27],
-  'Smoked veneer': [.27, .49, .18],
-  'Veneer end grain': [.32, .54, .19],
-  'Blackened steel': [.19, .38, .20],
-  'Oatmeal weave': [.37, .64, .22],
-  'Oatmeal seat': [.44, .71, .23],
-  'Sisal rug': [.31, .62, .24],
+  'Acoustic linen': [.52, .82, .078],
+  'Graphite powdercoat': [.21, .31, .075],
+  'Smoked veneer': [.25, .36, .07],
+  'Veneer end grain': [.46, .60, .08],
+  'Blackened steel': [.16, .24, .055],
+  'Oatmeal weave': [.61, .75, .055],
+  'Oatmeal seat': [.67, .81, .05],
+  'Sisal rug': [.41, .48, .065],
   'Warm diffuser': [.91, .94, .14],
 };
 
@@ -25,7 +25,28 @@ export function createStudioFinishes(room: THREE.Object3D) {
   });
 
   for (const material of materials) {
-    if (!GRAIN.has(material.name) || !material.map) continue;
+    const name = material.name;
+    const wood = /^(?:Smoked oak [1-6]|Smoked veneer|Veneer end grain)$/.test(name);
+    const rug = name === 'Sisal rug';
+    if (wood || rug) {
+      material.onBeforeCompile = (shader) => {
+        shader.vertexShader = 'varying vec2 finishUV;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nfinishUV = uv;');
+        const pattern = rug ? `
+          float band = mod(finishUV.y + 1.95, .54);
+          float aa = max(fwidth(finishUV.y), .001);
+          float stripe = 1.0 - smoothstep(.055-aa, .055+aa, abs(band-.14));
+          diffuseColor.rgb *= mix(.77, 1.72, stripe);
+        ` : `
+          float ring = finishUV.x * 82.0 + 2.2 * sin(finishUV.y * 2.7 + finishUV.x * 11.0);
+          float contrast = 1.0 - smoothstep(.7, 3.0, fwidth(ring));
+          diffuseColor.rgb *= 1.0 + .065 * contrast * sin(ring + .4 * sin(ring * .43));
+        `;
+        shader.fragmentShader = 'varying vec2 finishUV;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + pattern);
+      };
+      material.customProgramCacheKey = () => rug ? 'studio-weave' : 'studio-grain';
+      continue;
+    }
+    if (!GRAIN.has(name) || !material.map) continue;
     material.onBeforeCompile = (shader) => {
       const map = THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;', `
         float grain = dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -48,9 +69,9 @@ export function createStudioFinishes(room: THREE.Object3D) {
         material.color.setHSL(neutral.h, finish[2], finish[light ? 1 : 0], srgb);
         if (name === 'Warm diffuser') material.emissive.copy(material.color);
       } else if (plank) {
-        material.color.setHSL(neutral.h, .21, (light ? .59 : .30) + (Number(plank[1]) - 3.5) * .012, srgb);
+        material.color.setHSL(neutral.h, .068, (light ? .58 : .34) + (Number(plank[1]) - 3.5) * .006, srgb);
       } else if (ACCENT_FINISHES.has(name)) {
-        material.color.setHSL(signal.h, Math.min(signal.s, .59), light ? .49 : .48, srgb);
+        material.color.setHSL(signal.h, Math.min(signal.s, .43), light ? .47 : .38, srgb);
       } else if (GRAIN.has(name)) {
         material.color.setHSL(neutral.h, .18, light ? .94 : .78, srgb);
       } else if (name === 'lamp_shade') {

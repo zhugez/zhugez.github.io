@@ -34,7 +34,7 @@ The walls, floor, cabinets, and upholstery use shades of the site panel hue. The
 
 ## Layout
 
-Use a flat plank floor with an open approach to the record player. The preview looks in from the entrance. The explorer uses an elevated view and hides the ceiling so it does not block selection.
+Use a flat plank floor with an open approach to the record player. The preview looks down into the room from the open front corner, with the roof lifted away like an architectural model. Sixteen stepped fins mark the workstation. The sofa stays light against the darker planks and cabinet fronts. The explorer uses an elevated view and hides the ceiling so it does not block selection.
 
 ## Components
 

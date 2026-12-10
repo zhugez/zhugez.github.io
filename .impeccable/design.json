@@ -16,7 +16,7 @@
   "studioRoom": {
     "neutralSource": "--panel",
     "accentSource": "--accent",
-    "keyLight": "#f5f8ff"
+    "keyLight": "#fffaf2"
   },
   "studioHud": {
     "blur": "11px",

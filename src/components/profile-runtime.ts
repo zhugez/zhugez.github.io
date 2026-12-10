@@ -27,10 +27,10 @@ const GEAR = [
 ];
 
 export const STUDIO_STOPS = [
-  [-1, 'Room', 'Look around the desk, record player and lab rack. Enter the studio to explore on foot.'],
-  [1, 'Desk', 'The keyboard, task light and pegboard frame the laptop station.'],
-  [2, 'Vinyl', 'The turntable shares this corner with the speakers and MIDI keys. Enter the studio to put on a record.'],
-  [3, 'Lab rack', 'The home lab occupies the rack beside the desk.']
+  [-1, 'Room', 'Pick a camera view, or walk in and take a seat.'],
+  [1, 'Desk', 'The Arturia keyboard slides out from beneath the desk.'],
+  [2, 'Vinyl', 'Two Adele LPs sit above the turntable. Walk over to play one.'],
+  [3, 'Lab rack', 'The home lab sits beside the workstation.']
 ] as const;
 type StudioZone = (typeof STUDIO_STOPS)[number][0];
 export const STEPS = [

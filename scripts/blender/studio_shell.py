@@ -64,10 +64,10 @@ def box(part, mat, x0, x1, y0, y1, z0, z1, bevel=.006):
     center = point((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
     for v in verts:
         v.co = center + Vector((v.co.x * (x1 - x0), v.co.y * (z1 - z0), v.co.z * (y1 - y0)))
-    if bevel:
+    if bevel >= .008:
         edges = {edge for v in verts for edge in v.link_edges}
         width = min(bevel, min(x1 - x0, y1 - y0, z1 - z0) / 3)
-        bmesh.ops.bevel(bm, geom=[*verts, *edges], offset=width, segments=2, affect="EDGES")
+        bmesh.ops.bevel(bm, geom=[*verts, *edges], offset=width, segments=2 if bevel >= .03 else 1, affect="EDGES")
 
 
 rng = random.Random(808)
@@ -82,6 +82,10 @@ for i in range(37):
 box("wall_back", graphite, LEFT - .125, RIGHT + .125, FLOOR, TOP, BACK - .13, BACK, 0)
 for i, (x0, x1) in enumerate(zip([-3.54, -2.26, -1.41, -.41, .53, 1.47, 2.32], [-2.27, -1.42, -.42, .52, 1.46, 2.31, 3.34])):
     box("wall_back", rust if i in (1, 5) else cream, x0, x1, .25, 2.39, BACK, BACK + .041, .003)
+# A sixteen-step diffuser above the desk. Depth and height, not painted stripes.
+for i, step in enumerate((4, 2, 5, 3, 6, 3, 4, 2, 5, 3, 7, 4, 2, 5, 3, 4)):
+    x = -1.31 + i * .158
+    box("wall_back", edge, x, x + .123, 2.12 - step * .045, 2.29, BACK + .041, BACK + .065 + step * .009, .008)
 box("wall_back", wood, LEFT, RIGHT, FLOOR, .248, BACK + .002, BACK + .047)
 
 for part, x, inward in [("wall_left", LEFT, 1), ("wall_right", RIGHT, -1)]:
@@ -93,6 +97,10 @@ for part, x, inward in [("wall_left", LEFT, 1), ("wall_right", RIGHT, -1)]:
     panel(wood, 0, .042, FLOOR, .223, BACK + .059, FRONT)
     for i, (z0, z1) in enumerate(zip([-2.431, -1.41, -.29, .82, 1.78], [-1.42, -.30, .81, 1.77, FRONT])):
         panel(rust if part == "wall_right" and i == 0 else cream, 0, .04, .225, 2.387, z0, z1, .003)
+
+# Wide ribs leave the vinyl rail clear and cast shadows even at thumbnail scale.
+for z in (.10, .27, .44, .61, .78, .95, 1.12, 1.29):
+    box("wall_right", edge, RIGHT - .082, RIGHT - .04, 1.65, 2.36, z, z + .095, .003)
 
 box("studio_ceiling", cream, LEFT, RIGHT, TOP, TOP + .068, BACK, FRONT, 0)
 box("studio_ceiling", shadow, LEFT + .026, RIGHT - .026, TOP - .04, TOP, -1.51, -1.47)
@@ -162,6 +170,15 @@ def root(name):
 
 for (part, mat), bm in batches.items():
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    # Meter-scale planar UVs let the cut oak and woven finishes keep their scale.
+    uv = bm.loops.layers.uv.new("Surface")
+    bm.normal_update()
+    for face in bm.faces:
+        axis = max(range(3), key=lambda i: abs(face.normal[i]))
+        u, v = ((1, 2), (0, 2), (0, 1))[axis]
+        for loop in face.loops:
+            co = loop.vert.co
+            loop[uv].uv = (co[u], co[v])
     data = bpy.data.meshes.new(part + " " + mat.name)
     bm.to_mesh(data)
     bm.free()

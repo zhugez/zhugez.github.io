@@ -134,6 +134,11 @@ for (const z of [-.345, 0, .345]) {
 assert.ok(mount.x < ROOM.x1 && mount.z > ROOM.z0 && mount.z < ROOM.z1 && shellSign(scene).x < ROOM.x1);
 const linen = wall.children.find((mesh) => mesh.material.name === 'Acoustic linen').material.color;
 const absorber = wall.children.find((mesh) => mesh.material.name === 'Fired orange wool').material.color;
+for (const part of [floor, scene.getObjectByName('lounge_rug')]) {
+  part.traverse((mesh) => {
+    if (mesh.isMesh) assert.equal(mesh.geometry.attributes.uv.count, mesh.geometry.attributes.position.count, 'Finish has a UV for every vertex');
+  });
+}
 const plank = floor.children[0].material.color;
 const cushion = scene.getObjectByName('Cube006').children[0].material.color;
 const dark = new Color('#0a0f1f'), light = new Color('#f4f3fc');

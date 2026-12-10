@@ -254,7 +254,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   buildEnvironment();
   scene.environmentIntensity = 0.24;
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
-  const interior = new THREE.PerspectiveCamera(49, 1, 0.06, 40);
+  const interior = new THREE.PerspectiveCamera(32, 1, 0.06, 50);
   const view = () => !exploring && camZone === -1 && !focused ? interior : camera;
   const world = new THREE.Group();
   scene.add(world);
@@ -443,9 +443,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exposure = light ? 1.07 : 1.06;
     sky.color.setHex(light ? 0xf8faff : 0xe8eeff);
     sky.groundColor.setHex(light ? 0x9398ad : 0x636b87);
-    sky.intensity = light ? 1.48 : 1.32;
-    key.color.setHex(0xf5f8ff);
-    key.intensity = light ? 2.10 : 1.82;
+    sky.intensity = light ? 1.12 : .86;
+    key.color.setHex(0xfffaf2);
+    key.intensity = light ? 2.45 : 2.24;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
     deskGlow.color.copy(screenGlow.color);
@@ -469,21 +469,19 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
     if (view() === interior) {
-      const narrow = frameSize.x < 490;
-      interior.fov = narrow ? 56 : 49;
+      const distance = Math.max(1, 1.49 / interior.aspect);
       interior.zoom = zoom;
-      interior.position.set(0.62 + (yaw + sway.x) * 2.3, 1.77 + sway.y * 2, narrow ? 5.38 : 4.66);
-      interior.lookAt(0.1, 1.08, -1.63);
+      interior.position.set(-2.25, 6.1 + sway.y, 10.8)
+        .applyAxisAngle(UP, yaw + sway.x).multiplyScalar(distance);
+      interior.lookAt(-.06, .92, .04);
       interior.updateProjectionMatrix();
       interior.updateMatrixWorld();
     }
     const eye = view().position;
     const left = model?.getObjectByName('wall_left');
     const right = model?.getObjectByName('wall_right');
-    const ceiling = model?.getObjectByName('studio_ceiling');
     if (left) left.visible = eye.x >= ROOM.x0;
     if (right) right.visible = eye.x <= ROOM.x1;
-    if (ceiling) ceiling.visible = view() === interior;
   }
 
   function resize() {
@@ -514,6 +512,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       camera.top = half;
       camera.bottom = -half;
       if (activity) frameActivity();
+      else if (!exploring && !focused && camZone >= 0) frameZone(camZone);
       place();
     }
     start();
@@ -1116,8 +1115,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     focused = null;
     host.classList.remove('room-focused');
     host.dataset.roomFocus = '';
-    zoomGoal = viewZoom;
-    lookGoal.set(px, FLOOR + 0.9, pz);
+    yaw = yawGoal = 0;
+    zoom = zoomGoal = viewZoom;
+    look.copy(lookGoal.set(px, FLOOR + 0.9, pz));
     window.addEventListener('keydown', onPlayKey, true);
     window.addEventListener('keyup', onPlayKey, true);
     window.addEventListener('blur', clearInput);
@@ -1285,16 +1285,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     screen.style.transform = `matrix(${(bx - ax) / w},${(by - ay) / w},${(cx - ax) / h},${(cy - ay) / h},${ax},${ay})`;
   }
 
-  /** The embedded camera frames every target of one zone, or the whole room for -1. */
   function frameZone(zone: number) {
-    const box = new THREE.Box3();
-    if (zone >= 0) for (const target of targets) if (target.zone === zone) box.union(target.box);
-    if (box.isEmpty()) { lookGoal.copy(center); zoomGoal = 1; yawGoal = 0; return; }
-    const size = box.getSize(new THREE.Vector3());
-    box.getCenter(lookGoal);
-    // A push-in, not a close-up: most of the room stays in the frame.
-    zoomGoal = THREE.MathUtils.clamp(camera.top / (Math.max(size.x, size.y, size.z) * 1.1), 1.15, 1.7);
-    yawGoal = (zone % 2 ? 1 : -1) * 0.16;
+    const name = ['lg_screen', 'studio_desk', 'record_cabinet', 'home_lab_rack'][zone];
+    const object = name && model?.getObjectByName(name);
+    if (!object) { lookGoal.copy(center); zoomGoal = 1; yawGoal = 0; return; }
+    new THREE.Box3().setFromObject(object).getCenter(lookGoal);
+    const vinyl = zone === 2;
+    lookGoal.y = vinyl ? .96 : zone === 3 ? .85 : 1.12;
+    yawGoal = vinyl ? yawFacing(-1, .28) : yawFacing(zone === 3 ? .83 : .24, 1);
+    const width = zone === 3 ? 1.88 : vinyl ? 2.8 : 3.45;
+    zoomGoal = Math.min((camera.right - camera.left) / width, 2 * camera.top / 1.92);
   }
 
   const roams = () => spawned && !!rig && !motion.matches && !slow;
@@ -1348,7 +1348,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (cam !== camZone) {
       finishEntrance();
       camZone = cam;
-      if (!exploring && !focused && !activity) frameZone(cam);
+      if (!exploring && !focused && !activity) {
+        frameZone(cam);
+        look.copy(lookGoal);
+        yaw = yawGoal;
+        zoom = zoomGoal;
+      }
     }
     if (exploring || (!entrance && roams())) {
       const steps = Math.max(1, Math.ceil(dt / 0.05));
@@ -1979,6 +1984,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       readAccent();
 
       const ceiling = shell.scene.getObjectByName('studio_ceiling');
+      if (ceiling) ceiling.visible = false;
       model.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         node.receiveShadow = true;

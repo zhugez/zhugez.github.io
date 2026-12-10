@@ -84,16 +84,16 @@
           </div>
           <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
             <div class="studio-head">
-              <h2 id="make-title" tabindex="-1">Inside the studio</h2>
-              <span>Three.js · Interactive</span>
+              <h2 id="make-title" tabindex="-1">Studio 808</h2>
+              <span>Listening room</span>
             </div>
             {#if state.studioDeferred}
               <button type="button" class="studio-load" onclick={runtime.loadStudio}>Load 3D studio</button>
             {/if}
             <div id="studio-preview" class="room" hidden={state.studioDeferred} {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
             <div class="studio-stops" role="group" aria-label="Studio camera views">
-              {#each STUDIO_STOPS as [zone, label]}
-                <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}>{label}</button>
+              {#each STUDIO_STOPS as [zone, label], i}
+                <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}><span aria-hidden="true">0{i + 1}</span>{label}</button>
               {/each}
             </div>
             <p class="studio-caption" aria-live="polite">{STUDIO_STOPS.find(([zone]) => zone === state.studioZone)?.[2]}</p>
