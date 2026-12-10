@@ -270,9 +270,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const pendants = new THREE.PointLight(0xffb070, 0, 4.2, 2);
   const screenGlow = new THREE.PointLight(0x9fb2ff, 0, 2.6, 2);
   const deskGlow = new THREE.PointLight(0x9f8cff, 0, 2, 2);
-  const deskKey = new THREE.PointLight(0xffd2a0, 0, 3.2, 2);
-  const recordKey = new THREE.PointLight(0xffd0a0, 0, 2.05, 2);
-  scene.add(pendants, screenGlow, deskGlow, deskKey, recordKey);
+  const deskKey = new THREE.SpotLight(0xffd2a0, 0, 3.2, 0.98, 0.65, 2);
+  const recordKey = new THREE.SpotLight(0xffd0a0, 0, 2.05, 0.9, 0.6, 2);
+  scene.add(pendants, screenGlow, deskGlow, deskKey, deskKey.target, recordKey, recordKey.target);
   // ponytail: fake bloom. One additive sprite for each practical light, with the colour and the level of that light.
   // The canvas is transparent over the page and a bloom pass does not keep alpha. Use UnrealBloomPass if the stage becomes opaque.
   const haloCanvas = document.createElement('canvas');
@@ -441,12 +441,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
     exposure = light ? 1.08 : 1.09;
-    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     sky.color.setHSL(h, light ? 0.25 : 0.20, light ? 0.92 : 0.83, srgb);
-    sky.groundColor.setHSL(0.07, 0.26, light ? 0.55 : 0.22, srgb);
-    sky.intensity = light ? 1.5 : 0.82;
-    key.color.set(light ? 0xfff3e7 : 0xffeee1);
-    key.intensity = light ? 2 : 2.05;
+    sky.groundColor.setHSL(0.07, 0.17, light ? 0.58 : 0.27, srgb);
+    sky.intensity = light ? 1.45 : 0.91;
+    key.color.set(light ? 0xfff6ed : 0xffe9d6);
+    key.intensity = light ? 1.95 : 1.85;
     floorTint.setHSL(0.08, 0.11, light ? 0.92 : 0.86, srgb);
     floorSat.value = light ? 0.9 : 0.74;
     woodTint.setHSL(0.08, 0.14, 0.92, srgb);
@@ -457,8 +456,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (light) deskGlow.color.offsetHSL(0, 0, 0.3);
     pendants.intensity = pendantBase = light ? 0.7 : 0.98;
     deskKey.color.setHex(light ? 0xffead4 : 0xffdbc0);
-    deskKey.intensity = deskKeyBase = light ? 0.66 : 1.2;
-    recordKey.intensity = light ? 0.62 : 1.2;
+    deskKey.intensity = deskKeyBase = light ? 0.82 : 1.55;
+    recordKey.intensity = light ? 0.72 : 1.45;
     glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -885,6 +884,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       facing.set(Math.sin(target.seat.heading), Math.cos(target.seat.heading));
       host.dataset.roomSeat = target.label;
       stage.dataset.seated = '';
+      releaseStick();
+      stickPad.hidden = true;
       prompt.hidden = true;
       prompt.dataset.text = '';
     }
@@ -900,6 +901,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (instant) { sitting = 0; seat = null; }
     host.dataset.roomSeat = '';
     delete stage.dataset.seated;
+    stickPad.hidden = false;
     renderSeat();
     start();
   }
@@ -1096,7 +1098,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exploring = true;
     route = [];
     routeTarget = null;
-    if (entrance) { entrance.update(Infinity); entrance = null; }
+    entrance = null;
     restoreFocus = document.activeElement as HTMLElement | null;
     const themed = host.closest<HTMLElement>('[data-theme]');
     if (themed) {
@@ -1346,7 +1348,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const ease = animate ? 1 - Math.exp(-dt * 10) : 1;
     let busy = false;
 
-    if (cam !== camZone && !entrance) {
+    if (cam !== camZone) {
+      entrance = null;
       camZone = cam;
       if (!exploring && !focused && !activity) frameZone(cam);
     }
@@ -1362,16 +1365,31 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (!walking && document.activeElement === stopRoute) goto.focus({ preventScroll: true });
       stopRoute.hidden = !walking;
     }
-    if (exploring || dragging || activity || focused || !animate) swayGoal.set(0, 0);
+    if (entrance && !animate) entrance = null;
+    if (entrance || exploring || dragging || activity || focused || !animate) swayGoal.set(0, 0);
     sway.lerp(swayGoal, animate ? 1 - Math.exp(-dt * 4) : 1);
     if (sway.distanceToSquared(swayGoal) > 1e-7) busy = true;
     else sway.copy(swayGoal);
-    yaw += (yawGoal - yaw) * ease;
-    zoom += (zoomGoal - zoom) * ease;
+    if (entrance) {
+      if (seen && !opts.warm?.() && !entrance.update(Math.min(dt, 0.08))) {
+        entrance = null;
+        if (roams()) act('wave');
+      }
+      yaw = entrance?.yaw ?? yawGoal;
+      zoom = entrance?.zoom ?? zoomGoal;
+      busy ||= !!entrance && seen;
+    } else {
+      yaw += (yawGoal - yaw) * ease;
+      zoom += (zoomGoal - zoom) * ease;
+    }
     lift += (liftGoal - lift) * ease;
     look.lerp(lookGoal, ease);
-    if (Math.abs(yawGoal - yaw) > 1e-4 || Math.abs(zoomGoal - zoom) > 1e-4 || Math.abs(liftGoal - lift) > 1e-4 || look.distanceToSquared(lookGoal) > 1e-8) busy = true;
-    else { yaw = yawGoal; zoom = zoomGoal; lift = liftGoal; look.copy(lookGoal); }
+    if (!entrance) {
+      if (Math.abs(yawGoal - yaw) > 1e-4 || Math.abs(zoomGoal - zoom) > 1e-4) busy = true;
+      else { yaw = yawGoal; zoom = zoomGoal; }
+    }
+    if (Math.abs(liftGoal - lift) > 1e-4 || look.distanceToSquared(lookGoal) > 1e-8) busy = true;
+    else { lift = liftGoal; look.copy(lookGoal); }
     place();
     if (activity === 'computer') placeScreen();
 
@@ -1418,13 +1436,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
-    if (entrance && (seen || exploring)) {
-      // Behind the loading screen the entrance waits, and the loop stays alive to start it when the screen goes.
-      if (opts.warm?.()) busy = true;
-      else if (entrance.update(animate ? dt : Infinity)) busy = true;
-      else { entrance = null; shadowAt = -Infinity; if (roams()) act('wave'); }
-    }
-    if (key.castShadow && (entrance || now - shadowAt >= SHADOW_MS)) { key.shadow.needsUpdate = true; shadowAt = now; }
+    if (key.castShadow && now - shadowAt >= SHADOW_MS) { key.shadow.needsUpdate = true; shadowAt = now; }
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
     const beat = animate && playing ? shared.level : 0;
@@ -1545,7 +1557,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (press) return;
     suppressClick = false;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw: yawGoal };
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw: entrance ? yaw : yawGoal };
   };
   const onMove = (event: PointerEvent) => {
     if (!loaded) return;
@@ -1569,6 +1581,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const dx = event.clientX - press.x, dy = event.clientY - press.y;
       if (!dragging && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
         dragging = true;
+        entrance = null;
         canvas.setPointerCapture(event.pointerId);
         host.classList.add('room-dragging');
         setHover(null, event.clientX, event.clientY);
@@ -1598,6 +1611,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (activity) return;
     place();
     const target = pickAt(event.clientX, event.clientY);
+    if (entrance && target) { entrance = null; start(); }
     if (exploring) {
       if (target) walkTo(target);
       else if (terrace) {
@@ -1710,16 +1724,17 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   Promise.allSettled([
       loadModel('studio-room.glb'),
+      loadModel('studio-shell.glb'),
       loadModel('adele-30.glb').catch((error) => { console.error('Vinyl set:', error); return null; }),
       // Props in their own files (scripts/prepare-props.sh): a new prop does not need a new export of the room.
       ...['nj81-kana.glb', 'pegboard.glb', 'studio-decor.glb'].map((file) => loadModel(file).catch((error) => { console.error('Studio prop:', error); return null; })),
     ])
     .then((results) => {
-      const [gltf, vinyl, keyboard, pegboard, decor] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
+      const [gltf, shell, vinyl, keyboard, pegboard, decor] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
       // Settle every request before releasing: optional models can finish after the studio fails or is disposed.
-      if (disposed || !gltf) {
-        for (const loaded of [gltf, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene);
-        if (!disposed && results[0].status === 'rejected') throw results[0].reason;
+      if (disposed || !gltf || !shell) {
+        for (const loaded of [gltf, shell, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene);
+        if (!disposed) for (const result of results.slice(0, 2)) if (result.status === 'rejected') throw result.reason;
         return;
       }
       model = gltf.scene;
@@ -1761,24 +1776,19 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       }
       floorY = floorHits.length ? Math.min(...floorHits) : bounds.min.y;
       const loungeDrop = terraceOffset(-1, 0);
-      const relocate = (names: string[], x = 0, z = 0, y = loungeDrop, yaw = 0, pivot = new THREE.Vector3()) => {
+      const relocate = (names: string[], x = 0, z = 0, y = loungeDrop) => {
         const delta = new THREE.Vector3(x, y, z);
-        const rotation = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
         for (const name of names) {
           const node = model!.getObjectByName(name);
           if (!node?.parent) continue;
-          const position = node.getWorldPosition(new THREE.Vector3()).sub(pivot).applyQuaternion(rotation).add(pivot).add(delta);
-          if (yaw) {
-            const basis = node.parent.getWorldQuaternion(new THREE.Quaternion());
-            node.quaternion.premultiply(basis.clone().invert().multiply(rotation).multiply(basis));
-          }
+          const position = node.getWorldPosition(new THREE.Vector3()).add(delta);
           node.position.copy(node.parent.worldToLocal(position));
         }
       };
       const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
-      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.50, -2.13, loungeDrop, Math.PI + 0.24, new THREE.Vector3(-0.534, 0, 1.434));
-      relocate([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], 0, 0.52);
-      relocate(parts('room_coffee_table'), -0.39, 0.47);
+      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.43);
+      relocate([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], -0.10);
+      relocate(parts('room_coffee_table'), -0.39, 0.30);
       relocate(['decor_floor_lamp', 'decor_monstera']);
       relocate(['studio_desk', 'studio_chair'], 0, -0.62, 0);
       relocate(['record_cabinet'], DECK_SLIDE.x, DECK_SLIDE.z, STAGE.height);
@@ -1831,14 +1841,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         contact.raycast = () => {};
         world.add(contact);
       }
-      const practical = (light: THREE.PointLight, names: string[], pull: number, lift = 0) => {
+      const practical = (light: THREE.PointLight | THREE.SpotLight, names: string[], pull: number, lift = 0) => {
         const box = new THREE.Box3();
         for (const name of names) {
           const object = model!.getObjectByName(name);
           if (object) box.union(new THREE.Box3().setFromObject(object));
         }
         if (box.isEmpty()) { light.visible = false; return; }
-        box.getCenter(light.position).lerp(center, pull).y += lift;
+        box.getCenter(light.position);
+        if (light instanceof THREE.SpotLight) light.target.position.copy(light.position);
+        light.position.lerp(center, pull).y += lift;
       };
       practical(pendants, ['Sphere006', 'Sphere008', 'Sphere010'], 0.15, -0.25);
       practical(screenGlow, ['Plane002'], 0.22);
@@ -1880,6 +1892,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         showCard: (title, text) => { if (exploring) showNote(title, text); },
         reportVinyl: (state) => opts.onVinyl?.(state),
       };
+      shell.scene.name = 'acoustic_shell';
+      model.add(shell.scene);
       features = FEATURES.flatMap((make) => {
         try { return [make(ctx)]; } catch (error) { console.error('Studio feature:', error); return []; }
       });
@@ -2044,13 +2058,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
       key.shadow.camera.updateProjectionMatrix();
 
-      if (!motion.matches) {
-        const inside = (node: THREE.Object3D, root: THREE.Object3D) => { for (let parent = node.parent; parent; parent = parent.parent) if (parent === root) return true; return false; };
-        // A piece inside another piece rides with it. Lights do not drop in: the exposure brings them up.
-        const pieces = targets.filter((target) => target.label && target.kind !== 'light' && !targets.some((other) => other !== target && !!other.label && inside(target.object, other.object)));
-        entrance = createEntrance(pieces, new THREE.Vector3(bounds.min.x, floorY, bounds.min.z));
-        renderer.toneMappingExposure = exposure * entrance.light;
+      if (!motion.matches && !slow) {
+        entrance = createEntrance();
+        yaw = entrance.yaw;
+        zoom = entrance.zoom;
       }
+      renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
       roamTimer = window.setTimeout(roam, 9000);
 
       loaded = true;

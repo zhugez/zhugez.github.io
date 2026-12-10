@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Box3, Group, Raycaster, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createAcousticShell, shellSign } from '../src/components/room-acoustic-shell.ts';
 import { Grid } from '../src/components/collide.ts';
 import { ALCOVE_PIERS, DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from '../src/components/room-terrace.ts';
@@ -99,7 +101,10 @@ for (let i = 0; i < 1000; i++) {
 
 const model = new Group();
 assert.equal(shellSign(model), undefined);
-const shell = createAcousticShell(2.821);
+const glb = readFileSync(new URL('../public/models/studio-shell.glb', import.meta.url));
+assert.ok(glb.byteLength < 200 * 1024, 'Architectural shell stays within its web budget');
+const { scene } = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
+const shell = createAcousticShell(scene, 2.821);
 model.add(shell.group);
 const bounds = new Box3().setFromObject(shell.group);
 assert.ok(bounds.max.y <= 2.732 && bounds.max.x <= 3.001 && bounds.max.z <= 2.001);
@@ -142,7 +147,7 @@ const rear = recess.intersectObject(terrace.group, true)[0];
 assert.ok(rear && rear.point.x > 2.8, 'The recess stays open in front of its back wall');
 const grid = new Grid({ x0: -3, x1: STAGE.x1, z0: -1.88, z1: 2 }, 0.08, 0.17, ALCOVE_PIERS);
 assert.ok(grid.path(0.72, 1.48, (x, z) => Math.hypot(x - 1.95, z - 1.48) < 0.09), 'The doorway admits the walkthrough character');
-const finish = shell.group.children[0].material.color;
+const finish = shell.group.getObjectByName('Shell_plaster').material.color;
 const dusk = finish.r;
 shell.theme(true);
 assert.ok(finish.r > dusk, 'Plaster brightens in light mode');

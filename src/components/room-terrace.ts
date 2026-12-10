@@ -107,14 +107,14 @@ export function makeTerrace(floor: number) {
   group.add(podium, rim);
 
   function theme(light: boolean) {
-    carpet.color.setHex(light ? 0x9e6352 : 0x6d4137);
-    tread.color.setHex(light ? 0xd7a975 : 0xb88855);
-    stone.color.setHex(light ? 0xdbd2bf : 0xa69c88);
-    riser.color.setHex(light ? 0x765441 : 0x4a342a);
-    brass.color.setHex(light ? 0xba8a5b : 0xc39a68);
-    plaster.color.setHex(light ? 0xe6b795 : 0xc59174);
-    reveal.color.setHex(light ? 0x9b6149 : 0x6c4438);
-    felt.color.setHex(light ? 0x52716c : 0x344b48);
+    carpet.color.setHex(light ? 0x728175 : 0x4b6055);
+    tread.color.setHex(light ? 0xc89b70 : 0x9d704a);
+    stone.color.setHex(light ? 0xe1d4bd : 0xb7a58a);
+    riser.color.setHex(light ? 0x765441 : 0x4f392e);
+    brass.color.setHex(light ? 0xbc955f : 0xbb8d59);
+    plaster.color.setHex(light ? 0xdfc9ab : 0xb69b7f);
+    reveal.color.setHex(light ? 0xa77c58 : 0x674737);
+    felt.color.setHex(light ? 0x566d60 : 0x374b44);
   }
   theme(false);
   return { group, vault, walkable: [...surfaces.slice(0, 3), podium], theme, bottom: floor + BASE };

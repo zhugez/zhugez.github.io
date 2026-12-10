@@ -57,7 +57,9 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
   const ray = new THREE.Raycaster(new THREE.Vector3(middle.x, room.min.y + 1.8, middle.z), new THREE.Vector3(1, 0, 0));
   const architecturalShell = model.getObjectByName('Plane_1');
   const wall = architecturalShell && ray.intersectObject(architecturalShell, false)[0]?.point.x;
-  const shell = createAcousticShell(wall ?? room.max.x - 0.18);
+  const architecture = model.getObjectByName('acoustic_shell');
+  if (!(architecture instanceof THREE.Group)) throw new Error('The studio shell is missing');
+  const shell = createAcousticShell(architecture, wall ?? room.max.x - 0.18);
   for (const node of [architecturalShell, model.getObjectByName('Cube145')]) {
     if (node) node.visible = false;
   }
