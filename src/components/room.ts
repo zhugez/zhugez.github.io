@@ -107,6 +107,8 @@ const ACTIVITY_LABEL: Record<Activity, string> = { piano: 'Play the piano', comp
 const OCCLUDERS = ['studio_chair', 'studio_desk', 'secondary_workstation', 'record_cabinet'];
 const ANIMATED = ['midi_tray', 'msi_display_lid', 'vinyl_record', 'platter', 'tonearm', 'c7_woofer_left', 'c7_woofer_right'];
 const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);
+// The video the legacy site played (props.music default).
+const TV_VIDEO = 'eCkMQraVsUA';
 const UP = new THREE.Vector3(0, 1, 0);
 const YAW = 0.45;
 const SPEED = 1.5;
@@ -222,6 +224,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     <button type="button" class="room-prompt" hidden></button>
     <div class="room-card" role="status" aria-live="polite"></div>
     <div class="room-screen" role="region" aria-label="Studio computer" hidden></div>
+    <div class="room-tv" hidden></div>
     <div class="room-seat" role="group" aria-label="Seat controls" hidden></div>
     <div class="room-stick" aria-hidden="true"><span></span></div>`;
   const prompt = stage.querySelector<HTMLButtonElement>('.room-prompt')!;
@@ -232,6 +235,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const help = stage.querySelector<HTMLDetailsElement>('.room-help')!;
   const helpToggle = help.querySelector('summary')!;
   const screen = stage.querySelector<HTMLElement>('.room-screen')!;
+  const tvFrame = stage.querySelector<HTMLElement>('.room-tv')!;
+  let tvCorners: THREE.Vector3[] = [];
   const seatPanel = stage.querySelector<HTMLElement>('.room-seat')!;
   const stickPad = stage.querySelector<HTMLElement>('.room-stick')!;
   const knob = stickPad.firstElementChild as HTMLElement;
@@ -353,7 +358,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let piano: Piano | undefined, tvScreen: { material: THREE.MeshStandardMaterial; map: THREE.Texture | null; intensity: number } | undefined;
   const pianoPointers = new Set<number>();
   const movie = createMovie([...(opts.works ?? []), new URL('media/scene.webp', baseUrl).href], 'ZHUGEZ · ARTWORKS');
-  let screenKey = '';
   let features: RoomFeature[] = [];
   const shared: RoomContext['shared'] = { ledMode: 'sync', vinyl: false, nowPlaying: '', lyric: '', level: 0 };
   let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
@@ -679,8 +683,26 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     tvScreen.material.needsUpdate = true;
     screenGlow.intensity = glowBase * (on ? 2 : 1);
     host.dataset.roomTv = on ? 'on' : 'off';
+    syncYoutube();
     if (seat) renderSeat();
     start();
+  }
+
+  // The YouTube player is a DOM iframe pinned over the TV glass; WebGL cannot draw a cross-origin video.
+  function syncYoutube() {
+    const show = tvOn && activity === 'tv' && tvCorners.length > 0;
+    if (show === !tvFrame.hidden) return;
+    tvFrame.hidden = !show;
+    delete tvFrame.dataset.key;
+    if (!show) { tvFrame.replaceChildren(); return; }
+    if (shared.vinyl) shared.deck?.toggle();
+    const frame = document.createElement('iframe');
+    frame.title = 'YouTube video on the studio TV';
+    frame.src = `https://www.youtube-nocookie.com/embed/${TV_VIDEO}?autoplay=1&playsinline=1&rel=0`;
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    tvFrame.append(frame);
   }
 
   function use(target: Target) {
@@ -817,7 +839,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       status.textContent = 'Double-click or press Enter to open apps';
     } else if (activity === 'tv') {
       title.textContent = 'TV';
-      status.textContent = tvOn ? 'Slideshow' : 'Off';
+      status.textContent = tvOn ? 'YouTube' : 'Off';
       const power = button(tvOn ? 'Turn off' : 'Turn on', 'tv-toggle');
       power.className = 'primary';
       power.setAttribute('aria-label', tvOn ? 'Turn off TV' : 'Turn on TV');
@@ -882,7 +904,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     piano?.show(next === 'piano');
     if (next === 'tv') setTv(true);
     screen.hidden = next !== 'computer';
-    screenKey = '';
+    delete screen.dataset.key;
+    syncYoutube();
     host.dataset.roomActivity = next ?? '';
     stage.dataset.activity = next ?? '';
     setHover(null, 0, 0);
@@ -1289,21 +1312,45 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   const screenBox = new THREE.Box3();
-  function placeScreen() {
+  /** Pins an element over a screen given its top-left, top-right and bottom-left corners in world space. */
+  function placeScreen(element: HTMLElement, [topLeft, topRight, bottomLeft]: THREE.Vector3[]) {
     const rect = canvas.getBoundingClientRect();
-    const project = (x: number, y: number, z: number) => {
-      const point = new THREE.Vector3(x, y, z).project(camera);
+    const project = (corner: THREE.Vector3) => {
+      const point = corner.clone().project(camera);
       return [(point.x + 1) / 2 * rect.width, (1 - point.y) / 2 * rect.height];
     };
-    const { min, max } = screenBox;
-    const [ax, ay] = project(min.x, max.y, max.z), [bx, by] = project(max.x, max.y, max.z), [cx, cy] = project(min.x, min.y, max.z);
+    const [ax, ay] = project(topLeft), [bx, by] = project(topRight), [cx, cy] = project(bottomLeft);
     const w = Math.hypot(bx - ax, by - ay), h = Math.hypot(cx - ax, cy - ay);
     const key = [ax, ay, bx, by, cx, cy].map((value) => value.toFixed(1)).join();
-    if (key === screenKey || w < 1 || h < 1) return;
-    screenKey = key;
-    screen.style.width = `${w}px`;
-    screen.style.height = `${h}px`;
-    screen.style.transform = `matrix(${(bx - ax) / w},${(by - ay) / w},${(cx - ax) / h},${(cy - ay) / h},${ax},${ay})`;
+    if (key === element.dataset.key || w < 1 || h < 1) return;
+    element.dataset.key = key;
+    element.style.width = `${w}px`;
+    element.style.height = `${h}px`;
+    element.style.transform = `matrix(${(bx - ax) / w},${(by - ay) / w},${(cx - ax) / h},${(cy - ay) / h},${ax},${ay})`;
+  }
+
+  /** The corners of the TV glass, ordered as the room sees them. */
+  function glassCorners(mesh: THREE.Mesh) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const { min, max } = mesh.geometry.boundingBox!;
+    const size = max.clone().sub(min);
+    const thin = [size.x, size.y, size.z].indexOf(Math.min(size.x, size.y, size.z));
+    const corners: THREE.Vector3[] = [];
+    for (const a of [0, 1]) for (const b of [0, 1]) {
+      const local = min.clone();
+      const [u, v] = [0, 1, 2].filter((axis) => axis !== thin);
+      local.setComponent(u, a ? max.getComponent(u) : min.getComponent(u));
+      local.setComponent(v, b ? max.getComponent(v) : min.getComponent(v));
+      local.setComponent(thin, max.getComponent(thin));
+      corners.push(local.applyMatrix4(mesh.matrixWorld));
+    }
+    const middle = corners.reduce((sum, corner) => sum.add(corner), new THREE.Vector3()).multiplyScalar(0.25);
+    const normal = new THREE.Vector3().setComponent(thin, 1).transformDirection(mesh.matrixWorld);
+    if (normal.dot(center.clone().sub(middle)) < 0) normal.negate();
+    const right = UP.clone().cross(normal);
+    const top = [...corners].sort((p, q) => q.y - p.y).slice(0, 2).sort((p, q) => p.dot(right) - q.dot(right));
+    const bottomLeft = corners.filter((corner) => !top.includes(corner)).sort((p, q) => p.dot(right) - q.dot(right))[0];
+    return [top[0], top[1], bottomLeft];
   }
 
   function frameZone(zone: number) {
@@ -1421,7 +1468,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (Math.abs(liftGoal - lift) > 1e-4 || look.distanceToSquared(lookGoal) > 1e-8) busy = true;
     else { lift = liftGoal; look.copy(lookGoal); }
     place();
-    if (activity === 'computer') placeScreen();
+    if (activity === 'computer') placeScreen(screen, [new THREE.Vector3(screenBox.min.x, screenBox.max.y, screenBox.max.z), screenBox.max.clone(), new THREE.Vector3(screenBox.min.x, screenBox.min.y, screenBox.max.z)]);
+    if (!tvFrame.hidden) placeScreen(tvFrame, tvCorners);
 
     if (hoverAt && !dragging && !activity) {
       setHover(entrance ? null : pickAt(hoverAt.x, hoverAt.y), hoverAt.x, hoverAt.y);
@@ -1984,6 +2032,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       glowing.forEach((material) => { material.emissiveIntensity = Math.min(material.emissiveIntensity * 1.4, 2); });
       const tvEntry = tv?.materials.find(({ material }) => material.emissiveMap);
       if (tvEntry) tvScreen = { material: tvEntry.material, map: tvEntry.material.emissiveMap, intensity: tvEntry.material.emissiveIntensity };
+      tv?.object.traverse((node) => {
+        if (node instanceof THREE.Mesh && [node.material].flat().includes(tvEntry?.material)) tvCorners = glassCorners(node);
+      });
       host.dataset.roomTv = 'off';
       targets.map((target, index) => [target.label, index] as const).filter(([text]) => text).sort(([a], [b]) => a.localeCompare(b)).forEach(([text, index]) => goto.add(new Option(text, String(index))));
 
