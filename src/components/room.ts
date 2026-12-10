@@ -694,6 +694,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (show === !tvFrame.hidden) return;
     tvFrame.hidden = !show;
     delete tvFrame.dataset.key;
+    if (!show && tvFrame.contains(document.activeElement)) stage.focus({ preventScroll: true });
     tvApp?.dispose();
     tvApp = show ? createTvApp(tvFrame, baseUrl, () => { if (shared.vinyl) shared.deck?.toggle(); }) : null;
   }
@@ -1119,6 +1120,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function back() {
+    if (!help.open && tvApp?.back()) return;
     if (help.open) {
       help.open = false;
       helpToggle.focus({ preventScroll: true });
