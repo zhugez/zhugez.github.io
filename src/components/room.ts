@@ -451,9 +451,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exposure = light ? 1.08 : 1.09;
     sky.color.setHSL(h, light ? 0.25 : 0.20, light ? 0.92 : 0.83, srgb);
     sky.groundColor.setHSL(0.07, 0.17, light ? 0.58 : 0.27, srgb);
-    sky.intensity = light ? 1.45 : 0.91;
-    key.color.set(light ? 0xfff6ed : 0xffe9d6);
-    key.intensity = light ? 1.95 : 1.85;
+    sky.intensity = light ? 1.36 : 0.77;
+    key.color.set(light ? 0xfff3e8 : 0xffe1cb);
+    key.intensity = light ? 2.04 : 2.02;
     floorTint.setHSL(0.08, 0.11, light ? 0.92 : 0.86, srgb);
     floorSat.value = light ? 0.9 : 0.74;
     woodTint.setHSL(0.08, 0.14, 0.92, srgb);
@@ -465,7 +465,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     pendants.intensity = pendantBase = light ? 0.7 : 0.98;
     deskKey.color.setHex(light ? 0xffead4 : 0xffdbc0);
     deskKey.intensity = deskKeyBase = light ? 0.82 : 1.55;
-    recordKey.intensity = light ? 0.72 : 1.45;
+    recordKey.intensity = light ? 0.92 : 1.82;
     glowBase = light ? 0.6 : 1.65;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -1869,7 +1869,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
-      practical(recordKey, ['record_cabinet'], 0.20, 0.96);
+      practical(recordKey, ['record_cabinet'], 0.30, 0.90);
       terrace = makeTerrace(floorY);
       world.add(terrace.group);
       bounds.min.y = Math.min(bounds.min.y, terrace.bottom);

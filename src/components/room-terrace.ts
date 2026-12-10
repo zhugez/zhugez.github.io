@@ -74,9 +74,9 @@ export function makeTerrace(floor: number) {
   group.add(podium, rim);
 
   function theme(light: boolean) {
-    carpet.color.setHex(light ? 0x728175 : 0x4b6055);
-    tread.color.setHex(light ? 0xc89b70 : 0x9d704a);
-    stone.color.setHex(light ? 0xe1d4bd : 0xb7a58a);
+    carpet.color.setHex(light ? 0x728175 : 0x445747);
+    tread.color.setHex(light ? 0xc89b70 : 0x95694a);
+    stone.color.setHex(light ? 0xe1d4bd : 0xb39779);
     riser.color.setHex(light ? 0x765441 : 0x4f392e);
     brass.color.setHex(light ? 0xbc955f : 0xbb8d59);
   }
