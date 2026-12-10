@@ -84,8 +84,8 @@
           </div>
           <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
             <div class="studio-head">
-              <h2 id="make-title" tabindex="-1">Studio 808</h2>
-              <span>Listening room</span>
+              <h2 id="make-title" tabindex="-1">Inside the studio</h2>
+              <span>Three.js · Interactive</span>
             </div>
             {#if state.studioDeferred}
               <button type="button" class="studio-load" onclick={runtime.loadStudio}>Load 3D studio</button>
