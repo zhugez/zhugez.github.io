@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 
-export function createAcousticShell(group: THREE.Group, wallX: number) {
-  group.position.x = wallX - 2.821;
+export function createAcousticShell(group: THREE.Group, room: THREE.Object3D = group) {
   const finishes = new Map<THREE.MeshStandardMaterial, { night: THREE.Color; day: THREE.Color }>();
-  group.traverse((node) => {
+  room.traverse((node) => {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
     const day = node.material.userData.day_color;
     if (Array.isArray(day) && day.length === 3) {

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "scope": "Studio preview and explorer",
+  "tokens": {
+    "colors": {
+      "graphite": "#29241f",
+      "linen": "#bda68c",
+      "fired-orange": "#a44d28",
+      "veneer": "#68442f",
+      "hud-dark": "#2a211d",
+      "hud-light": "#f6ebe1",
+      "hud-text": "#fff4e7",
+      "hud-light-text": "#221913",
+      "hud-accent": "#ffbb87"
+    },
+    "rounded": {
+      "hud": "12px"
+    }
+  },
+  "studioHud": {
+    "blur": "14px",
+    "saturation": "135%",
+    "tint": {
+      "dark": "#271e19cf",
+      "light": "#faeee4de"
+    },
+    "fallback": [
+      "unsupported backdrop-filter",
+      "prefers-reduced-transparency",
+      "forced-colors"
+    ]
+  }
+}

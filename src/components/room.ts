@@ -14,7 +14,7 @@ import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
-import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from './room-terrace';
+import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -105,11 +105,11 @@ const SEATS: Record<string, [string, string, Activity[]]> = {
 const ACTIVITY_LABEL: Record<Activity, string> = { piano: 'Play the piano', computer: 'Use the computer', tv: 'Watch TV' };
 const OCCLUDERS = ['studio_chair', 'studio_desk', 'secondary_workstation', 'record_cabinet'];
 const ANIMATED = ['midi_tray', 'msi_display_lid', 'vinyl_record', 'platter', 'tonearm', 'c7_woofer_left', 'c7_woofer_right'];
-const OFFSET = new THREE.Vector3(-7.5, 6.5, 8);
+const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);
 const UP = new THREE.Vector3(0, 1, 0);
 const YAW = 0.45;
 const SPEED = 1.5;
-const KEY = new THREE.Vector3(-5.8, 5.2, 3.4);
+const KEY = new THREE.Vector3(-2.8, 4.9, 5.4);
 const ROAM_GESTURES: Gesture[] = ['wave', 'stretch', 'inspect', 'cheer'];
 const SHADOW_MS = 500;
 const SWAY = [0.06, 0.05];
@@ -251,8 +251,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
   }
   buildEnvironment();
-  scene.environmentIntensity = 0.12;
+  scene.environmentIntensity = 0.24;
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
+  const interior = new THREE.PerspectiveCamera(49, 1, 0.06, 40);
+  const view = () => !exploring && camZone === -1 && !focused ? interior : camera;
   const world = new THREE.Group();
   scene.add(world);
   const sky = new THREE.HemisphereLight();
@@ -272,28 +274,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const deskKey = new THREE.SpotLight(0xffd2a0, 0, 3.2, 0.98, 0.65, 2);
   const recordKey = new THREE.SpotLight(0xffd0a0, 0, 2.05, 0.9, 0.6, 2);
   scene.add(pendants, screenGlow, deskGlow, deskKey, deskKey.target, recordKey, recordKey.target);
-  // ponytail: fake bloom. One additive sprite for each practical light, with the colour and the level of that light.
-  // The canvas is transparent over the page and a bloom pass does not keep alpha. Use UnrealBloomPass if the stage becomes opaque.
-  const haloCanvas = document.createElement('canvas');
-  haloCanvas.width = haloCanvas.height = 64;
-  const haloContext = haloCanvas.getContext('2d')!;
-  const haloGradient = haloContext.createRadialGradient(32, 32, 0, 32, 32, 32);
-  haloGradient.addColorStop(0, 'rgba(255,255,255,.9)');
-  haloGradient.addColorStop(0.3, 'rgba(255,255,255,.3)');
-  haloGradient.addColorStop(1, 'rgba(255,255,255,0)');
-  haloContext.fillStyle = haloGradient;
-  haloContext.fillRect(0, 0, 64, 64);
-  const haloTexture = new THREE.CanvasTexture(haloCanvas);
-  // [light, size in metres, strength, the intensity of the light at which the halo has its full strength]
-  const halos = ([[pendants, 1.1, 0.24, 2.2], [screenGlow, 1.0, 0.20, 1.65], [deskGlow, 0.9, 0.23, 1.2]] as const).map(([light, size, strength, full]) => {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
-    sprite.scale.setScalar(size);
-    sprite.raycast = () => {};
-    scene.add(sprite);
-    return { light, sprite, strength, full };
-  });
-  const floorTint = new THREE.Color(), woodTint = new THREE.Color();
-  const floorSat = { value: 0.35 }, woodSat = { value: 0.6 };
   const blob = document.createElement('canvas');
   blob.width = blob.height = 64;
   const blobContext = blob.getContext('2d')!;
@@ -334,12 +314,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const stick = { id: -1, x: 0, y: 0 };
   const touches = new Map<number, { x: number; y: number }>();
   let pinchStart = 0, pinchZoom = 0;
-  let rects: Rect[] = [], area: Rect = { x0: 0, z0: 0, x1: 0, z1: 0 }, grid: Grid | undefined, floorY = 0;
+  const rects: Rect[] = [];
+  const floorPlane = new THREE.Plane(UP, -FLOOR);
+  let grid: Grid | undefined;
   let px = 0, pz = 0, stride = 0, heading = 0, stuck = 0, bodyRest = 0, spawned = false;
   const facing = new THREE.Vector2(0, 1);
   let route: [number, number][] = [], routeTarget: Target | null = null, near: Target | null = null, carded: Target | null = null;
-  let terrace: ReturnType<typeof makeTerrace> | undefined;
-  const groundAt = (x: number, z: number) => floorY + terraceOffset(x, z);
   const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);
   let pinned: Target | null = null, seat: Target | null = null, activity: Activity | null = null, chair: Target | undefined, tv: Target | undefined;
   // hip and shin: the heights of the hip joint and of the knee joint above the feet of the character.
@@ -448,39 +428,23 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const hsl = accent.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = host.closest('[data-theme]')?.getAttribute('data-theme') === 'light';
-    exposure = light ? 1.08 : 1.09;
-    sky.color.setHSL(h, light ? 0.25 : 0.20, light ? 0.92 : 0.83, srgb);
-    sky.groundColor.setHSL(0.07, 0.17, light ? 0.58 : 0.27, srgb);
-    sky.intensity = light ? 1.36 : 0.77;
-    key.color.set(light ? 0xfff3e8 : 0xffe1cb);
-    key.intensity = light ? 2.04 : 2.02;
-    floorTint.setHSL(0.08, 0.11, light ? 0.92 : 0.86, srgb);
-    floorSat.value = light ? 0.9 : 0.74;
-    woodTint.setHSL(0.08, 0.14, 0.92, srgb);
-    woodSat.value = 0.9;
+    exposure = light ? 1.07 : 1.06;
+    sky.color.setHex(light ? 0xfff6e9 : 0xffe8d2);
+    sky.groundColor.setHex(light ? 0x807063 : 0x6e5140);
+    sky.intensity = light ? 1.48 : 1.27;
+    key.color.set(light ? 0xfff1df : 0xffdec0);
+    key.intensity = light ? 2.10 : 1.72;
     targets.forEach((target) => { target.dirty = true; });
-    screenGlow.color.setHSL(h, 0.7, 0.75, srgb);
-    deskGlow.color.set(cssColor('--accent2', '#a48af0'));
-    if (light) deskGlow.color.offsetHSL(0, 0, 0.3);
-    pendants.intensity = pendantBase = light ? 0.7 : 0.98;
-    deskKey.color.setHex(light ? 0xffead4 : 0xffdbc0);
-    deskKey.intensity = deskKeyBase = light ? 0.82 : 1.55;
-    recordKey.intensity = light ? 0.92 : 1.82;
-    glowBase = light ? 0.6 : 1.65;
+    screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
+    deskGlow.color.setHex(0xcdb6a6);
+    pendants.intensity = pendantBase = light ? 0.36 : 0.85;
+    deskKey.color.setHex(light ? 0xffe6cc : 0xffc38a);
+    deskKey.intensity = deskKeyBase = light ? 1.8 : 2.5;
+    recordKey.intensity = light ? 2.8 : 4.3;
+    glowBase = light ? 0.12 : 0.24;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
-    terrace?.theme(light);
     features.forEach((feature) => feature.theme?.());
-  }
-
-  function grade(material: THREE.MeshStandardMaterial, tint: THREE.Color, saturation: { value: number }) {
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.gradeTint = { value: tint };
-      shader.uniforms.gradeSaturation = saturation;
-      shader.fragmentShader = 'uniform vec3 gradeTint;\nuniform float gradeSaturation;\n' + shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, gradeSaturation) * gradeTint;');
-    };
-    material.customProgramCacheKey = () => 'room-grade';
-    material.needsUpdate = true;
   }
 
   function aim(angle: number, height = lift) {
@@ -493,6 +457,22 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
+    if (view() === interior) {
+      const narrow = frameSize.x < 490;
+      interior.fov = narrow ? 56 : 49;
+      interior.zoom = zoom;
+      interior.position.set(0.62 + (yaw + sway.x) * 2.3, 1.77 + sway.y * 2, narrow ? 5.38 : 4.66);
+      interior.lookAt(0.1, 1.08, -1.63);
+      interior.updateProjectionMatrix();
+      interior.updateMatrixWorld();
+    }
+    const eye = view().position;
+    const left = model?.getObjectByName('wall_left');
+    const right = model?.getObjectByName('wall_right');
+    const ceiling = model?.getObjectByName('studio_ceiling');
+    if (left) left.visible = eye.x >= ROOM.x0;
+    if (right) right.visible = eye.x <= ROOM.x1;
+    if (ceiling) ceiling.visible = view() === interior;
   }
 
   function resize() {
@@ -500,6 +480,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const width = frameEl.clientWidth, height = frameEl.clientHeight;
     frameSize.set(width, height);
     if (!width || !height) return;
+    interior.aspect = width / height;
     if (loaded) {
       const saved = look.clone();
       look.copy(center);
@@ -538,7 +519,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (width !== bufferSize.x || height !== bufferSize.y || ratio !== renderer.getPixelRatio()) {
         renderer.setDrawingBufferSize(width, height, ratio);
       }
-      renderer.render(scene, camera);
+      renderer.render(scene, view());
     } catch (error) {
       console.error('Studio graphics:', error);
       pauseGraphics('The 3D studio stopped drawing.');
@@ -595,7 +576,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function pickAt(clientX: number, clientY: number) {
     const rect = canvas.getBoundingClientRect();
     pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
-    ray.setFromCamera(pointer, camera);
+    ray.setFromCamera(pointer, view());
     const entry = new THREE.Vector3();
     const candidates: { target: Target; distance: number }[] = [];
     for (const target of targets) {
@@ -857,7 +838,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const fill = activity === 'computer' ? (narrow ? 0.92 : 0.62) : activity === 'piano' ? (narrow ? 0.96 : 0.8) : (narrow ? 0.9 : 0.56);
     zoomGoal = Math.min((camera.right - camera.left) * fill / width, (camera.top - camera.bottom) * 0.62 / height, 14);
     const back = seat?.seat;
-    yawGoal = activity === 'tv' || !back ? yawFacing(0, 1) * 0.8 : yawFacing(-Math.sin(back.heading), -Math.cos(back.heading));
+    yawGoal = back ? yawFacing(-Math.sin(back.heading), -Math.cos(back.heading)) : yawFacing(0, 1);
     liftGoal = activity === 'piano' ? 5 : 1;
   }
 
@@ -962,7 +943,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   // On a seat that is lower than the shin is long, the thighs point up so that the feet stay on the floor.
   function sitFold() {
     if (!seat?.seat || !shin || hip <= shin) return undefined;
-    const height = seat.seat.y + 0.01 - groundAt(seat.seat.x, seat.seat.z);
+    const height = seat.seat.y + 0.01 - FLOOR;
     return Math.PI / 2 + Math.asin(THREE.MathUtils.clamp((shin - height) / (hip - shin), -0.2, 0.6));
   }
 
@@ -999,7 +980,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     let moving = false;
     const length = Math.hypot(mx, mz);
     if (length > 1e-6 && distance > 0) {
-      const [nx, nz] = step(px, pz, mx / length * distance, mz / length * distance, RADIUS, rects, area);
+      const [nx, nz] = step(px, pz, mx / length * distance, mz / length * distance, RADIUS, rects, ROOM);
       moving = Math.hypot(nx - px, nz - pz) > 1e-4;
       if (moving) { stuck = 0; pinned = null; }
       else if (route.length && ++stuck > 12) { route = []; routeTarget = null; }
@@ -1023,7 +1004,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     skin?.update(animate ? dt : 1, moving && animate, running);
     player.rotation.y = heading;
     const anchor = seat?.seat;
-    const ground = groundAt(px, pz);
+    const ground = FLOOR;
     if (anchor) player.position.set(THREE.MathUtils.lerp(px, anchor.x, k), THREE.MathUtils.lerp(ground, anchor.y + 0.01 - hip, k), THREE.MathUtils.lerp(pz, anchor.z, k));
     else player.position.set(px, ground + (pose?.lift ?? 0), pz);
     shadow.visible = k < 0.5;
@@ -1129,7 +1110,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     host.classList.remove('room-focused');
     host.dataset.roomFocus = '';
     zoomGoal = viewZoom;
-    lookGoal.set(px, groundAt(px, pz) + 0.9, pz);
+    lookGoal.set(px, FLOOR + 0.9, pz);
     window.addEventListener('keydown', onPlayKey, true);
     window.addEventListener('keyup', onPlayKey, true);
     window.addEventListener('blur', clearInput);
@@ -1287,7 +1268,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       return [(point.x + 1) / 2 * rect.width, (1 - point.y) / 2 * rect.height];
     };
     const { min, max } = screenBox;
-    const [ax, ay] = project(max.x, max.y, min.z), [bx, by] = project(max.x, max.y, max.z), [cx, cy] = project(max.x, min.y, min.z);
+    const [ax, ay] = project(min.x, max.y, max.z), [bx, by] = project(max.x, max.y, max.z), [cx, cy] = project(min.x, min.y, max.z);
     const w = Math.hypot(bx - ax, by - ay), h = Math.hypot(cx - ax, cy - ay);
     const key = [ax, ay, bx, by, cx, cy].map((value) => value.toFixed(1)).join();
     if (key === screenKey || w < 1 || h < 1) return;
@@ -1415,7 +1396,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
 
     for (const target of targets) {
-      const goal = target === hovered || target === focused ? 1 : target.zone === active ? 0.3 : 0;
+      const goal = target === hovered || target === focused ? 1 : active >= 0 && target.zone === active ? 0.3 : 0;
       if (Math.abs(goal - target.glow) < 0.004) {
         if (target.glow === goal && !target.dirty) continue;
         target.glow = goal;
@@ -1458,12 +1439,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const beat = animate && playing ? shared.level : 0;
     pendants.intensity = pendantBase * (1 + 0.5 * beat);
     deskKey.intensity = deskKeyBase * (1 + 0.3 * beat);
-    for (const { light, sprite, strength, full } of halos) {
-      sprite.position.copy(light.position);
-      sprite.material.color.copy(light.color);
-      sprite.material.opacity = light.visible && (!entrance || entrance.stage === 'pending') ? Math.min(1.4, light.intensity / full) * strength : 0;
-    }
-
     const continuous = playing && animate;
     if (hovered?.deck && playing !== lastPlaying) tip.textContent = label(hovered);
 
@@ -1628,9 +1603,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const target = pickAt(event.clientX, event.clientY);
     if (exploring) {
       if (target) walkTo(target);
-      else if (terrace) {
-        const hit = ray.intersectObjects(terrace.walkable, false)[0];
-        if (hit) walkTo(null, hit.point);
+      else {
+        const hit = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+        if (hit && hit.x >= ROOM.x0 && hit.x <= ROOM.x1 && hit.z >= ROOM.z0 && hit.z <= ROOM.z1) walkTo(null, hit);
       }
       return;
     }
@@ -1775,77 +1750,38 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       // The decor is modelled in room coordinates (scripts/blender/decor.py).
       if (decor) model.add(decor.scene);
       world.add(model);
+      const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
+      const floor = fitStudio(model, shell.scene, parts);
       model.updateMatrixWorld(true);
       bounds.setFromObject(model);
       bounds.getCenter(center);
       look.copy(center);
       lookGoal.copy(center);
 
-      const down = new THREE.Raycaster();
-      const floorHits: number[] = [];
-      for (let i = 1; i < 5; i++) for (let k = 1; k < 5; k++) {
-        down.set(new THREE.Vector3(THREE.MathUtils.lerp(bounds.min.x, bounds.max.x, i / 5), bounds.max.y + 1, THREE.MathUtils.lerp(bounds.min.z, bounds.max.z, k / 5)), new THREE.Vector3(0, -1, 0));
-        const hit = down.intersectObject(model, true)[0];
-        if (hit) floorHits.push(hit.point.y);
-      }
-      floorY = floorHits.length ? Math.min(...floorHits) : bounds.min.y;
-      const loungeDrop = terraceOffset(-1, 0);
-      const relocate = (names: string[], x = 0, z = 0, y = loungeDrop) => {
-        const delta = new THREE.Vector3(x, y, z);
-        for (const name of names) {
-          const node = model!.getObjectByName(name);
-          if (!node?.parent) continue;
-          const position = node.getWorldPosition(new THREE.Vector3()).add(delta);
-          node.position.copy(node.parent.worldToLocal(position));
-        }
-      };
-      const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
-      relocate([...parts('room_sofa'), 'Cylinder003', 'cushion_cream', 'cushion_mustard', 'cushion_teal'], -0.43);
-      relocate([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], -0.10);
-      relocate(parts('room_coffee_table'), -0.39, 0.30);
-      relocate(['decor_floor_lamp', 'decor_monstera']);
-      relocate(['studio_desk', 'studio_chair'], 0, -0.62, 0);
-      relocate(['record_cabinet'], DECK_SLIDE.x, DECK_SLIDE.z, STAGE.height);
-      relocate(['decor_snake_plant'], -5.25, 0.04, loungeDrop);
-      relocate([...parts('room_tv_console'), 'Cylinder046', 'Cylinder049', 'Cylinder050'], -0.78, -0.09);
-      relocate(['Plane002'], -0.39, 0, -0.27);
-      for (const name of ['Plane_2', 'decor_rug']) {
-        const node = model.getObjectByName(name);
-        if (node) node.visible = false;
-      }
-      model.updateMatrixWorld(true);
       const footprint = new THREE.Box3();
-      const foot = new THREE.Vector3();
-      const roomArea = (bounds.max.x - bounds.min.x) * (bounds.max.z - bounds.min.z);
-      const shells: THREE.Object3D[] = [];
-      model.traverse((node) => {
-        if (!(node instanceof THREE.Mesh)) return;
-        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
-        footprint.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld);
-        const w = footprint.max.x - footprint.min.x, d = footprint.max.z - footprint.min.z;
-        if (w * d > roomArea * 0.4) { shells.push(node); return; }
-        if (!node.visible || !node.parent?.visible) return;
-        footprint.getCenter(foot);
-        const ground = groundAt(foot.x, foot.z);
-        if (footprint.min.y > ground + 0.95 || footprint.max.y < ground + 0.08 || w * d < 0.0009) return;
-        rects.push({ x0: footprint.min.x, z0: footprint.min.z, x1: footprint.max.x, z1: footprint.max.z });
-      });
-      const wall = (dx: number, dz: number, fallback: number) => {
-        down.set(new THREE.Vector3(center.x, floorY + 0.5, center.z), new THREE.Vector3(dx, 0, dz));
-        const hit = down.intersectObjects(shells, false)[0];
-        return hit ? (dx ? hit.point.x : hit.point.z) - (dx + dz) * 0.03 : fallback;
-      };
-      area = { x0: wall(-1, 0, bounds.min.x + 0.12), x1: wall(1, 0, bounds.max.x - 0.12), z0: wall(0, -1, bounds.min.z + 0.12), z1: wall(0, 1, bounds.max.z - 0.12) };
+      function collectFootprints(node: THREE.Object3D) {
+        if (node === shell!.scene || node === floor || !node.visible) return;
+        if (node instanceof THREE.Mesh) {
+          if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+          footprint.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld);
+          const w = footprint.max.x - footprint.min.x, d = footprint.max.z - footprint.min.z;
+          if (footprint.min.y <= FLOOR + 0.95 && footprint.max.y >= FLOOR + 0.085 && w * d >= 0.0009) {
+            rects.push({ x0: footprint.min.x, z0: footprint.min.z, x1: footprint.max.x, z1: footprint.max.z });
+          }
+        }
+        node.children.forEach(collectFootprints);
+      }
+      collectFootprints(model);
 
       const footprints: THREE.BufferGeometry[] = [];
       for (const name of [...OCCLUDERS, 'home_lab_rack', 'Cube005', 'Cube075', 'Cylinder002', 'Plane007']) {
         const object = model.getObjectByName(name);
         if (!object) continue;
         const box = new THREE.Box3().setFromObject(object);
-        const x0 = Math.max(area.x0 - 0.03, box.min.x - 0.12), x1 = Math.min(area.x1 + 0.03, box.max.x + 0.12);
-        const z0 = Math.max(area.z0 - 0.03, box.min.z - 0.12), z1 = Math.min(area.z1 + 0.03, box.max.z + 0.12);
+        const x0 = Math.max(ROOM.x0 - 0.03, box.min.x - 0.12), x1 = Math.min(ROOM.x1 + 0.03, box.max.x + 0.12);
+        const z0 = Math.max(ROOM.z0 - 0.03, box.min.z - 0.12), z1 = Math.min(ROOM.z1 + 0.03, box.max.z + 0.12);
         const x = (x0 + x1) / 2, z = (z0 + z1) / 2;
-        if (x1 > x0 && z1 > z0) footprints.push(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate(x, groundAt(x, z) + 0.004, z));
+        if (x1 > x0 && z1 > z0) footprints.push(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate(x, FLOOR + 0.012, z));
       }
       const grounding = footprints.length ? mergeGeometries(footprints) : null;
       footprints.forEach((geometry) => geometry.dispose());
@@ -1869,13 +1805,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
-      practical(recordKey, ['record_cabinet'], 0.30, 0.90);
-      terrace = makeTerrace(floorY);
-      world.add(terrace.group);
-      bounds.min.y = Math.min(bounds.min.y, terrace.bottom);
-      bounds.getCenter(center);
-      look.copy(center);
-      lookGoal.copy(center);
+      recordKey.position.set(2.54, 2.33, 0.79);
+      recordKey.target.position.set(3.18, 0.92, 0.76);
 
       for (const [name, , , , , parts] of ITEMS) {
         const nodes = (parts ?? []).map((part) => model!.getObjectByName(part)).filter((node): node is THREE.Object3D => !!node);
@@ -1891,7 +1822,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       }
       const featureTargets: FeatureTarget[] = [], kept = new Set<THREE.Object3D>();
       const ctx: RoomContext = {
-        host, stage, screen, scene, world, model: gltf.scene, camera, renderer, base: baseUrl, accent, player,
+        host, stage, screen, scene, world, model: gltf.scene, get camera() { return view(); }, renderer, base: baseUrl, accent, player,
         works: opts.works ?? [], links: opts.links ?? [], shared, isLight,
         still: () => motion.matches || slow,
         start,
@@ -1906,8 +1837,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         reportVinyl: (state) => opts.onVinyl?.(state),
       };
       if (!shell.scene.getObjectByName('vinyl_wall_mount')) throw new Error('The studio shell is missing the record display mount');
-      shell.scene.name = 'acoustic_shell';
-      model.add(shell.scene);
       features = FEATURES.flatMap((make) => {
         try { return [make(ctx)]; } catch (error) { console.error('Studio feature:', error); return []; }
       });
@@ -1971,26 +1900,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const panel = model.getObjectByName('lg_screen');
       if (panel) screenBox.setFromObject(panel);
 
-      const timberAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      model.traverse((node) => {
-        if (!(node instanceof THREE.Mesh)) return;
-        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-          if (!(material instanceof THREE.MeshStandardMaterial) || material.userData.graded) continue;
-          material.userData.graded = true;
-          const floor = material.name === 'Material.030';
-          if (floor || /walnut|oak|Material\.034/i.test(material.name)) {
-            grade(material, floor ? floorTint : woodTint, floor ? floorSat : woodSat);
-            if (material.map) material.map.anisotropy = timberAnisotropy;
-            if (material.roughnessMap) material.roughnessMap.anisotropy = timberAnisotropy;
-          } else {
-            if (material.metalness < 0.5) material.roughness = THREE.MathUtils.clamp(material.roughness, 0.45, 0.95);
-            if (material.name === 'Material.035') material.color.multiplyScalar(0.6);
-          }
-        }
-      });
-
       const boundaries = new Set<THREE.Object3D>([...targets.map((target) => target.object), ...(piano?.nodes ?? []), ...kept]);
-      for (const name of [...ANIMATED, ...OCCLUDERS, 'lg_screen', 'game_room_architecture']) {
+      for (const name of [...ANIMATED, ...OCCLUDERS, ...WALLS, 'lg_screen', 'game_room_architecture', floor.name]) {
         const object = model.getObjectByName(name);
         if (object) boundaries.add(object);
       }
@@ -2044,27 +1955,28 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       host.dataset.roomTv = 'off';
       targets.map((target, index) => [target.label, index] as const).filter(([text]) => text).sort(([a], [b]) => a.localeCompare(b)).forEach(([text, index]) => goto.add(new Option(text, String(index))));
 
-      grid = new Grid(area, 0.08, RADIUS, rects);
+      grid = new Grid(ROOM, 0.08, RADIUS, rects);
       let spawn: [number, number] | null = null, open = -Infinity;
       for (let i = 0; i < grid.free.length; i++) {
         if (!grid.free[i]) continue;
         const [x, z] = grid.center(i);
         const clearance = rects.reduce((m, r) => Math.min(m, rectDistance(x, z, r)), 0.7);
-        const score = clearance - 0.25 * Math.hypot(x - center.x, z - center.z);
+        const score = clearance - 0.45 * Math.hypot(x - 1.4, z + 0.65);
         if (score > open) { open = score; spawn = [x, z]; }
       }
       if (spawn) [px, pz] = spawn;
-      player.position.set(px, groundAt(px, pz), pz);
+      player.position.set(px, FLOOR, pz);
       spawned = !!spawn;
       syncEnter();
       features.forEach((feature) => feature.ready?.());
       readAccent();
 
+      const ceiling = shell.scene.getObjectByName('studio_ceiling');
       model.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         node.receiveShadow = true;
         // A see-through glow plane must not put a solid shadow on the wall.
-        node.castShadow = !(Array.isArray(node.material) ? node.material : [node.material]).some((material) => material.transparent);
+        node.castShadow = node.parent !== ceiling && !(Array.isArray(node.material) ? node.material : [node.material]).some((material) => material.transparent);
       });
       const reach = bounds.getBoundingSphere(new THREE.Sphere()).radius;
       key.target.position.copy(center);
@@ -2073,7 +1985,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       key.shadow.camera.updateProjectionMatrix();
 
       if (!motion.matches && !slow && (opts.get().cam ?? -1) === -1) {
-        entrance = createEntrance(terrace.group, model, contact);
+        entrance = createEntrance(floor, model, contact);
         yaw = entrance.yaw;
         zoom = entrance.zoom;
       }

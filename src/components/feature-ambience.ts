@@ -1,12 +1,8 @@
 import * as THREE from 'three';
 import type { FeatureFactory } from './room-feature';
 
-// Atmosphere that the room model does not carry: cones of light under the hanging bulbs and the lamps, a pool of light
-// on what is below each one, the glow of the TV on the floor, a strip of accent light around the base of the room and one
-// under the beam of the back wall, and the hands of the wall clock, which show the time of the visitor.
-// Tuning: CONE and POOL are the opacity of a lit cone and of its pool. FLOOR_GLOW is the TV glow with the TV off and on.
 const BULBS = ['Sphere006', 'Sphere008', 'Sphere010'];
-const CONE = 0.31, POOL = 0.23, FLOOR_GLOW = [0.16, 0.4], STRIP = 0.9, WASH = 0.42;
+const CONE = 0.05, POOL = 0.18, FLOOR_GLOW = [0, 0.13];
 const WARM = 0xffc48a;
 
 type Lamp = { level: number; cones: THREE.ShaderMaterial[]; pools: THREE.MeshBasicMaterial[]; lit: () => boolean };
@@ -136,52 +132,6 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
     group.add(sheet);
   }
 
-  // A strip of accent light around the base, and its spill below the room.
-  const strip = new THREE.MeshBasicMaterial({ color: ctx.accent.clone(), transparent: true, opacity: STRIP });
-  const size = bounds.getSize(new THREE.Vector3());
-  const base = bounds.min.y + 0.012;
-  for (const [x, z, w, d] of [[middle.x, bounds.max.z + 0.012, size.x + 0.05, 0.024], [middle.x, bounds.min.z - 0.012, size.x + 0.05, 0.024],
-    [bounds.min.x - 0.012, middle.z, 0.024, size.z + 0.05], [bounds.max.x + 0.012, middle.z, 0.024, size.z + 0.05]]) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.024, d), strip);
-    bar.position.set(x, base, z);
-    bar.raycast = () => {};
-    group.add(bar);
-  }
-  // The same accent light under the beam of the back wall, and its wash down the wall.
-  let wash: THREE.MeshBasicMaterial | undefined, washMap: THREE.Texture | undefined;
-  const beam = model.getObjectByName('Cube145');
-  if (beam) {
-    // The camera of the room looks down, so the beam hides the wall just under it. The strip sits on the front edge of the beam,
-    // and the wash starts where the wall comes into view.
-    const box = new THREE.Box3().setFromObject(beam), span = box.max.x - box.min.x, wall = box.min.z + 0.07, drop = 0.9, hidden = 0.34;
-    const led = new THREE.Mesh(new THREE.BoxGeometry(span - 0.1, 0.014, 0.014), strip);
-    led.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.007, box.max.z + 0.007);
-    washMap = canvasTexture(64, (context, sizePx) => {
-      const fill = context.createLinearGradient(0, 0, 0, sizePx);
-      fill.addColorStop(0, 'rgba(255,255,255,1)');
-      fill.addColorStop(0.35, 'rgba(255,255,255,.35)');
-      fill.addColorStop(1, 'rgba(255,255,255,0)');
-      context.fillStyle = fill;
-      context.fillRect(0, 0, sizePx, sizePx);
-    });
-    wash = new THREE.MeshBasicMaterial({ map: washMap, color: ctx.accent.clone(), transparent: true, opacity: WASH, depthWrite: false, blending: THREE.AdditiveBlending });
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(span, drop), wash);
-    sheet.position.set((box.min.x + box.max.x) / 2, box.min.y - hidden - drop / 2, wall);
-    for (const mesh of [led, sheet]) { mesh.raycast = () => {}; group.add(mesh); }
-  }
-  const margin = 0.7;
-  const spillMap = canvasTexture(256, (context, sizePx) => {
-    const inset = sizePx * margin / (Math.max(size.x, size.z) + margin * 2);
-    context.filter = 'blur(' + Math.round(inset * 0.42) + 'px)';
-    context.strokeStyle = '#fff';
-    context.lineWidth = inset * 0.5;
-    context.strokeRect(inset, inset, sizePx - inset * 2, sizePx - inset * 2);
-  });
-  const spill = new THREE.MeshBasicMaterial({ map: spillMap, color: ctx.accent.clone(), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(size.x + margin * 2, size.z + margin * 2).rotateX(-Math.PI / 2), spill);
-  under.position.set(middle.x, bounds.min.y - 0.01, middle.z);
-  under.raycast = () => {};
-  group.add(under);
   ctx.scene.add(group);
 
   return {
@@ -217,13 +167,6 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
       if (floorGlow) floorGlow.opacity = FLOOR_GLOW[ctx.host.dataset.roomTv === 'on' ? 1 : 0] * dim;
       return busy;
     },
-    theme() {
-      strip.color.copy(ctx.accent);
-      spill.color.copy(ctx.accent);
-      spill.opacity = ctx.isLight() ? 0.25 : 0.55;
-      if (wash) { wash.color.copy(ctx.accent); wash.opacity = ctx.isLight() ? WASH * 0.4 : WASH; }
-      ctx.start();
-    },
     dispose() {
       clearInterval(tick);
       group.removeFromParent();
@@ -232,7 +175,7 @@ export const ambienceFeature: FeatureFactory = (ctx) => {
         node.geometry.dispose();
         (node.material as THREE.Material).dispose();
       });
-      [spot, spillMap, washMap, floorGlow?.map].forEach((texture) => texture?.dispose());
+      [spot, floorGlow?.map].forEach((texture) => texture?.dispose());
     },
   };
 };

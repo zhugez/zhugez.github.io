@@ -54,17 +54,10 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
     pieces.push({ mesh, label, detail });
   });
 
-  const ray = new THREE.Raycaster(new THREE.Vector3(middle.x, room.min.y + 1.8, middle.z), new THREE.Vector3(1, 0, 0));
-  const architecturalShell = model.getObjectByName('Plane_1');
-  const wall = architecturalShell && ray.intersectObject(architecturalShell, false)[0]?.point.x;
   const architecture = model.getObjectByName('acoustic_shell');
   if (!(architecture instanceof THREE.Group)) throw new Error('The studio shell is missing');
-  const shell = createAcousticShell(architecture, wall ?? room.max.x - 0.18);
-  for (const node of [architecturalShell, model.getObjectByName('Cube145')]) {
-    if (node) node.visible = false;
-  }
-  group.add(shell.group);
-  const circuit = new THREE.MeshBasicMaterial({ map: load('circuit.webp'), color: 0x7d97ec, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.9, side: THREE.DoubleSide });
+  const shell = createAcousticShell(architecture, model);
+  const circuit = new THREE.MeshBasicMaterial({ map: load('circuit.webp'), color: 0xb56d49, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.55, side: THREE.DoubleSide });
   const mural = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.38), circuit);
   mural.position.copy(shell.mural);
   mural.rotation.y = -Math.PI / 2;
@@ -77,7 +70,7 @@ export function hangWallArt(model: THREE.Object3D, base: URL, anisotropy: number
     pieces,
     shell,
     tint(color: THREE.Color) {
-      circuit.color.copy(color);
+      circuit.color.setHex(0xb56d49).lerp(color, 0.2);
     },
     dispose() {
       group.removeFromParent();

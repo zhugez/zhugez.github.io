@@ -90,7 +90,7 @@
             {#if state.studioDeferred}
               <button type="button" class="studio-load" onclick={runtime.loadStudio}>Load 3D studio</button>
             {/if}
-            <div id="studio-preview" class="room" hidden={state.studioDeferred} {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Isometric studio with a producer desk, record player and server rack"></div>
+            <div id="studio-preview" class="room" hidden={state.studioDeferred} {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
             <div class="studio-stops" role="group" aria-label="Studio camera views">
               {#each STUDIO_STOPS as [zone, label]}
                 <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}>{label}</button>

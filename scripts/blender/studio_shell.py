@@ -1,4 +1,4 @@
-import math
+import random
 import sys
 from collections import defaultdict
 
@@ -11,33 +11,29 @@ out, source = sys.argv[sys.argv.index("--") + 1:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = "METRIC"
-collection = bpy.data.collections.new("Studio shell")
+collection = bpy.data.collections.new("808 studio")
 scene.collection.children.link(collection)
 batches = defaultdict(bmesh.new)
 
-LEFT, RIGHT, BACK, FRONT = -3.0, 2.821, -1.88, 2.0
-BASE = -0.398
+LEFT, RIGHT, BACK, FRONT = -3.55, 3.35, -2.48, 2.62
+FLOOR, TOP = .037, 2.68
 
 
 def point(x, y, z):
     return Vector((x, -z, y))
 
 
-def linear(hex_color):
-    def channel(i):
-        v = int(hex_color[i:i + 2], 16) / 255
-        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
-    return [channel(i) for i in (0, 2, 4)]
+def srgb(hex_color):
+    rgb = [int(hex_color[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in rgb]
 
 
-def material(name, dark, light, roughness, metal=0, emission=0):
+def finish(name, dusk, day, roughness=.8, metal=0, emission=0):
     mat = bpy.data.materials.new(name)
-    if mat.node_tree is None:
-        mat.use_nodes = True
+    mat.use_nodes = True
     bsdf = next(node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
-    color = (*linear(dark), 1)
-    mat.diffuse_color = color
-    mat["day_color"] = linear(light)
+    mat.diffuse_color = color = (*srgb(dusk), 1)
+    mat["day_color"] = srgb(day)
     bsdf.inputs["Base Color"].default_value = color
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metal
@@ -46,87 +42,141 @@ def material(name, dark, light, roughness, metal=0, emission=0):
     return mat
 
 
-plaster = material("Shell_plaster", "af9b82", "e1d2b9", .88)
-oak = material("Shell_walnut", "8d603d", "ad825b", .58)
-felt = material("Shell_felt", "374b44", "566d60", .95)
-graphite = material("Shell_graphite", "282724", "443e35", .81)
-brass = material("Shell_brass", "bb8d59", "bc955f", .43, .64)
-light_strip = material("Shell_diffuser", "f4c579", "ffe2b2", .65, emission=.5)
+cream = finish("Acoustic linen", "bda68c", "dbccba", .94)
+rust = finish("Fired orange wool", "a44d28", "bc623a", .97)
+graphite = finish("Graphite powdercoat", "29241f", "37322d", .72)
+wood = finish("Smoked veneer", "68442f", "88644c", .67)
+edge = finish("Veneer end grain", "865a3d", "a27151", .66)
+shadow = finish("Blackened steel", "231e1a", "342c25", .62, .3)
+cloth = finish("Oatmeal weave", "8a7564", "a28f7c", .96)
+seat = finish("Oatmeal seat", "9d8875", "b9a38e", .96)
+rug = finish("Sisal rug", "79664e", "9a8667", .99)
+lamp = finish("Warm diffuser", "ffd999", "ffe2b8", .65, emission=.65)
+planks = [finish(f"Smoked oak {i + 1}", dusk, day, .7) for i, (dusk, day) in enumerate([
+    ("794b31", "946243"), ("845538", "a2714d"), ("7e5033", "986546"),
+    ("8b5a3b", "a57350"), ("765037", "996b4c"), ("805437", "9b6b49"),
+])]
 
 
-def box(mat, x0, x1, y0, y1, z0, z1, bevel=.006):
-    bm = batches[mat]
+def box(part, mat, x0, x1, y0, y1, z0, z1, bevel=.006):
+    bm = batches[part, mat]
     verts = bmesh.ops.create_cube(bm, size=1)["verts"]
     center = point((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
     for v in verts:
         v.co = center + Vector((v.co.x * (x1 - x0), v.co.y * (z1 - z0), v.co.z * (y1 - y0)))
-    edges = {edge for v in verts for edge in v.link_edges}
-    width = min(bevel, min(x1 - x0, y1 - y0, z1 - z0) / 3)
-    bmesh.ops.bevel(bm, geom=[*verts, *edges], offset=width, segments=2, affect="EDGES")
+    if bevel:
+        edges = {edge for v in verts for edge in v.link_edges}
+        width = min(bevel, min(x1 - x0, y1 - y0, z1 - z0) / 3)
+        bmesh.ops.bevel(bm, geom=[*verts, *edges], offset=width, segments=2, affect="EDGES")
 
 
-def stepped_wall():
-    bm = batches[plaster]
-    ribs = []
-    for i in range(25):
-        z = BACK + .001 + (FRONT - BACK - .001) * i / 24
-        t = max(0, (z - .35) / (FRONT - .35))
-        top = 2.45 - .58 * t * t * (3 - 2 * t)
-        ribs.append([bm.verts.new(point(x, y, z)) for x, y in
-                     [(RIGHT, BASE), (RIGHT + .145, BASE), (RIGHT + .145, top), (RIGHT, top)]])
-    bm.faces.new(ribs[0][::-1])
-    for left, right in zip(ribs, ribs[1:]):
-        for i in range(4):
-            j = (i + 1) % 4
-            bm.faces.new((left[i], left[j], right[j], right[i]))
-    bm.faces.new(ribs[-1])
+rng = random.Random(808)
+box("studio_floor", graphite, LEFT - .13, RIGHT + .13, -.13, FLOOR - .012, BACK - .13, FRONT, .012)
+for i in range(37):
+    x = LEFT - .002 + i * (RIGHT - LEFT + .004) / 37
+    w = (RIGHT - LEFT + .004) / 37
+    breaks = sorted([BACK, BACK + 1.12 + (i % 3) * .39, BACK + 2.76 + (i % 4) * .36, FRONT])
+    for a, b in zip(breaks, breaks[1:]):
+        box("studio_planks", rng.choice(planks), x + .0006, x + w - .0006, FLOOR - .022, FLOOR, a + .0008, b - .0008, 0)
+
+box("wall_back", graphite, LEFT - .125, RIGHT + .125, FLOOR, TOP, BACK - .13, BACK, 0)
+for i, (x0, x1) in enumerate(zip([-3.54, -2.26, -1.41, -.41, .53, 1.47, 2.32], [-2.27, -1.42, -.42, .52, 1.46, 2.31, 3.34])):
+    box("wall_back", rust if i in (1, 5) else cream, x0, x1, .25, 2.39, BACK, BACK + .041, .003)
+box("wall_back", wood, LEFT, RIGHT, FLOOR, .248, BACK + .002, BACK + .047)
+
+for part, x, inward in [("wall_left", LEFT, 1), ("wall_right", RIGHT, -1)]:
+    def panel(mat, lo, hi, bottom, top, z0, z1, bevel=.005):
+        low, high = sorted((x + inward * lo, x + inward * hi))
+        box(part, mat, low, high, bottom, top, z0, z1, bevel)
+
+    panel(graphite, -.13, 0, FLOOR, TOP, BACK + .001, FRONT, 0)
+    panel(wood, 0, .042, FLOOR, .223, BACK + .059, FRONT)
+    for i, (z0, z1) in enumerate(zip([-2.431, -1.41, -.29, .82, 1.78], [-1.42, -.30, .81, 1.77, FRONT])):
+        panel(rust if part == "wall_right" and i == 0 else cream, 0, .04, .225, 2.387, z0, z1, .003)
+
+box("studio_ceiling", cream, LEFT, RIGHT, TOP, TOP + .068, BACK, FRONT, 0)
+box("studio_ceiling", shadow, LEFT + .026, RIGHT - .026, TOP - .04, TOP, -1.51, -1.47)
+for x in (-2.45, -.38, 1.85, 2.86):
+    box("studio_ceiling", graphite, x - .065, x + .065, TOP - .12, TOP - .033, -1.56, -1.43, .008)
+    box("studio_ceiling", lamp, x - .047, x + .047, TOP - .123, TOP - .12, -1.54, -1.45, .001)
+
+box("Cube005", wood, -1.99, -1.13, .105, .195, -.665, 1.55, .016)
+box("Cube005", cloth, -1.99, -1.14, .187, .344, -.675, 1.56, .055)
+for z in (-.544, 1.397):
+    box("Cube005", cloth, -1.95, -1.183, .297, .589, z - .094, z + .094, .03)
+for x in (-1.90, -1.28):
+    for z in (-.54, 1.42):
+        box("Cube005", shadow, x - .034, x + .034, FLOOR, .12, z - .04, z + .04)
+for a, b in [(-.446, .426), (.437, 1.277)]:
+    box("Cube006", seat, -1.975, -1.345, .311, .456, a, b, .055)
+    box("Cube007", cloth, -1.376, -1.12, .317, .903, a - .002, b + .002, .067)
+
+box("lounge_rug", rug, -2.916, -.99, FLOOR - .009, FLOOR + .011, -1.10, 1.95, .002)
+for x in (-2.89, -1.058):
+    box("lounge_rug", edge, x, x + .015, FLOOR + .011, FLOOR + .013, -1.06, 1.91, 0)
+
+box("Plane007", shadow, -3.489, -3.036, FLOOR, .117, -1.53, 1.15)
+box("Plane007", wood, -3.503, -2.96, .111, .496, -1.625, 1.24, .013)
+box("Plane007", edge, -3.506, -2.949, .495, .525, -1.638, 1.252)
+for z in (-1.602, -.664, .274):
+    box("Plane007", wood, -2.96, -2.936, .143, .478, z, z + .888)
+    box("Plane007", shadow, -2.937, -2.930, .432, .456, z + .34, z + .54, .003)
+
+box("Cylinder002", wood, -2.886, -2.143, .448, .483, -.344, .771, .019)
+for x in (-2.825, -2.23):
+    for z in (-.275, .702):
+        box("Cylinder002", shadow, x - .027, x + .027, FLOOR, .46, z - .038, z + .038)
+
+box("record_facing", shadow, 2.769, 3.256, FLOOR, .109, -.027, 1.927)
+box("record_facing", wood, 2.71, 3.309, .557, .580, -.11, 1.99)
+box("record_facing", wood, 3.266, 3.307, .104, .56, -.105, 1.982)
+for z in (-.105, .594, 1.935):
+    box("record_facing", wood, 2.716, 3.264, .103, .557, z, z + .047)
+box("record_facing", edge, 2.72, 3.267, .118, .14, -.058, .594)
+box("record_facing", edge, 2.72, 3.267, .118, .14, .641, 1.935)
+for z in (.68, 1.307):
+    box("record_facing", wood, 2.694, 2.73, .143, .54, z, z + .593, .004)
+    box("record_facing", shadow, 2.686, 2.697, .485, .506, z + .24, z + .351, .003)
+
+box("wall_right", wood, 3.201, 3.306, 1.025, 1.061, .05, 1.34, .003)
+box("wall_right", shadow, 3.199, 3.219, 1.058, 1.075, .055, 1.335, .002)
+box("wall_right", wood, 3.275, 3.314, 1.57, 1.611, -.047, 1.436, .004)
+box("wall_right", lamp, 3.283, 3.296, 1.567, 1.571, .017, 1.362, .001)
+
+box("desk_facing", wood, -1.11, 1.15, .751, .802, -2.444, -1.501, .012)
+box("desk_facing", shadow, -1.068, -.915, FLOOR, .105, -2.3, -1.676)
+box("desk_facing", wood, -1.096, -.887, .094, .752, -2.319, -1.654, .012)
+for y in (.107, .326, .549):
+    box("desk_facing", edge, -1.087, -.896, y, y + .194, -1.656, -1.632, .005)
+    box("desk_facing", shadow, -1.053, -.930, y + .146, y + .166, -1.633, -1.621, .003)
+
+parts = {}
 
 
-box(plaster, LEFT, RIGHT + .145, BASE, 2.7, BACK - .12, BACK)
-stepped_wall()
-box(oak, LEFT + .015, RIGHT - .012, BASE + .003, .4, BACK + .001, BACK + .025)
-box(oak, RIGHT - .026, RIGHT - .001, BASE + .003, .41, BACK + .032, FRONT - .015)
-box(brass, LEFT + .018, RIGHT - .033, .4, .419, BACK + .002, BACK + .025, .003)
+def root(name):
+    if name not in parts:
+        parts[name] = bpy.data.objects.new(name, None)
+        collection.objects.link(parts[name])
+    return parts[name]
 
-box(graphite, -1.93, .15, .52, 1.91, BACK + .001, BACK + .015)
-box(felt, .54, 2.78, 1.36, 2.44, BACK + .001, BACK + .012)
-for x in (.56, 1.33, 2.04, 2.745):
-    box(oak, x, x + .023, 1.385, 2.404, BACK + .013, BACK + .032, .004)
-box(oak, .556, 2.768, 2.408, 2.437, BACK + .013, BACK + .039, .003)
 
-box(felt, RIGHT - .018, RIGHT - .001, 1.49, 2.25, -1.22, .32)
-for i in range(29):
-    z = -1.19 + i * .052
-    box(oak, RIGHT - .03, RIGHT - .019, 1.515, 2.224, z, z + .027, .003)
-box(brass, RIGHT - .034, RIGHT - .002, 1.478, 1.494, -1.218, .318, .002)
-box(brass, RIGHT - .034, RIGHT - .002, 2.246, 2.262, -1.218, .318, .002)
-
-box(felt, RIGHT - .030, RIGHT - .001, 1.035, 1.625, .875, 1.975)
-box(oak, RIGHT - .052, RIGHT - .026, 1.618, 1.648, .875, 1.975, .004)
-box(oak, RIGHT - .127, RIGHT - .031, 1.042, 1.075, .900, 1.950)
-box(brass, RIGHT - .119, RIGHT - .108, 1.070, 1.091, .901, 1.949, .003)
-
-box(plaster, LEFT + .02, RIGHT - .014, 2.625, 2.7, BACK + .001, -1.44)
-box(graphite, LEFT + .04, RIGHT - .03, 2.606, 2.624, -1.493, -1.443, .003)
-box(light_strip, LEFT + .06, RIGHT - .05, 2.6, 2.605, -1.477, -1.456, .001)
-
-for mat, bm in batches.items():
+for (part, mat), bm in batches.items():
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-    data = bpy.data.meshes.new(mat.name)
+    data = bpy.data.meshes.new(part + " " + mat.name)
     bm.to_mesh(data)
     bm.free()
-    mesh = bpy.data.objects.new(mat.name, data)
+    mesh = bpy.data.objects.new(data.name, data)
     collection.objects.link(mesh)
+    mesh.parent = root(part)
     mesh.data.materials.append(mat)
 
 for name, xyz in (
-    ("acoustic_shell_sign", (RIGHT - .055, 1.858, -.454)),
-    ("acoustic_shell_mural", (RIGHT - .016, 1.60, -1.49)),
-    ("vinyl_wall_mount", (RIGHT - .043, 1.062, 1.425)),
+    ("acoustic_shell_sign", (3.301, 2.085, -.989)),
+    ("acoustic_shell_mural", (3.301, 1.49, -1.58)),
+    ("vinyl_wall_mount", (3.271, 1.061, .705)),
 ):
-    anchor = bpy.data.objects.new(name, None)
+    anchor = root(name)
     anchor.location = point(*xyz)
-    collection.objects.link(anchor)
 
 bpy.ops.wm.save_as_mainfile(filepath=source)
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_extras=True)

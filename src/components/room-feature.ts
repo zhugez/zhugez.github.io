@@ -46,7 +46,7 @@ export type RoomContext = {
   readonly scene: THREE.Scene;
   readonly world: THREE.Group;
   readonly model: THREE.Group;
-  readonly camera: THREE.OrthographicCamera;
+  readonly camera: THREE.OrthographicCamera | THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
   readonly base: URL;
   readonly accent: THREE.Color;

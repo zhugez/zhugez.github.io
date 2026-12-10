@@ -24,20 +24,20 @@ export const drawerFeature: FeatureFactory = (ctx) => {
     return mesh;
   };
 
-  const top = floor.max.y, cz = (floor.min.z + floor.max.z) / 2;
-  const inner = shell.max.x + 0.02;
-  put(new THREE.BoxGeometry(0.15, 0.014, 0.2), new THREE.MeshStandardMaterial({ color: 0x1d2440, roughness: 0.8 }), inner + 0.09, top + 0.007, cz - 0.05, 0.08);
-  put(new THREE.BoxGeometry(0.13, 0.002, 0.17), new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.9 }), inner + 0.09, top + 0.015, cz - 0.05, 0.08);
-  put(new THREE.CylinderGeometry(0.004, 0.004, 0.13, 8), new THREE.MeshStandardMaterial({ color: ctx.accent, roughness: 0.4 }), inner + 0.05, top + 0.005, cz + 0.08, 0.3, Math.PI / 2);
-  put(new THREE.TorusGeometry(0.025, 0.006, 6, 16), new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.7 }), inner + 0.15, top + 0.006, cz + 0.07, 0, Math.PI / 2);
+  const top = floor.max.y, cx = (floor.min.x + floor.max.x) / 2;
+  const inner = shell.min.z - 0.02, yaw = Math.PI / 2;
+  put(new THREE.BoxGeometry(0.15, 0.014, 0.2), new THREE.MeshStandardMaterial({ color: 0x1d2440, roughness: 0.8 }), cx - 0.05, top + 0.007, inner - 0.09, yaw + 0.08);
+  put(new THREE.BoxGeometry(0.13, 0.002, 0.17), new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.9 }), cx - 0.05, top + 0.015, inner - 0.09, yaw + 0.08);
+  put(new THREE.CylinderGeometry(0.004, 0.004, 0.13, 8), new THREE.MeshStandardMaterial({ color: ctx.accent, roughness: 0.4 }), cx + 0.08, top + 0.005, inner - 0.05, yaw + 0.3, Math.PI / 2);
+  put(new THREE.TorusGeometry(0.025, 0.006, 6, 16), new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.7 }), cx + 0.07, top + 0.006, inner - 0.15, yaw, Math.PI / 2);
 
-  const reach = put(new THREE.BoxGeometry(TRAVEL, shell.max.y - shell.min.y, shell.max.z - shell.min.z), new THREE.MeshBasicMaterial(), shell.min.x - TRAVEL / 2, (shell.min.y + shell.max.y) / 2, (shell.min.z + shell.max.z) / 2);
+  const reach = put(new THREE.BoxGeometry(shell.max.x - shell.min.x, shell.max.y - shell.min.y, TRAVEL), new THREE.MeshBasicMaterial(), cx, (shell.min.y + shell.max.y) / 2, shell.max.z + TRAVEL / 2);
   reach.visible = false;
   reach.raycast = () => {};
 
   const rest = drawer.position.clone();
   const origin = drawer.getWorldPosition(new THREE.Vector3());
-  const slide = drawer.parent.worldToLocal(origin.clone().add(new THREE.Vector3(-TRAVEL, 0, 0))).sub(drawer.parent.worldToLocal(origin.clone()));
+  const slide = drawer.parent.worldToLocal(origin.clone().add(new THREE.Vector3(0, 0, TRAVEL))).sub(drawer.parent.worldToLocal(origin.clone()));
   let open = false, t = 0;
 
   ctx.addTarget({

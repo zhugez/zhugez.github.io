@@ -42,7 +42,7 @@ export const ledsyncFeature: FeatureFactory = (ctx) => {
   zonePositions.forEach((p) => p && mid.add(p));
   mid.divideScalar(Math.max(1, zonePositions.filter(Boolean).length));
   const pathKey = (p: THREE.Vector3) => {
-    const a = Math.atan2(-(p.z - mid.z), -(p.y - mid.y));
+    const a = Math.atan2(-(p.x - mid.x), -(p.y - mid.y));
     return a < 0 ? a + 2 * Math.PI : a;
   };
   const pathOrder = zoneNames

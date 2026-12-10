@@ -12,7 +12,7 @@ export function createEntrance(floor: Object3D, room: Object3D, contact: Object3
   const selected = new Map<Object3D, number>();
   const split = new Set<Object3D>();
   for (const [stage, names] of [
-    [1, ['wall_art', 'Cube031', 'Cube032', 'Cube035', 'pegboard', 'decor_clock']],
+    [1, ['acoustic_shell', 'wall_art', 'Cube031', 'Cube032', 'Cube035', 'pegboard', 'decor_clock']],
     [3, ['turntable', 'vinyl_set', 'lg_24gs60f_b', 'keylab_essential_88_mk3', 'Plane002', 'skydimo_wall_glow']],
   ] as const) {
     for (const name of names) {
@@ -25,7 +25,7 @@ export function createEntrance(floor: Object3D, room: Object3D, contact: Object3
 
   const layers: Object3D[][] = [[floor], [], [], []];
   function collect(node: Object3D) {
-    if (!node.visible) return;
+    if (node === floor || !node.visible) return;
     const stage = selected.get(node);
     if (stage !== undefined) layers[stage].push(node);
     else if (split.has(node)) node.children.forEach(collect);

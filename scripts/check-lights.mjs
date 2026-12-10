@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Box3, Group, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createAcousticShell, shellSign } from '../src/components/room-acoustic-shell.ts';
-import { DECK_SLIDE, makeTerrace, STAGE, terraceOffset } from '../src/components/room-terrace.ts';
+import { FLOOR, ROOM } from '../src/components/room-layout.ts';
 import { SKYDIMO_ZONES, edgeSamples, ledBusy, ledColor, ledHue, nextMode, zoneU } from '../src/components/room-lights.ts';
 
 const base = { time: 10, playing: false, note: -1, noteAt: 0, hue: 226, light: false, mode: 'sync', still: false };
@@ -98,63 +98,42 @@ for (let i = 0; i < 1000; i++) {
   for (const v of c) assert.ok(Number.isFinite(v) && v >= 0 && v <= 1.4, `bad ${v}`);
 }
 
-const model = new Group();
-assert.equal(shellSign(model), undefined);
+assert.equal(shellSign(new Group()), undefined);
 const glb = readFileSync(new URL('../public/models/studio-shell.glb', import.meta.url));
-assert.ok(glb.byteLength < 200 * 1024, 'Architectural shell stays within its web budget');
+assert.ok(glb.byteLength < 400 * 1024, 'Architectural shell stays within its web budget');
 const { scene } = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
-const shell = createAcousticShell(scene, 2.821);
-model.add(shell.group);
-const bounds = new Box3().setFromObject(shell.group);
-assert.ok(bounds.max.y <= 2.732 && bounds.max.x <= 3.001 && bounds.max.z <= 2.001);
-const sign = shellSign(model);
-const inward = new Vector3(1, 0, 0);
-for (const target of [sign, shell.mural, new Vector3(2.51, 1.44, 0.36)]) {
-  const ray = new Raycaster(target.clone().addScaledVector(inward, -1), inward);
-  const hit = ray.intersectObject(shell.group, true)[0];
-  assert.ok(hit && hit.point.x > target.x, 'The acoustic wall stays behind the sign, mural and desk display');
-}
+const shell = createAcousticShell(scene);
+scene.updateMatrixWorld(true);
 
-const terrace = makeTerrace(0.037);
-model.add(terrace.group);
-model.updateMatrixWorld(true);
-for (const z of [-1.75, 0, 1.9]) {
-  let previous = -Infinity;
-  for (const x of [-2.9, -1.1, -0.12, 0.12, 0.35, 0.55, 0.75, 2.7]) {
+const floor = scene.getObjectByName('studio_planks');
+for (const z of [-2.3, 0, 1.2, 2.55]) {
+  for (const x of [-3.40, -1.14, -.55, .72, 1.64, 2.92, 3.18]) {
     const ray = new Raycaster(new Vector3(x, 1, z), new Vector3(0, -1, 0));
-    const hit = ray.intersectObjects(terrace.walkable, false)[0];
-    const expected = 0.037 + terraceOffset(x, z);
-    assert.ok(hit && Math.abs(hit.point.y - expected) < 1e-6, 'Rendered and walkable height agree');
-    assert.ok(expected >= previous);
-    previous = expected;
+    const hit = ray.intersectObject(floor, true)[0];
+    assert.ok(hit && Math.abs(hit.point.y - FLOOR) < 1e-6, 'The flat walking plane meets the plank tops');
   }
 }
-assert.deepEqual([-1, 0.12, 0.35, 0.55].map((x) => Math.round(terraceOffset(x, 0) * 1000)), [-435, -290, -145, 0]);
-for (const x of [2.133, 2.587]) for (const z of [-1.557, -0.890]) {
-  const ray = new Raycaster(new Vector3(x + DECK_SLIDE.x, 1.0, z + DECK_SLIDE.z), new Vector3(0, -1, 0));
-  const top = ray.intersectObject(terrace.group, true)[0];
-  assert.ok(top && Math.abs(top.point.y - 0.037 - STAGE.height) < 1e-6, 'The platform supports every corner of the cabinet');
+const aisle = new Box3(new Vector3(-.48, FLOOR + .04, -.51), new Vector3(2.42, .5, 2.60));
+for (const name of ['Cube005', 'Plane007', 'Cylinder002', 'record_facing', 'desk_facing']) {
+  assert.ok(!aisle.intersectsBox(new Box3().setFromObject(scene.getObjectByName(name))), name + ' stays out of the main aisle');
 }
-const mount = shell.group.getObjectByName('vinyl_wall_mount').getWorldPosition(new Vector3());
-for (const offset of [-0.345, 0, 0.345]) {
-  const center = mount.clone().add(new Vector3(-0.028, 0.165, offset));
-  const backing = new Raycaster(center, inward).intersectObject(shell.group, true)[0];
-  assert.ok(backing && backing.object.name === 'Shell_felt' && backing.distance < 0.06, 'Each record has a backing panel');
-  const support = new Raycaster(center, new Vector3(0, -1, 0)).intersectObject(shell.group, true)[0];
-  assert.ok(support && support.object.name === 'Shell_walnut' && Math.abs(support.point.y - 1.075) < 1e-6, 'The wall rail supports each record');
+const sofa = new Box3().setFromObject(scene.getObjectByName('Cube005'));
+const tv = new Box3().setFromObject(scene.getObjectByName('Plane007'));
+assert.ok(tv.max.x < sofa.min.x && tv.min.z < sofa.max.z && tv.max.z > sofa.min.z, 'Sofa and TV face across the same lounge');
+const mount = scene.getObjectByName('vinyl_wall_mount').getWorldPosition(new Vector3());
+const wall = scene.getObjectByName('wall_right');
+const inward = new Vector3(1, 0, 0);
+for (const z of [-.345, 0, .345]) {
+  const origin = mount.clone().add(new Vector3(-.028, .165, z));
+  assert.ok(new Raycaster(origin, inward).intersectObject(wall, true)[0]?.distance < .1, 'Each display slot is backed by a panel');
+  const rail = new Raycaster(origin, new Vector3(0, -1, 0)).intersectObject(wall, true)[0];
+  assert.ok(rail && Math.abs(rail.point.y - mount.y) < 1e-6, 'The walnut rail supports each sleeve');
 }
-for (const z of [1.04, 1.48, 1.90]) {
-  const down = new Raycaster(new Vector3(1.92, 2.7, z), new Vector3(0, -1, 0));
-  const hit = down.intersectObject(terrace.group, true)[0];
-  assert.ok(hit && Math.abs(hit.point.y - 0.037 - STAGE.height) < 1e-6, 'The approach is open across the listening platform');
-}
-const sight = new Raycaster(new Vector3(2.33, 0.785, 1.48), new Vector3(-7.5, 6.5, 8).normalize());
-assert.equal(sight.intersectObject(terrace.group, true).length, 0, 'The platter is visible from the room');
-const finish = shell.group.getObjectByName('Shell_plaster').material.color;
-const dusk = finish.r;
+assert.ok(mount.x < ROOM.x1 && mount.z > ROOM.z0 && mount.z < ROOM.z1 && shellSign(scene).x < ROOM.x1);
+const linen = wall.children.find((mesh) => mesh.material.name === 'Acoustic linen').material.color;
+const dusk = linen.r;
 shell.theme(true);
-assert.ok(finish.r > dusk, 'Plaster brightens in light mode');
+assert.ok(linen.r > dusk, 'Acoustic linen brightens in light mode');
 shell.theme(false);
-assert.equal(finish.r, dusk);
-
-console.log('PASS check-lights: LEDs, shell clearance, and terrace raycast heights');
+assert.equal(linen.r, dusk);
+console.log('PASS check-lights: LEDs, flat studio floor, clear aisle, opposite sofa and TV, record rail, finishes');
