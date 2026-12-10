@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Grid, rectDistance, step, type Rect } from './collide';
 import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
+import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
 import type { FeatureTarget, RoomContext, RoomFeature, VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
@@ -107,8 +108,6 @@ const ACTIVITY_LABEL: Record<Activity, string> = { piano: 'Play the piano', comp
 const OCCLUDERS = ['studio_chair', 'studio_desk', 'secondary_workstation', 'record_cabinet'];
 const ANIMATED = ['midi_tray', 'msi_display_lid', 'vinyl_record', 'platter', 'tonearm', 'c7_woofer_left', 'c7_woofer_right'];
 const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);
-// The video the legacy site played (props.music default).
-const TV_VIDEO = 'eCkMQraVsUA';
 const UP = new THREE.Vector3(0, 1, 0);
 const YAW = 0.45;
 const SPEED = 1.5;
@@ -224,7 +223,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     <button type="button" class="room-prompt" hidden></button>
     <div class="room-card" role="status" aria-live="polite"></div>
     <div class="room-screen" role="region" aria-label="Studio computer" hidden></div>
-    <div class="room-tv" hidden></div>
+    <div class="room-tv" role="region" aria-label="Studio TV" hidden></div>
     <div class="room-seat" role="group" aria-label="Seat controls" hidden></div>
     <div class="room-stick" aria-hidden="true"><span></span></div>`;
   const prompt = stage.querySelector<HTMLButtonElement>('.room-prompt')!;
@@ -688,21 +687,15 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     start();
   }
 
-  // The YouTube player is a DOM iframe pinned over the TV glass; WebGL cannot draw a cross-origin video.
+  // The TV app is DOM pinned over the TV glass; WebGL cannot draw a cross-origin video.
+  let tvApp: ReturnType<typeof createTvApp> | null = null;
   function syncYoutube() {
     const show = tvOn && activity === 'tv' && tvCorners.length > 0;
     if (show === !tvFrame.hidden) return;
     tvFrame.hidden = !show;
     delete tvFrame.dataset.key;
-    if (!show) { tvFrame.replaceChildren(); return; }
-    if (shared.vinyl) shared.deck?.toggle();
-    const frame = document.createElement('iframe');
-    frame.title = 'YouTube video on the studio TV';
-    frame.src = `https://www.youtube-nocookie.com/embed/${TV_VIDEO}?autoplay=1&playsinline=1&rel=0`;
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    tvFrame.append(frame);
+    tvApp?.dispose();
+    tvApp = show ? createTvApp(tvFrame, baseUrl, () => { if (shared.vinyl) shared.deck?.toggle(); }) : null;
   }
 
   function use(target: Target) {
@@ -1207,7 +1200,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (event.key === 'Tab' || (graphicsPaused && event.key !== 'Escape')) return;
     running = event.shiftKey;
     if (event.key === 'Escape' && screen.querySelector('[aria-expanded="true"]')) return;
-    if (event.key !== 'Escape' && (event.target as Element | null)?.closest?.('.room-screen')) {
+    if (event.key !== 'Escape' && (event.target as Element | null)?.closest?.('.room-screen,.room-tv')) {
       if (event.type === 'keydown') typedAt = performance.now();
       return;
     }
@@ -1264,7 +1257,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (target) walkTo(target);
   };
   const onWheel = (event: WheelEvent) => {
-    if ((event.target as Element).closest('.room-screen,.room-hud')) return;
+    if ((event.target as Element).closest('.room-screen,.room-tv,.room-hud')) return;
     event.preventDefault();
     zoomBy(Math.exp(-event.deltaY * 0.0015));
   };
