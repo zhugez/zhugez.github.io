@@ -1,12 +1,12 @@
 ---
 colors:
   site-accent: "#738ee8"
-  hud-dark: "#0a0f1f"
-  hud-light: "#f4f3fc"
-  hud-text: "#e8ebf5"
+  hud-dark: "#282828"
+  hud-light: "#f4f4f4"
+  hud-text: "#ffffff"
   hud-light-text: "#241f3a"
 rounded:
-  hud: 16px
+  hud: 20px
 components:
   studio-hud:
     backgroundColor: "{colors.hud-dark}"
@@ -30,7 +30,7 @@ The approved 808 reference supplies the room layout. The site controls the day a
 
 ## Colors
 
-A cobalt wall frames the workstation. A wine-red sofa sits on a honey oak floor, with dark walnut cabinets. The left wall is rose plaster; the record wall is warm sand. A warm, angled slot of light crosses the Adele rail and casts the shadows of the LPs. Day mode uses the lighter finish of each material. The acoustic absorbers use the active accent hue. The HUD uses the site tokens.
+A cobalt wall frames the workstation. A wine-red sofa sits on a honey oak floor, with dark walnut cabinets. The left wall is rose plaster; the record wall is warm sand. A warm, angled slot of light crosses the Adele rail and casts the shadows of the LPs. Day mode uses the lighter finish of each material. The acoustic absorbers use the active accent hue. The HUD uses neutral glass and borrows the site accent for focus and small indicators.
 
 ## Layout
 
@@ -42,6 +42,8 @@ The studio stands on a floating island, like a diorama: a mottled lawn over laye
 
 ## Components
 
-Use liquid glass on every explorer HUD surface, from **Walk around** and the top controls to the seat and vinyl HUDs, prompts, cards, joystick, and recovery dialog. The room stays visible through a 14px backdrop blur at 155% saturation. The site’s `--panel` tint is 64% opaque at dusk and 74% in daylight; backdrop brightness and a soft text halo preserve contrast. A thin lit rim, a soft top reflection, a faint accent glow, and layered shadows give the glass depth. Nested buttons and piano keys pick up the same tint without adding a second blur. Use solid themed surfaces without backdrop filtering or with reduced transparency, and Canvas/CanvasText in forced colors. Pressed controls change fill, never size, so hit targets stay 44px. A held piano key is also underlined. Reduced motion removes non-opacity transitions.
+Use neutral frosted glass on the explorer HUD: **Walk around**, navigation and help, seat and vinyl controls, prompts, cards, joystick, and recovery. A 24px blur at 170% saturation leaves the scene visible. Dusk glass layers 8% white over a mild black veil at 82% backdrop brightness; daylight uses 52% white at 105% brightness. A bright top and left rim, faint top sheen, inner glow, and soft offset shadows give the 20px panes depth. Pills stay fully rounded.
+
+Nested controls are 14px glass chips with their own rim and top highlight, not their own blur. Primary and selected controls use white frosted pills with dark ink and no halo. Use Hanken Grotesk, lighter-weight titles, and muted secondary text with a tight, contrasting text halo against the moving scene. Use solid neutral panes without backdrop filtering or with reduced transparency, and Canvas/CanvasText in forced colors. Pressed controls change fill, never size, so hit targets stay 44px. A held piano key is also underlined. Reduced motion removes non-opacity transitions.
 
 The **Walk around** button is available during assembly and skips directly to play. Reduced motion opens on the assembled room.
