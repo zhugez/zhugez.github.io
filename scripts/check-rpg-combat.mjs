@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { step } from '../src/components/collide.ts';
+import { createCombat, tick, TICK } from '../src/components/rpg/combat.ts';
+
+const origin = { x: 0, z: 0 };
+const bug = (id, x = 0, z = 0.7, hp = 2) => ({ id, x, z, hp });
+const world = {
+  move: (x, z, dx, dz) => [x + dx, z + dz],
+  losBlocked: () => false,
+  rng: (seed) => (Math.imul(seed, 1664525) + 1013904223) >>> 0,
+};
+const peaceful = { ...world, peaceful: true };
+const planted = { ...world, move: (x, z) => [x, z] };
+const eventsOf = (events, type) => events.filter((event) => event.type === type);
+
+function run(state, ticks, env = world, input = () => ({})) {
+  const frames = [];
+  for (let i = 1; i <= ticks; i++) {
+    const frame = tick(state, input(i), env);
+    state = frame.state;
+    frames.push(frame);
+  }
+  return { state, frames, events: frames.flatMap((frame) => frame.events) };
+}
+
+function windup(env = world, maxHp = 6) {
+  const result = run(createCombat({ ...origin, maxHp }, [bug('bug')]), 2, env);
+  assert.equal(result.frames[0].state.enemies[0].phase, 'approach');
+  assert.equal(result.state.enemies[0].phase, 'telegraph');
+  assert.equal(eventsOf(result.events, 'telegraph-start').length, 1);
+  return result;
+}
+
+{
+  const polarBug = (id, degrees, d) => {
+    const angle = degrees * Math.PI / 180;
+    return bug(id, Math.sin(angle) * d, Math.cos(angle) * d);
+  };
+  const start = createCombat(origin, [
+    polarBug('front', 35, 0.82), polarBug('edge', 61, 0.8), polarBug('tip', 0, 1.04),
+    polarBug('side', 75, 0.8), polarBug('behind', 180, 0.7), polarBug('far', 0, 1.06),
+  ]);
+  assert.equal(start.player.hp, 6);
+  const result = run(start, 13, peaceful, () => ({ attack: true }));
+  assert.deepEqual(eventsOf(result.events, 'hit').map(({ enemyId, swingId }) => [enemyId, swingId]), [
+    ['front', 1], ['edge', 1], ['tip', 1], ['front', 2], ['edge', 2], ['tip', 2],
+  ], 'arc includes circle edges and tips; overlapping each active tick still hits once per swing');
+  assert.equal(result.frames[11].state.player.swingId, 1);
+  assert.equal(result.frames[12].state.player.swingId, 2, '0.4-second attack recovery starts at the press');
+  assert.equal(eventsOf(result.events, 'miss').length, 0);
+  assert.equal(tick(createCombat(origin, [bug('east', 0.7, 0)]), { attack: true, facing: Math.PI / 2 }, peaceful).events[0].type, 'hit');
+}
+
+{
+  const start = createCombat(origin, [bug('third tick', 0, 1.46), bug('too late', 0, 1.6)]);
+  const result = run(start, 4, peaceful, (i) => i === 1 ? { attack: true } : { walk: { x: 0, z: 0.21 } });
+  assert.deepEqual(result.frames.map((frame) => eventsOf(frame.events, 'hit').map((event) => event.enemyId)), [[], [], ['third tick'], []]);
+  const miss = run(createCombat(origin, [bug('behind', 0, -0.7), bug('far', 0, 1.2)]), 4, peaceful, (i) => ({ attack: i === 1 }));
+  assert.deepEqual(miss.frames.map((frame) => eventsOf(frame.events, 'miss').length), [0, 0, 1, 0]);
+}
+
+{
+  const face = { facing: Math.PI / 2 };
+  const wall = { x0: 0.6, z0: -1, x1: 0.65, z1: 1 };
+  const area = { x0: -3, z0: -3, x1: 3, z1: 3 };
+  const blocked = {
+    ...peaceful,
+    move: (x, z, dx, dz) => step(x, z, dx, dz, 0.17, [wall], area),
+    losBlocked: (a, b) => Math.min(a.x, b.x) < wall.x0 && Math.max(a.x, b.x) > wall.x1,
+  };
+  const start = createCombat({ ...origin, ...face }, [bug('behind wall', 0.9, 0)]);
+  const result = run(start, 3, blocked, (i) => ({ attack: i === 1 }));
+  assert.equal(result.state.enemies[0].hp, 2);
+  assert.deepEqual(result.events, [{ type: 'miss', swingId: 1 }], 'LOS block prevents a valid arc hit');
+  const open = run(start, 25, peaceful, () => ({ dodge: true }));
+  assert.ok(open.frames[5].state.player.x < 0.8);
+  assert.ok(Math.abs(open.frames[6].state.player.x - 0.8) < 1e-9, 'dodge covers 0.8 units in seven ticks');
+  assert.equal(open.frames[23].state.player.x, open.frames[6].state.player.x);
+  assert.deepEqual(open.frames.map((frame, i) => eventsOf(frame.events, 'dodge').length ? i : -1).filter((i) => i !== -1), [0, 24]);
+  const stopped = run(start, 7, blocked, (i) => ({ dodge: i === 1 }));
+  const walked = run(start, 7, blocked, () => ({ walk: { x: 0.8 / 7, z: 0 } }));
+  assert.equal(stopped.state.player.x, walked.state.player.x, 'walk and dodge use the same collision');
+  assert.ok(stopped.state.player.x > 0.31 && stopped.state.player.x <= wall.x0 - 0.17, 'wall stops the dash at the footprint');
+}
+
+const telegraphTicks = Math.ceil(0.65 / TICK);
+assert.equal(TICK, 1 / 30);
+{
+  const { state, events } = windup();
+  const { area } = events.find((event) => event.type === 'telegraph-start');
+  const ready = run(state, telegraphTicks - 1, world, (i) => i === 1 ? { walk: { x: 0.65, z: 0 } } : {});
+  assert.equal(eventsOf(ready.events, 'telegraph-end').length, 0);
+  for (const frame of ready.frames) {
+    assert.equal(frame.state.enemies[0].phase, 'telegraph');
+    assert.deepEqual(frame.state.enemies[0].strikeArea, area, 'telegraph area does not track the player');
+  }
+  const strike = tick(ready.state, {}, world);
+  assert.equal(strike.state.enemies[0].phase, 'strike');
+  assert.deepEqual(strike.events, [{ type: 'telegraph-end', enemyId: 'bug' }]);
+  assert.equal(strike.state.player.hp, 6, 'stepping out of the static area avoids the strike');
+}
+
+{
+  const { state } = windup(planted);
+  for (let dodgeAge = 0; dodgeAge < 7; dodgeAge++) {
+    const result = run(state, telegraphTicks, planted, (i) => ({ dodge: i === telegraphTicks - dodgeAge }));
+    assert.equal(result.state.player.x, state.player.x);
+    assert.equal(result.state.player.z, state.player.z);
+    assert.equal(result.state.enemies[0].phase, 'strike');
+    assert.equal(result.state.player.hp, dodgeAge < 5 ? 6 : 5, `blocked dodge i-frames on strike at age ${dodgeAge}`);
+    if (dodgeAge === 0) assert.deepEqual(result.frames.at(-1).events.map((event) => event.type), ['dodge', 'telegraph-end']);
+  }
+}
+
+{
+  const enemies = [bug('a'), bug('b', 0.2, 0.7, 3), bug('c', -0.2, 0.7, 4)];
+  const start = createCombat(origin, enemies);
+  assert.deepEqual(start.enemies.map(({ hp }) => hp), [2, 3, 4]);
+  const fight = run(start, 70);
+  for (const { state, events } of fight.frames) {
+    assert.ok(state.enemies.filter((enemy) => enemy.phase === 'telegraph' || enemy.phase === 'strike').length <= 1);
+    assert.ok(eventsOf(events, 'telegraph-start').length <= 1);
+  }
+  const strikers = fight.frames.flatMap(({ state }, i) => state.enemies.filter(({ phase }) => phase === 'strike').map(({ id }) => ({ id, i })));
+  assert.deepEqual(strikers.map(({ id }) => id), ['a', 'b', 'c'], 'three bugs take turns striking');
+  assert.ok(strikers[1].i - strikers[0].i < 30);
+  assert.ok(strikers[2].i - strikers[0].i >= 30);
+  assert.deepEqual(eventsOf(fight.events, 'damage').map(({ enemyId, hp }) => [enemyId, hp]), [['a', 5], ['c', 4]], 'immunity is global');
+  assert.equal(fight.frames[strikers[0].i + 29].state.player.immunity, 1);
+  assert.equal(fight.frames[strikers[0].i + 30].state.player.immunity, 0, 'hit immunity expires after exactly one second');
+}
+
+{
+  const start = createCombat(origin, [bug('home', 0, 2)]);
+  const chasing = run(start, 12).state;
+  assert.ok(chasing.enemies[0].z < start.enemies[0].z);
+  assert.equal(chasing.enemies[0].phase, 'approach');
+  const escaped = tick(chasing, { walk: { x: 5, z: 0 } }, world);
+  assert.equal(escaped.state.enemies[0].phase, 'return');
+  const home = run(escaped.state, 20);
+  assert.equal(home.state.enemies[0].phase, 'idle');
+  assert.equal(home.state.enemies[0].z, start.enemies[0].z);
+  assert.equal(eventsOf(home.events, 'telegraph-start').length, 0);
+  const abandoned = tick(windup().state, { walk: { x: 5, z: 0 } }, world);
+  assert.deepEqual(abandoned.events, [{ type: 'telegraph-end', enemyId: 'bug' }], 'escaping leash cancels a pending strike');
+}
+
+{
+  const { state } = windup();
+  const ready = run(state, telegraphTicks - 1).state;
+  const staggered = tick(ready, { attack: true }, world);
+  assert.equal(staggered.state.enemies[0].phase, 'stagger');
+  assert.equal(staggered.state.enemies[0].hp, 1);
+  assert.equal(staggered.state.player.hp, 6);
+  assert.deepEqual(staggered.events.map((event) => event.type), ['hit', 'telegraph-end'], 'attack interrupts a strike on its due tick');
+  const waiting = run(staggered.state, 11, peaceful);
+  assert.equal(waiting.frames[4].state.enemies[0].phase, 'stagger');
+  const defeated = tick(waiting.state, { attack: true }, peaceful);
+  assert.equal(defeated.state.enemies[0].phase, 'dissolve');
+  assert.equal(defeated.state.enemies[0].hp, 0);
+  const fading = run(defeated.state, 11, peaceful);
+  assert.equal(fading.state.enemies.length, 1);
+  assert.equal(eventsOf(fading.events, 'enemy-cleared').length, 0);
+  const cleared = run(fading.state, 2, peaceful);
+  assert.equal(cleared.state.enemies.length, 0);
+  assert.deepEqual(cleared.events, [{ type: 'enemy-cleared', enemyId: 'bug', at: { x: 0, z: 0.7 } }]);
+}
+
+{
+  const passive = run(createCombat(origin, [bug('near'), bug('farther', 0, 2)]), 180, peaceful);
+  assert.ok(passive.state.enemies.every((enemy) => enemy.phase === 'idle'));
+  assert.deepEqual(passive.events, []);
+  const canceled = run(windup().state, 180, peaceful);
+  assert.deepEqual(canceled.events, [{ type: 'telegraph-end', enemyId: 'bug' }]);
+  assert.equal(canceled.state.player.hp, 6);
+}
+
+{
+  const ready = run(windup().state, telegraphTicks - 1).state;
+  const paused = run(ready, 60, world, () => ({ paused: true, walk: { x: 1, z: 0 }, attack: true, dodge: true }));
+  assert.strictEqual(paused.state, ready);
+  assert.deepEqual(paused.events, []);
+  const resumed = tick(paused.state, {}, world);
+  assert.deepEqual(resumed.events.map((event) => event.type), ['telegraph-end', 'damage'], 'resume consumes one tick, and no paused press is replayed');
+  assert.equal(resumed.state.player.x, ready.player.x);
+}
+
+{
+  const start = createCombat({ ...origin, maxHp: 9 }, [bug('bug')]);
+  assert.equal(start.player.maxHp, 9);
+  assert.equal(start.player.hp, 9);
+  const fight = run(createCombat(origin, [bug('bug')]), 350);
+  assert.deepEqual(eventsOf(fight.events, 'low-hp'), [{ type: 'low-hp', hp: 2 }]);
+  assert.deepEqual(eventsOf(fight.events, 'ko'), [{ type: 'ko' }]);
+  assert.equal(fight.state.player.hp, 0);
+  assert.deepEqual(eventsOf(fight.events, 'damage').map(({ hp }) => hp), [5, 4, 3, 2, 1, 0]);
+  const after = tick(fight.state, { dodge: true, attack: true }, world);
+  assert.strictEqual(after.state, fight.state, 'caller owns respawn');
+  assert.deepEqual(after.events, []);
+}
+
+{
+  const replay = (seed) => run(createCombat(origin, [bug('bug')], seed), 140, world, (i) => ({ dodge: i === 80, attack: i === 110 }));
+  const replayA = replay(123);
+  assert.deepEqual(replayA, replay(123));
+  const recoveryTicks = (result) => result.frames.find(({ state }) => state.enemies[0].phase === 'recover').state.enemies[0].ticks;
+  assert.notEqual(recoveryTicks(replayA), recoveryTicks(replay(987654321)), 'injected RNG affects recovery');
+  const start = createCombat(origin, [bug('bug')]);
+  const snapshot = structuredClone(start);
+  tick(start, { walk: { x: 0, z: 0.1 }, attack: true }, world);
+  assert.deepEqual(start, snapshot, 'tick does not mutate its input state');
+}
+
+console.log('PASS: RPG combat arc, swing timing, LOS, dodge, i-frames, global immunity, telegraphs, strike turns, leash, stagger, clearing, peaceful, pause, KO and seeded replay.');

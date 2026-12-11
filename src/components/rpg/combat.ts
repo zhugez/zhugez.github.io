@@ -1,0 +1,244 @@
+export const TICK = 1 / 30;
+
+const ATTACK_REACH = 0.85;
+const ARC_COS = Math.cos(50 * Math.PI / 180);
+const ARC_SIN = Math.sin(50 * Math.PI / 180);
+const ATTACK_ACTIVE = 3;
+const ATTACK_COOLDOWN = Math.round(0.4 / TICK);
+const DODGE_TICKS = Math.round(0.23 / TICK);
+const DODGE_STEP = 0.8 / DODGE_TICKS;
+const DODGE_IFRAMES = Math.round(0.17 / TICK);
+const DODGE_COOLDOWN = Math.round(0.8 / TICK);
+const HIT_IMMUNITY = Math.round(1 / TICK);
+const TELEGRAPH_TICKS = Math.ceil(0.65 / TICK);
+const STAGGER_TICKS = 6;
+const DISSOLVE_TICKS = 12;
+const PLAYER_RADIUS = 0.17;
+const BUG_RADIUS = 0.2;
+const BUG_AGGRO = 3;
+const BUG_LEASH = 4;
+const BUG_SPEED = 1.1;
+const BUG_STRIKE_REACH = 0.85;
+const BUG_STRIKE_RADIUS = 0.43;
+
+export type Point = { x: number; z: number };
+export type StrikeArea = Point & { radius: number };
+export type BugSpawn = Point & { id: string; hp: number };
+export type BugPhase = 'idle' | 'approach' | 'telegraph' | 'strike' | 'recover' | 'stagger' | 'return' | 'dissolve';
+
+type Bug = BugSpawn & {
+  kind: 'bug';
+  home: Point;
+  phase: BugPhase;
+  ticks: number;
+  lastSwing: number;
+  strikeArea?: StrikeArea;
+};
+
+type Player = Point & {
+  hp: number;
+  maxHp: number;
+  facing: number;
+  swingId: number;
+  swingFacing: number;
+  swingHit: boolean;
+  attackCooldown: number;
+  dodgeFacing: number;
+  dodgeTicks: number;
+  dodgeCooldown: number;
+  immunity: number;
+};
+
+export type CombatState = { player: Player; enemies: readonly Bug[]; seed: number };
+
+export type CombatInput = {
+  // Walk displacement for this tick in world space. Facing is radians from +z towards +x.
+  walk?: Point;
+  facing?: number;
+  // One-tick press edges, not held buttons. The caller discards queued edges on pause.
+  attack?: boolean;
+  dodge?: boolean;
+  paused?: boolean;
+};
+
+export type CombatWorld = {
+  move(x: number, z: number, dx: number, dz: number): readonly [number, number];
+  losBlocked(a: Point, b: Point): boolean;
+  // Pure PRNG step: return the next uint32 seed. Sampled when a bug enters recovery.
+  rng(seed: number): number;
+  peaceful?: boolean;
+};
+
+export type CombatEvent =
+  | { type: 'hit'; enemyId: string; swingId: number; hp: number; at: Point }
+  | { type: 'miss'; swingId: number }
+  | { type: 'telegraph-start'; enemyId: string; area: StrikeArea }
+  | { type: 'telegraph-end'; enemyId: string }
+  | { type: 'dodge' }
+  | { type: 'damage'; enemyId: string; hp: number }
+  | { type: 'enemy-cleared'; enemyId: string; at: Point }
+  | { type: 'ko' }
+  | { type: 'low-hp'; hp: number };
+
+export function createCombat(
+  { x, z, maxHp = 6, facing = 0 }: Point & { maxHp?: number; facing?: number },
+  spawns: readonly BugSpawn[] = [],
+  seed = 0,
+): CombatState {
+  return {
+    player: {
+      x, z, hp: maxHp, maxHp, facing, swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
+      dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
+    },
+    enemies: spawns.map((spawn) => ({ ...spawn, kind: 'bug', home: { x: spawn.x, z: spawn.z }, phase: 'idle', ticks: 0, lastSwing: 0 })),
+    seed,
+  };
+}
+
+const down = (ticks: number) => Math.max(0, ticks - 1);
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function inAttackArc(player: Player, enemy: Bug) {
+  const dx = enemy.x - player.x, dz = enemy.z - player.z;
+  const d = Math.hypot(dx, dz);
+  if (d <= BUG_RADIUS) return true;
+  if (d > ATTACK_REACH + BUG_RADIUS) return false;
+  const sin = Math.sin(player.swingFacing), cos = Math.cos(player.swingFacing);
+  const forward = dx * sin + dz * cos;
+  if (forward >= d * ARC_COS) return true;
+  // Outside the angle, test the circle against the closest point on the sector's straight edge.
+  const side = Math.abs(dx * cos - dz * sin);
+  const along = Math.max(0, Math.min(ATTACK_REACH, forward * ARC_COS + side * ARC_SIN));
+  return Math.hypot(forward - along * ARC_COS, side - along * ARC_SIN) <= BUG_RADIUS;
+}
+
+function setPhase(enemy: Bug, phase: BugPhase, events: CombatEvent[], ticks = 0) {
+  if (enemy.phase === 'telegraph') events.push({ type: 'telegraph-end', enemyId: enemy.id });
+  enemy.phase = phase;
+  enemy.ticks = ticks;
+  if (phase !== 'strike') enemy.strikeArea = undefined;
+}
+
+function move(point: Point, world: CombatWorld, dx: number, dz: number) {
+  [point.x, point.z] = world.move(point.x, point.z, dx, dz);
+}
+
+function approach(enemy: Bug, target: Point, world: CombatWorld) {
+  const d = distance(enemy, target);
+  if (d > 0) {
+    const scale = Math.min(1, BUG_SPEED * TICK / d);
+    move(enemy, world, (target.x - enemy.x) * scale, (target.z - enemy.z) * scale);
+  }
+}
+
+export function tick(state: CombatState, input: CombatInput, world: CombatWorld): { state: CombatState; events: CombatEvent[] } {
+  const events: CombatEvent[] = [];
+  if (input.paused || state.player.hp <= 0) return { state, events };
+
+  const player = { ...state.player };
+  const enemies = state.enemies.map((enemy) => ({ ...enemy, ticks: down(enemy.ticks) }));
+  let seed = state.seed;
+  player.attackCooldown = down(player.attackCooldown);
+  player.dodgeCooldown = down(player.dodgeCooldown);
+  player.immunity = down(player.immunity);
+
+  const walk = input.walk;
+  const walking = walk && (walk.x !== 0 || walk.z !== 0);
+  if (!player.dodgeTicks) player.facing = input.facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
+  if (input.dodge && !player.dodgeCooldown) {
+    player.dodgeFacing = walking ? Math.atan2(walk.x, walk.z) : player.facing;
+    player.dodgeCooldown = DODGE_COOLDOWN;
+    player.dodgeTicks = DODGE_TICKS;
+    events.push({ type: 'dodge' });
+  }
+  const dodging = player.dodgeTicks > 0;
+  const invulnerable = player.dodgeTicks > DODGE_TICKS - DODGE_IFRAMES;
+  if (dodging) {
+    move(player, world, Math.sin(player.dodgeFacing) * DODGE_STEP, Math.cos(player.dodgeFacing) * DODGE_STEP);
+    player.dodgeTicks--;
+  } else if (walking) {
+    move(player, world, walk.x, walk.z);
+  }
+
+  if (input.attack && !player.attackCooldown && !dodging) {
+    player.attackCooldown = ATTACK_COOLDOWN;
+    player.swingId++;
+    player.swingFacing = player.facing;
+    player.swingHit = false;
+  }
+  const lastActive = ATTACK_COOLDOWN - ATTACK_ACTIVE + 1;
+  if (player.attackCooldown >= lastActive) {
+    for (const enemy of enemies) {
+      if (enemy.hp <= 0 || enemy.lastSwing === player.swingId || !inAttackArc(player, enemy) || world.losBlocked(player, enemy)) continue;
+      enemy.lastSwing = player.swingId;
+      enemy.hp--;
+      player.swingHit = true;
+      events.push({ type: 'hit', enemyId: enemy.id, swingId: player.swingId, hp: enemy.hp, at: { x: enemy.x, z: enemy.z } });
+      if (enemy.hp === 0) setPhase(enemy, 'dissolve', events, DISSOLVE_TICKS);
+      else setPhase(enemy, 'stagger', events, STAGGER_TICKS);
+    }
+    if (player.attackCooldown === lastActive && !player.swingHit) events.push({ type: 'miss', swingId: player.swingId });
+  }
+
+  let strikeSlotOccupied = enemies.some((enemy) => enemy.phase === 'telegraph' || enemy.phase === 'strike');
+  const remaining = enemies.filter((enemy) => {
+    if (enemy.phase === 'dissolve') {
+      if (enemy.ticks) return true;
+      events.push({ type: 'enemy-cleared', enemyId: enemy.id, at: { x: enemy.x, z: enemy.z } });
+      return false;
+    }
+    if (enemy.phase === 'stagger') {
+      if (enemy.ticks) return true;
+      setPhase(enemy, 'approach', events);
+    }
+    const leashed = distance(player, enemy.home) > BUG_LEASH;
+    if (enemy.phase === 'return' || world.peaceful || leashed) {
+      if (enemy.phase !== 'idle' && enemy.phase !== 'return') setPhase(enemy, 'return', events);
+      if (enemy.phase === 'return') {
+        approach(enemy, enemy.home, world);
+        if (distance(enemy, enemy.home) < 1e-6) setPhase(enemy, 'idle', events);
+      }
+      return true;
+    }
+
+    const d = distance(player, enemy);
+    switch (enemy.phase) {
+      case 'idle':
+        if (d <= BUG_AGGRO) setPhase(enemy, 'approach', events);
+        break;
+      case 'approach':
+        if (d > BUG_STRIKE_REACH || world.losBlocked(enemy, player)) approach(enemy, player, world);
+        else if (!strikeSlotOccupied) {
+          setPhase(enemy, 'telegraph', events, TELEGRAPH_TICKS);
+          const area = { x: player.x, z: player.z, radius: BUG_STRIKE_RADIUS };
+          enemy.strikeArea = area;
+          strikeSlotOccupied = true;
+          events.push({ type: 'telegraph-start', enemyId: enemy.id, area: { ...area } });
+        }
+        break;
+      case 'telegraph':
+        if (!enemy.ticks) {
+          setPhase(enemy, 'strike', events);
+          const area = enemy.strikeArea!;
+          if (!invulnerable && !player.immunity && distance(player, area) <= area.radius + PLAYER_RADIUS && !world.losBlocked(enemy, player)) {
+            player.hp--;
+            player.immunity = HIT_IMMUNITY;
+            events.push({ type: 'damage', enemyId: enemy.id, hp: player.hp });
+            if (!player.hp) events.push({ type: 'ko' });
+            else if (player.hp === Math.max(1, Math.floor(player.maxHp / 3))) events.push({ type: 'low-hp', hp: player.hp });
+          }
+        }
+        break;
+      case 'strike':
+        seed = world.rng(seed) >>> 0;
+        setPhase(enemy, 'recover', events, 24 + Math.floor(seed / 0x100000000 * 7));
+        break;
+      case 'recover':
+        if (!enemy.ticks) setPhase(enemy, 'approach', events);
+        break;
+    }
+    return true;
+  });
+
+  return { state: { player, enemies: remaining, seed }, events };
+}
