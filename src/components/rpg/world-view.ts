@@ -30,6 +30,10 @@ const GROUND: Record<Biome, string[]> = {
 const PINES = ['#2d6a52', '#3a7d5c', '#245a47', '#4a8a5f'], LEAVES = ['#4f8f4a', '#5f9e4e', '#3f7d45'], ROCKS = ['#8f8a90', '#77727c', '#a29c9a'];
 const PETALS = ['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], REEDS = ['#8a9a55', '#a3a862', '#6f8a4e'];
 const BARK = '#5a3c2a', WOOD = '#9a6b45', PLANK = '#c9a56e', STONE = '#a19c92', DARK = '#3a3d52', PATH = '#d8c9a3';
+/** Night on the mainland: how far the tint of the garden goes toward its night sky, and where the fog begins. The open ground has no shade under it as the island has, and under the lights of the studio it reads as day without this. */
+const NIGHT = { dim: 0.6, fog: 11 };
+/** Where the fog begins by day: past the character, which stands 11 from the play camera of room.ts. */
+const DAY_FOG = 15;
 const pick = (list: string[], tone: number) => list[Math.floor(tone * list.length) % list.length];
 
 function describe(seed: number, chunk: ChunkDescriptor) {
@@ -71,9 +75,12 @@ export function createWorldView(seed: number) {
   // One material for everything solid: the theme tints it, as it tints the garden.
   const matte = keep(new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }));
   const water = keep(new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.3, envMapIntensity: 2.2 }));
+  // Window panes and the lamp of the lighthouse: lit by nothing, so by night they glow in the colour of the garden lanterns.
   const lamp = keep(new THREE.MeshBasicMaterial({ toneMapped: false }));
+  // Warm light on the ground by night. The falloff is in the vertex colours of a disc, so there is no texture and this module still runs without a document.
+  const glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
   /** Distance fog toward the sky, for the scene the group is in. The distances are for the play camera of room.ts: clear around the character, the colour of the sky where the loaded ground ends. */
-  const fog = new THREE.Fog(0, 15, 25);
+  const fog = new THREE.Fog(0, DAY_FOG, 25);
 
   function pack(items: Item[]): Part {
     const matrices = new Float32Array(items.length * 16), colors = new Float32Array(items.length * 3);
@@ -140,10 +147,15 @@ export function createWorldView(seed: number) {
 
   // The authored places: the trail, a sign, three buildings and a bench at each. They are few and they never move, so they are built once.
   // The play camera sees the low-z side of everything here (mainland.ts mirrors z into the scene), so fronts, doors and notices are on low z and bench backs on high z.
-  const boxes: Item[] = [], roofs: Item[] = [];
+  const boxes: Item[] = [], roofs: Item[] = [], panes: Item[] = [], pools: Item[] = [];
   const unit = keep(new THREE.BoxGeometry(1, 1, 1));
   const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string) => { boxes.push({ x, y, z, sx, sy, sz, color }); };
   const roof = (x: number, y: number, z: number, w: number, h: number, d: number, color: string) => { roofs.push({ x, y, z, sx: w / Math.SQRT2, sy: h, sz: d / Math.SQRT2, color }); };
+  /** A lit pane, and the light it throws: a disc of radius reach, on the ground in front of it unless lift says otherwise. */
+  const pane = (x: number, y: number, z: number, sx: number, sy: number, sz: number, reach: number, lift = 0.012) => {
+    panes.push({ x, y, z, sx, sy, sz, color: '#ffffff' });
+    pools.push({ x, y: lift, z: lift > 1 ? z : z - reach * 0.55, sx: reach, sy: 1, sz: reach, color: '#ffffff' });
+  };
   /** Pick bounds of an interaction: never drawn, but a click and a walk can aim at them. */
   const marks: Record<string, THREE.Object3D> = {};
   function mark(id: string, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
@@ -155,7 +167,7 @@ export function createWorldView(seed: number) {
     group.add(mesh);
     marks[id] = mesh;
   }
-  // ponytail: a bench is drawn behind its rest spot and is not solid, because world.ts keeps the spot and the ground around it open. Give it a footprint there if walking through the seat shows.
+  // A bench is drawn behind its rest spot. Its collider is benchSolid in world.ts: move the two together.
   function bench(id: string, spot: Point) {
     const z = spot.z + 0.45;
     box(spot.x, 0.4, z, 1, 0.05, 0.4, WOOD);
@@ -187,11 +199,14 @@ export function createWorldView(seed: number) {
       box(x - 1.9, 1.45, f.z0 - 0.03, 1.4, 1, 0.08, PLANK);
       box(x - 1.9, 1.45, f.z0 - 0.06, 1.2, 0.8, 0.06, '#7d97ec');
       front(id, x, interact.x + 0.3, f.z0, '#f2c6d8');
+      pane(x, 2.02, f.z0 - 0.03, 0.9, 0.36, 0.06, 1.7);
+      pane(x + 2.55, 1.45, f.z0 - 0.03, 0.5, 0.8, 0.06, 1.1);
     } else if (id === 'workshop') {
       box(x, 1.1, z, w, 2.2, d, '#a9744a');
       roof(x, 2.2, z, w + 0.6, 1.5, d + 0.6, '#8c3f33');
       box(x + 1.6, 3, z + 1, 0.5, 1.2, 0.5, '#7b4a3f');
       front(id, x, interact.x + 0.3, f.z0, '#e6d7b0');
+      pane(x - 1.8, 1.3, f.z0 - 0.03, 1.1, 0.8, 0.06, 1.6);
     } else {
       box(x, 0.3, z, w, 0.6, d, STONE);
       box(x, 1.7, z, 2, 2.2, 2, '#f1efe8');
@@ -203,21 +218,28 @@ export function createWorldView(seed: number) {
       box(interact.x + 0.2, 0.45, f.z0 - 0.15, 0.08, 0.9, 0.08, DARK);
       box(interact.x + 0.2, 1, f.z0 - 0.15, 0.42, 0.3, 0.3, '#4f6fd0');
       mark(id, interact.x + 0.2, 0.7, f.z0 - 0.2, 0.9, 1.4, 0.5);
-      const light = new THREE.Mesh(unit, lamp);
-      light.position.set(x, 5.2, z);
-      light.scale.set(1, 0.76, 1);
-      group.add(light);
+      pane(x, 4, z - 0.82, 0.4, 0.6, 0.06, 1.5);
+      // The lamp, and its halo level with it: the play camera looks down on both.
+      pane(x, 5.2, z, 1, 0.76, 1, 2.6, 5.2);
     }
   }
-  const fixed = (geometry: THREE.BufferGeometry, items: Item[]) => {
-    const part = pack(items), mesh = new THREE.InstancedMesh(keep(geometry), matte, items.length);
+  const fixed = (geometry: THREE.BufferGeometry, items: Item[], material: THREE.Material = matte) => {
+    const part = pack(items), mesh = new THREE.InstancedMesh(keep(geometry), material, items.length);
     mesh.instanceMatrix.array.set(part.matrices);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(part.colors, 3);
     mesh.frustumCulled = false;
     group.add(mesh);
+    return mesh;
   };
   fixed(unit, boxes);
   fixed(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), roofs);
+  fixed(unit, panes, lamp);
+  // The middle of the disc is the first vertex: it holds the warmth of a lantern, and the rim holds none.
+  const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), warmth = new Float32Array(disc.getAttribute('position').count * 3);
+  color.set(PALETTE.dark.bulb).multiplyScalar(0.42).toArray(warmth);
+  disc.setAttribute('color', new THREE.BufferAttribute(warmth, 3));
+  const glows = fixed(disc, pools, glow);
+  glows.name = 'rpg_glow';
 
   return {
     group,
@@ -237,9 +259,12 @@ export function createWorldView(seed: number) {
     theme(light: boolean) {
       const palette = PALETTE[light ? 'light' : 'dark'];
       matte.color.set(palette.tint);
+      if (!light) matte.color.lerp(color.set(palette.sky[1]), NIGHT.dim);
       water.color.set(palette.water);
       lamp.color.set(palette.bulb);
       fog.color.set(palette.sky[1]);
+      fog.near = light ? DAY_FOG : NIGHT.fog;
+      glows.visible = !light;
     },
 
     stats() {

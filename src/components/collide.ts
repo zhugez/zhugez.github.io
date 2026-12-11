@@ -17,7 +17,9 @@ export function hits(x: number, z: number, r: number, rects: Rect[], area: Rect,
   return rects.some((b) => rectDistance(x, z, b) < r);
 }
 
+/** Moves by (dx, dz) in substeps of half a radius and slides along what is in the way. A radius that is not positive and finite, or a move that is not finite, has no substep to take: the start comes back unchanged. */
 export function step(x: number, z: number, dx: number, dz: number, r: number, rects: Rect[], area: Rect, solid?: Solid): [number, number] {
+  if (!(r > 0 && Number.isFinite(r) && Number.isFinite(dx) && Number.isFinite(dz))) return [x, z];
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (r * 0.5)));
   const sx = dx / n, sz = dz / n;
   for (let i = 0; i < n; i++) {
@@ -98,7 +100,8 @@ export class Grid {
   }
 }
 
-function push(heap: [number, number][], item: [number, number]) {
+/** A binary heap of [cost, cell], cheapest first. */
+export function push(heap: [number, number][], item: [number, number]) {
   heap.push(item);
   for (let i = heap.length - 1; i > 0;) {
     const p = (i - 1) >> 1;
@@ -108,7 +111,7 @@ function push(heap: [number, number][], item: [number, number]) {
   }
 }
 
-function pop(heap: [number, number][]) {
+export function pop(heap: [number, number][]) {
   const top = heap[0], last = heap.pop()!;
   if (heap.length) {
     heap[0] = last;

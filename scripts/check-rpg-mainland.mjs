@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as THREE from 'three';
 import { rectDistance } from '../src/components/collide.ts';
-import { BENCH_REST, SIGN, SIGN_SPOT, gardenLayout, gardenSolids } from '../src/components/feature-garden.ts';
+import { BENCH_REST, PALETTE, SIGN, SIGN_SPOT, gardenLayout, gardenSolids } from '../src/components/feature-garden.ts';
 import { lazyFeature } from '../src/components/room-feature.ts';
 import { FLOOR } from '../src/components/room-layout.ts';
 import { RADIUS, REACH, createNavigation } from '../src/components/room-navigation.ts';
 import { createMainland } from '../src/components/rpg/mainland.ts';
 import { SAVE_KEY, decode, openProgress } from '../src/components/rpg/progress.ts';
-import { CHUNK, LANDMARKS, MAX_PROPS, World, chunkOf } from '../src/components/rpg/world.ts';
+import { CHUNK, LANDMARKS, MAX_PROPS, World, benchSolid, chunkOf } from '../src/components/rpg/world.ts';
 
 const landmark = (id) => LANDMARKS.find((entry) => entry.id === id);
 // The mainland mirrors z into the scene (rpg/mainland.ts): the character at scene (x, z) stands on World (x, -z).
@@ -67,7 +67,25 @@ assert.equal(nav.travel(bare, ...scenePoint(entrance)), true, 'Once the collisio
 assert.equal(nav.travel(bare, ...scenePoint({ x: 8, z: 6 })), false, 'There is no crossing into the return sign');
 assert.equal(nav.travel(null, 0, 99), false, 'There is no crossing back to a spot off the island');
 assert.equal(nav.away, true, 'A refused crossing back leaves the character on the mainland');
+// A route that the land answers some frames later: the walk has begun, the character waits, and the answer is walked
+const answers = [];
+const slow = { height: 0, reach: CHUNK, blocked: () => false, step: (x, z, dx, dz) => [x + dx, z + dz], path: (...ends) => { answers.push({ ends, route: undefined }); return answers.at(-1); } };
+assert.equal(nav.travel(slow, 0, 0), true);
+assert.equal(nav.routeToPoint(40, 0), true, 'A route that is still being searched for is a walk that has begun');
+assert.deepEqual([answers.length, answers[0].ends, nav.routing, nav.leg(0.05), nav.x], [1, [0, 0, 40, 0], true, null, 0], 'The character waits where it stands while the land searches');
+answers[0].route = null;
+assert.deepEqual([nav.leg(0.05), answers.length, answers[1].ends, nav.routing], [null, 2, [0, 0, 12, 0], true], 'A search that finds no way goes on to a shorter reach');
+answers[1].route = [[4, 0], [12, 0]];
+stroll();
+assert.deepEqual([Math.round(nav.x), answers.length, answers[2].ends.map(Math.round), nav.routing], [12, 3, [12, 0, 40, 0], true], 'The answer is walked to its end, and the next hop is asked for there');
+for (let i = 0; i < 4; i++) { answers.at(-1).route = null; nav.leg(0.05); }
+assert.deepEqual([answers.length, nav.routing, nav.leg(0.05)?.[0]], [6, true, 1], 'With no reach left the walk heads straight for the goal, like any hop that finds no way');
+assert.equal(nav.routeToPoint(40, 5), true);
+nav.cancel();
+assert.equal(nav.routing, false, 'A cancelled walk does not wait for its answer');
+assert.equal(nav.routeToPoint(40, 5), true);
 assert.equal(nav.travel(null, ...before), true);
+assert.equal(nav.routing, false, 'A crossing ends a walk that still waits for its answer');
 
 state.exploring = false;
 assert.equal(mainland.cross(), false, 'Outside play mode the crossing is refused');
@@ -85,6 +103,23 @@ assert.deepEqual(labels(), MAINLAND, 'The mainland has its sign, three landmarks
 assert.ok(state.targets.every((target) => target.mainland && target.at && target.object.visible === false), 'Each is a mainland target with a spot to stand on and pick bounds that are never drawn');
 assert.equal(mainland.cross(), true);
 assert.deepEqual(labels(), MAINLAND, 'Crossing again while there adds nothing twice');
+
+// The theme: night on the mainland as on the island, and day when the page turns light
+const glow = mainland.view.group.getObjectByName('rpg_glow'), ground = mainland.view.group.children.find((node) => node instanceof THREE.InstancedMesh).material;
+const hex = (color) => '#' + color.getHexString(), luma = (color) => 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+const panes = mainland.view.group.children.find((node) => node instanceof THREE.InstancedMesh && node.material instanceof THREE.MeshBasicMaterial && node !== glow);
+const gardenNight = luma(new THREE.Color(PALETTE.dark.tint));
+assert.ok(glow.visible && glow.count === panes.count && panes.count >= 5, 'By night every lit pane throws its light, and each landmark building has one');
+assert.deepEqual([hex(mainland.view.fog.color), hex(panes.material.color)], [PALETTE.dark.sky[1], PALETTE.dark.bulb], 'The fog is the night sky of the garden and the panes its lanterns');
+assert.ok(luma(ground.color) < gardenNight * 0.5 && ground.color.b > ground.color.g && ground.color.g > ground.color.r, `By night the land is less than half as bright as the tint of the garden, and blue, got ${hex(ground.color)}`);
+const nightFog = mainland.view.fog.near;
+state.light = true;
+mainland.frame();
+assert.deepEqual([glow.visible, hex(ground.color), hex(mainland.view.fog.color), hex(panes.material.color)], [false, PALETTE.light.tint, PALETTE.light.sky[1], PALETTE.light.bulb], 'By day there is no glow and the land has the colours of the day garden');
+assert.ok(mainland.view.fog.near > nightFog, 'The night fog begins nearer than the fog of the day');
+state.light = false;
+mainland.frame();
+assert.ok(glow.visible && luma(ground.color) < gardenNight * 0.5, 'and night comes back with the theme');
 for (const target of state.targets) {
   const box = new THREE.Box3().setFromObject(target.object), rect = { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z };
   assert.ok(!box.isEmpty() && rectDistance(target.at.x, target.at.z, rect) < REACH - 0.3, `${target.label}: the prompt shows at its spot whichever way the character faces`);
@@ -160,8 +195,14 @@ assert.ok(budget.draws <= 10, `The mainland draws in at most 10 calls, got ${bud
 assert.ok(budget.instances <= 9 * (16 + MAX_PROPS * 8 + 2) + 200, `Instances stay within the pools, got ${budget.instances}`);
 assert.ok(budget.triangles <= 60000, `The mainland stays under 60,000 triangles, got ${budget.triangles}`);
 
-// A bench on the mainland: rest, save, exit from there, resume there
+// A bench on the mainland: solid behind its rest spot, then rest, save, exit from there, resume there
 goTo('Gallery bench');
+const seat = benchSolid(landmark('gallery').bench), behind = [nav.x, -(seat.z0 + seat.z1) / 2];
+assert.ok(Math.abs(new THREE.Box3().setFromObject(state.targets.find((target) => target.label === 'Gallery bench').object).getCenter(new THREE.Vector3()).z - behind[1]) < 1e-9, 'The collider of the bench is where the bench is drawn');
+assert.equal(nav.warp(...behind), false, 'Nobody stands in the seat');
+nav.move(0, behind[1] - nav.z);
+assert.ok(Math.abs(nav.z - (-seat.z0 + RADIUS)) < 0.02 && nav.x === behind[0], `A walk into the bench stops at its front edge, got ${nav.z}`);
+assert.equal(nav.warp(...scenePoint(landmark('gallery').bench)), true, 'and the rest spot in front of it is free');
 assert.equal(use('Gallery bench'), 'Rested gallery');
 assert.equal(decode(disk.text).save.bench, 'gallery', 'A rest at a landmark bench is saved');
 const rpg = lazyFeature();
@@ -227,4 +268,4 @@ assert.ok(body('function pickAt(').includes('here(target)') && body('function up
 assert.ok(body('function exitExplore()').indexOf('rpg.exit()') < body('function exitExplore()').indexOf('updateExplore(0, false)'), 'The exit returns the character to the island before the last locomotion update');
 assert.ok(room.includes('if (rpg.frame(info)) busy = true;'), 'The frame loop of the studio drives the RPG: there is no second one');
 
-console.log(`PASS check-rpg-mainland: island sign, crossing only onto loaded ground, return sign round trip, zone targets added once and removed, landmark walks and cards, bench save and resume, exit and disposal restore the island, lazy load boundary · mainland budget: ${budget.draws} draw calls, ${budget.instances} instances, ${budget.triangles} triangles at most`);
+console.log(`PASS check-rpg-mainland: island sign, crossing only onto loaded ground, return sign round trip, zone targets added once and removed, routes answered over frames, night and day theme, landmark walks and cards, solid benches, bench save and resume, exit and disposal restore the island, lazy load boundary · mainland budget: ${budget.draws} draw calls, ${budget.instances} instances, ${budget.triangles} triangles at most`);

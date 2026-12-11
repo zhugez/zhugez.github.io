@@ -1,4 +1,4 @@
-import { Grid, rectDistance, step, type Rect } from '../collide.ts';
+import { pop, push, rectDistance, step, type Rect, type Solid } from '../collide.ts';
 
 /** The seeded mainland as plain data: no three.js here. Every x and z is a mainland world coordinate; a view subtracts the player's chunk origin before it draws. */
 
@@ -7,6 +7,8 @@ export const WORLD_GEN = 1;
 export const CHUNK = 16;
 export const CELL = 0.25;
 export const CELLS = CHUNK / CELL;
+/** Cells along one side of the resident 3 × 3 window. */
+const SIDE = 3 * CELLS;
 export const MAX_PROPS = 64;
 export const TRAIL_WIDTH = 1.2;
 /** Clear ground kept around every bench, entrance and interaction point. */
@@ -33,6 +35,12 @@ export const LANDMARKS: Landmark[] = [
   { id: 'workshop', cx: 1, cz: 1, footprint: { x0: 21, z0: 25, x1: 27, z1: 30 }, bench: { x: 27.5, z: 23.2 }, entrance: { x: 24, z: 24 }, interact: { x: 25.2, z: 24.3 } },
   { id: 'lighthouse', cx: 2, cz: 1, footprint: { x0: 39, z0: 25, x1: 42, z1: 28 }, bench: { x: 43.5, z: 23.2 }, entrance: { x: 40.5, z: 24 }, interact: { x: 41.7, z: 24.3 } }
 ];
+
+/**
+ * The collider of the bench that stands behind a rest spot (world-view.ts draws it there). It ends 0.25 short of the spot, so a footprint rests on the spot, and inside the apron of the bench, so no scatter meets it.
+ * ponytail: 0.07 narrower than the seat on each side, or the arrival bench would reach into the trail. Move that bench if the character shows through the end of a seat; that moves scatter, so bump WORLD_GEN with it.
+ */
+export const benchSolid = (spot: Point): Rect => ({ x0: spot.x - 0.43, z0: spot.z + 0.25, x1: spot.x + 0.43, z1: spot.z + 0.65 });
 
 /** Centre lines of the trail, each TRAIL_WIDTH wide: arrival south to the gallery door, then east past the workshop to the lighthouse. */
 export const TRAIL: Rect[] = [
@@ -97,7 +105,17 @@ const CLAIMED: Rect = {
 /** True on authored ground, or within pad of it. Scatter never lands there. */
 export const reserved = (x: number, z: number, pad = 0) => rectDistance(x, z, CLAIMED) <= pad && CLAIMS.some(([b, reach]) => rectDistance(x, z, b) <= reach + pad);
 
-export const inWater = (w: Ellipse, x: number, z: number, pad = 0) => ((x - w.x) / (w.rx + pad)) ** 2 + ((z - w.z) / (w.rz + pad)) ** 2 < 1;
+/**
+ * True in the water, or within pad of its shore. With a pad the test is conservative: it never misses a footprint that touches the shore.
+ * Its bound is the distance to the tangent at the shore point that lies toward (x, z), which is never more than the distance to the shore itself and is that distance for a round pond.
+ */
+export function inWater(w: Ellipse, x: number, z: number, pad = 0) {
+  const dx = x - w.x, dz = z - w.z, g = Math.sqrt((dx / w.rx) ** 2 + (dz / w.rz) ** 2);
+  if (g < 1 || !(pad > 0)) return g < 1;
+  return g * (g - 1) / Math.sqrt((dx / (w.rx * w.rx)) ** 2 + (dz / (w.rz * w.rz)) ** 2) < pad;
+}
+/** Scatter keeps the test it shipped with, which pads both radii and so reaches less far along a diagonal shore. Changing it would move props and clearings, and WORLD_GEN with them. */
+const scatterInWater = (w: Ellipse, x: number, z: number, pad: number) => ((x - w.x) / (w.rx + pad)) ** 2 + ((z - w.z) / (w.rz + pad)) ** 2 < 1;
 
 /** What grows in each biome, as cumulative odds. */
 const MIX: Record<Biome, [PropKind, number][]> = {
@@ -111,7 +129,7 @@ const SOLID: Partial<Record<PropKind, number>> = { pine: 0.14, round: 0.16, rock
 /** Everything in one chunk, from the seed alone: the same answer whenever and in whatever order it is asked. Solids and water never leave their chunk. */
 export function chunkDescriptor(seed: number, cx: number, cz: number): ChunkDescriptor {
   const x0 = cx * CHUNK, z0 = cz * CHUNK;
-  const solids = LANDMARKS.filter((l) => l.cx === cx && l.cz === cz).map((l) => l.footprint);
+  const solids = LANDMARKS.filter((l) => l.cx === cx && l.cz === cz).flatMap((l) => [l.footprint, benchSolid(l.bench)]);
 
   const water: Ellipse[] = [];
   let rand = stream(seed, cx, cz, CHANNEL.water);
@@ -123,7 +141,7 @@ export function chunkDescriptor(seed: number, cx: number, cz: number): ChunkDesc
   // An optional clearing holds the enemy slots. It gives way to authored ground and to water; trunks and rocks then give way to it.
   rand = stream(seed, cx, cz, CHANNEL.enemy);
   const clearing = { x: x0 + 3 + rand() * 10, z: z0 + 3 + rand() * 10, r: 2 + rand() }, count = 1 + Math.floor(rand() * 3);
-  const open = rand() < 0.4 && !reserved(clearing.x, clearing.z, clearing.r + 2) && !water.some((w) => inWater(w, clearing.x, clearing.z, clearing.r));
+  const open = rand() < 0.4 && !reserved(clearing.x, clearing.z, clearing.r + 2) && !water.some((w) => scatterInWater(w, clearing.x, clearing.z, clearing.r));
   const enemySlots: Point[] = [];
   for (let i = 0; open && i < count; i++) {
     const angle = rand() * Math.PI * 2, d = rand() * (clearing.r - 0.6);
@@ -135,7 +153,7 @@ export function chunkDescriptor(seed: number, cx: number, cz: number): ChunkDesc
   for (let i = 0; i < MAX_PROPS; i++) {
     const x = x0 + 0.5 + rand() * (CHUNK - 1), z = z0 + 0.5 + rand() * (CHUNK - 1), roll = rand(), scale = 0.7 + rand() * 0.6, turn = rand() * Math.PI * 2, tone = rand();
     const kind = MIX[biomeAt(seed, x, z)].find(([, odds]) => roll < odds)[0], half = (SOLID[kind] ?? 0) * scale;
-    if (reserved(x, z, half + MARGIN) || water.some((w) => inWater(w, x, z, half))) continue;
+    if (reserved(x, z, half + MARGIN) || water.some((w) => scatterInWater(w, x, z, half))) continue;
     if (half && open && Math.hypot(x - clearing.x, z - clearing.z) < clearing.r + half) continue;
     props.push({ kind, x, z, scale, turn, tone });
     if (half) solids.push({ x0: x - half, z0: z - half, x1: x + half, z1: z + half });
@@ -176,6 +194,11 @@ export function occupancy(seed: number, cx: number, cz: number, r: number, at = 
 }
 
 const EVERYWHERE: Rect = { x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity };
+/** How often a search starts over around legs that turned out to cross a solid before it gives up. */
+const REROUTES = 16;
+
+/** A route in the making. run works until the deadline, a performance.now() time, and returns true once route holds the answer: the way that ends on the goal, or null. */
+export type Search = { done: boolean; route: [number, number][] | null; run(deadline?: number): boolean };
 
 /** The resident 3 × 3 window of one seed, and the one surface that walking, dashing, spawning and routing all ask. */
 export class World {
@@ -183,11 +206,26 @@ export class World {
   /** The footprint radius that occupancy cells and routes are sampled for. */
   readonly radius: number;
   readonly chunks = new Map<string, ChunkDescriptor>();
+  /** The chunks of the window again, row-major from chunk (wx, wz): blocked() finds its chunk without building a key. */
+  private window: ChunkDescriptor[] = [];
+  private wx = 0;
+  private wz = 0;
   private cells = new Map<string, Uint8Array>();
   private area: Rect | null = null;
-  private grid: Grid | null = null;
+  /** The free cells of the whole window, SIDE × SIDE, and the chunks that are not copied into them yet. */
+  private free = new Uint8Array(0);
+  private cold: ChunkDescriptor[] = [];
+  /** Legs between neighbouring free cells that cross a solid, as low cell × SIDE² + high cell. */
+  private banned = new Set<number>();
+  /** Counts the windows. A search that began in another window is stale. */
+  private moves = 0;
+  /** The arrays of the last finished search, for the next one: a fresh set for every route keeps the garbage collector busy for longer than the search takes. */
+  private spare: { cost: Float32Array; from: Int32Array; closed: Uint8Array } | null = null;
+  private solid: Solid = (x, z, r) => this.blocked(x, z, r);
 
+  /** Throws on a radius that is not positive and finite: a route has no substep to sweep with it. */
   constructor(seed: number, radius: number) {
+    if (!(radius > 0 && Number.isFinite(radius))) throw new RangeError(`World needs a positive, finite footprint radius, got ${radius}`);
     this.seed = seed >>> 0;
     this.radius = radius;
   }
@@ -200,50 +238,158 @@ export class World {
     for (const chunk of loaded) this.chunks.set(chunkKey(chunk.cx, chunk.cz), chunk);
     if (load.length) {
       this.area = { x0: (cx - 1) * CHUNK, z0: (cz - 1) * CHUNK, x1: (cx + 2) * CHUNK, z1: (cz + 2) * CHUNK };
-      this.grid = null;
+      this.wx = cx - 1;
+      this.wz = cz - 1;
+      for (const chunk of this.chunks.values()) this.window[(chunk.cz - this.wz) * 3 + chunk.cx - this.wx] = chunk;
+      this.free = new Uint8Array(SIDE * SIDE);
+      this.cold = [...this.chunks.values()];
+      this.banned.clear();
+      this.moves++;
     }
     return { load: loaded, evict };
   }
 
-  /** True where a footprint of radius r cannot stand. It asks every chunk the circle touches; a chunk that is not loaded is solid. */
+  /** True where a footprint of radius r cannot stand. It asks every chunk the circle touches; a chunk that is not loaded is solid, and so is a place that is not a number. */
   blocked(x: number, z: number, r: number) {
-    const [c0, r0] = chunkOf(x - r, z - r), [c1, r1] = chunkOf(x + r, z + r);
+    const c0 = Math.floor((x - r) / CHUNK) - this.wx, c1 = Math.floor((x + r) / CHUNK) - this.wx, r0 = Math.floor((z - r) / CHUNK) - this.wz, r1 = Math.floor((z + r) / CHUNK) - this.wz;
+    if (!(c0 >= 0 && r0 >= 0 && c1 <= 2 && r1 <= 2) || !this.window.length) return true;
     for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
-      const chunk = this.chunks.get(chunkKey(cx, cz));
-      if (!chunk || chunk.solids.some((b) => rectDistance(x, z, b) < r) || chunk.water.some((w) => inWater(w, x, z, r))) return true;
+      const { solids, water } = this.window[cz * 3 + cx];
+      for (let i = 0; i < solids.length; i++) if (rectDistance(x, z, solids[i]) < r) return true;
+      for (let i = 0; i < water.length; i++) if (inWater(water[i], x, z, r)) return true;
     }
     return false;
   }
 
+  /** Moves by (dx, dz) and slides along what is in the way. A radius that is not positive and finite, or a move that is not finite, comes back as the start unchanged (step in collide.ts). */
   step(x: number, z: number, dx: number, dz: number, r: number) {
-    return step(x, z, dx, dz, r, [], EVERYWHERE, (px, pz, pr) => this.blocked(px, pz, pr));
+    return step(x, z, dx, dz, r, [], EVERYWHERE, this.solid);
   }
 
-  /** A route over the resident window, ending on the goal; null when there is none or when either end is outside the window. */
-  path(fromX: number, fromZ: number, toX: number, toZ: number): [number, number][] | null {
-    const a = this.area, inside = (x: number, z: number) => x >= a.x0 && x < a.x1 && z >= a.z0 && z < a.z1;
-    if (!a || !inside(fromX, fromZ) || !inside(toX, toZ) || this.blocked(toX, toZ, this.radius)) return null;
-    const grid = this.grid ??= this.stitch(), goal = grid.index(toX, toZ);
-    if (!grid.free[goal]) return null;
-    const [goalX, goalZ] = grid.center(goal);
-    // ponytail: Grid.path is an uninformed search, so a far goal sweeps most of the 192 × 192 window. Give Grid a heuristic in collide.ts if a route ever costs a frame.
-    const route = grid.path(fromX, fromZ, (x, z) => x === goalX && z === goalZ);
-    route?.push([toX, toZ]);
-    return route;
+  /** True when the footprint walks the straight leg from a to b without touching anything: the substeps that step() takes, so the character follows a clear leg without sliding. */
+  private clear(ax: number, az: number, bx: number, bz: number) {
+    const r = this.radius, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / (r * 0.5))), sx = (bx - ax) / n, sz = (bz - az) / n;
+    for (let i = 0; i < n; i++) if (this.blocked(ax += sx, az += sz, r)) return false;
+    return true;
   }
 
-  /** The nine cached chunk occupancies as one Grid. Grid itself blocks the band within a radius of the unloaded edge. */
-  private stitch() {
-    const grid = new Grid(this.area, CELL, this.radius, []);
-    const [wx, wz] = chunkOf(this.area.x0, this.area.z0);
-    for (const [key, chunk] of this.chunks) {
+  /**
+   * Readies the routing cells of the window one chunk at a time, until the deadline, a performance.now() time. True while chunks remain.
+   * The mainland calls it every frame, so the cells of a new window are there before a route asks for them.
+   */
+  warm(deadline = Infinity) {
+    while (this.cold.length) {
+      const chunk = this.cold.pop()!, key = chunkKey(chunk.cx, chunk.cz);
       let cells = this.cells.get(key);
       if (!cells) this.cells.set(key, cells = occupancy(this.seed, chunk.cx, chunk.cz, this.radius, (x, z) => this.chunks.get(chunkKey(x, z)) ?? chunkDescriptor(this.seed, x, z)));
-      const first = (chunk.cz - wz) * CELLS * grid.cols + (chunk.cx - wx) * CELLS;
-      for (let row = 0; row < CELLS; row++) for (let col = 0; col < CELLS; col++) {
-        if (!cells[row * CELLS + col]) grid.free[first + row * grid.cols + col] = 0;
+      const first = (chunk.cz - this.wz) * CELLS * SIDE + (chunk.cx - this.wx) * CELLS;
+      for (let row = 0; row < CELLS; row++) this.free.set(cells.subarray(row * CELLS, (row + 1) * CELLS), first + row * SIDE);
+      // The band within a radius of the unloaded edge is solid, as it is for blocked().
+      if (!this.cold.length) for (let k = 0; k < SIDE && (k + 0.5) * CELL < this.radius; k++) for (let i = 0; i < SIDE; i++) {
+        this.free[k * SIDE + i] = this.free[(SIDE - 1 - k) * SIDE + i] = this.free[i * SIDE + k] = this.free[i * SIDE + SIDE - 1 - k] = 0;
       }
+      if (performance.now() >= deadline) break;
     }
-    return grid;
+    return this.cold.length > 0;
+  }
+
+  /** A route over the resident window, ending on the goal; null when there is none or when either end is outside the window. It works until it has the answer: plan() spreads the same search over frames. */
+  path(fromX: number, fromZ: number, toX: number, toZ: number): [number, number][] | null {
+    const search = this.plan(fromX, fromZ, toX, toZ);
+    search.run();
+    return search.route;
+  }
+
+  /**
+   * Starts the search for a route and does none of its work: run() does, in slices.
+   * Every leg of the route is one the footprint walks, the first from the exact start and the last to the exact goal: the search leaves and arrives only by cells with a clear leg, and starts over around a leg between cells that crosses a solid.
+   */
+  plan(fromX: number, fromZ: number, toX: number, toZ: number): Search {
+    const a = this.area, moves = this.moves, inside = (x: number, z: number) => x >= a.x0 && x < a.x1 && z >= a.z0 && z < a.z1;
+    const search: Search = { done: false, route: null, run: () => true };
+    let cost: Float32Array, from: Int32Array, closed: Uint8Array, ends: Set<number>, heap: [number, number][], pops = 0, tries = 0;
+    const finish = (route: [number, number][] | null) => {
+      if (cost) this.spare = { cost, from, closed };
+      search.route = route;
+      return search.done = true;
+    };
+    if (!a || !inside(fromX, fromZ) || !inside(toX, toZ) || this.blocked(toX, toZ, this.radius)) { finish(null); return search; }
+
+    const cellAt = (x: number, z: number) => Math.floor((z - a.z0) / CELL) * SIDE + Math.floor((x - a.x0) / CELL);
+    const cx = (i: number) => a.x0 + (i % SIDE + 0.5) * CELL, cz = (i: number) => a.z0 + (Math.floor(i / SIDE) + 0.5) * CELL;
+    const goal = cellAt(toX, toZ), goalCol = goal % SIDE, goalRow = Math.floor(goal / SIDE);
+    // Slightly more than the distance over an open grid: of two ways of one length the search takes the one that heads for the goal.
+    const ahead = (i: number) => {
+      const dc = Math.abs(i % SIDE - goalCol), dr = Math.abs(Math.floor(i / SIDE) - goalRow);
+      return (Math.max(dc, dr) + (Math.SQRT2 - 1) * Math.min(dc, dr)) * CELL * 1.001;
+    };
+    /** The free cells at and around the cell of (x, z) with a clear leg to the point. */
+    const around = (x: number, z: number) => {
+      const i = cellAt(x, z), col = i % SIDE, row = Math.floor(i / SIDE), found: number[] = [];
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const j = i + dr * SIDE + dc;
+        if (col + dc >= 0 && col + dc < SIDE && row + dr >= 0 && row + dr < SIDE && this.free[j] && this.clear(x, z, cx(j), cz(j))) found.push(j);
+      }
+      return found;
+    };
+    // ponytail: the heap of collide.ts holds a pair per push, a few thousand short-lived arrays for a long route. Keep it in typed arrays if a profile shows collector pauses while a search runs.
+    const begin = () => {
+      cost.fill(Infinity);
+      from.fill(-1);
+      closed.fill(0);
+      heap = [];
+      for (const i of around(fromX, fromZ)) {
+        cost[i] = Math.hypot(cx(i) - fromX, cz(i) - fromZ);
+        push(heap, [cost[i] + ahead(i), i]);
+      }
+    };
+
+    search.run = (deadline = Infinity) => {
+      if (search.done) return true;
+      if (moves !== this.moves) return finish(null);
+      if (this.warm(deadline)) return false;
+      if (!cost) {
+        // Two points a step apart need no cells between them.
+        if (Math.abs(toX - fromX) <= CELL && Math.abs(toZ - fromZ) <= CELL && this.clear(fromX, fromZ, toX, toZ)) return finish([[toX, toZ]]);
+        ends = new Set(around(toX, toZ));
+        if (!ends.size) return finish(null);
+        ({ cost, from, closed } = this.spare ?? { cost: new Float32Array(SIDE * SIDE), from: new Int32Array(SIDE * SIDE), closed: new Uint8Array(SIDE * SIDE) });
+        this.spare = null;
+        begin();
+      }
+      while (heap.length) {
+        if ((++pops & 31) === 0 && performance.now() >= deadline) return false;
+        const i = pop(heap)[1];
+        if (closed[i]) continue;
+        closed[i] = 1;
+        if (ends.has(i)) {
+          const route: [number, number][] = [[toX, toZ]];
+          let crossed = false;
+          for (let k = i; k >= 0; k = from[k]) {
+            route.push([cx(k), cz(k)]);
+            if (from[k] >= 0 && !this.clear(cx(from[k]), cz(from[k]), cx(k), cz(k))) {
+              this.banned.add(Math.min(k, from[k]) * SIDE * SIDE + Math.max(k, from[k]));
+              crossed = true;
+            }
+          }
+          if (!crossed) return finish(route.reverse());
+          if (++tries > REROUTES) return finish(null);
+          begin();
+          continue;
+        }
+        const col = i % SIDE, row = Math.floor(i / SIDE);
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const nc = col + dc, nr = row + dr, j = nr * SIDE + nc;
+          if ((!dr && !dc) || nc < 0 || nr < 0 || nc >= SIDE || nr >= SIDE || !this.free[j] || closed[j]) continue;
+          // No diagonal past the corner of a blocked cell, and no leg that an earlier route found crossing a solid.
+          if (dr && dc && (!this.free[row * SIDE + nc] || !this.free[nr * SIDE + col])) continue;
+          if (this.banned.size && this.banned.has(Math.min(i, j) * SIDE * SIDE + Math.max(i, j))) continue;
+          const next = cost[i] + (dr && dc ? Math.SQRT2 : 1) * CELL;
+          if (next < cost[j]) { cost[j] = next; from[j] = i; push(heap, [next + ahead(j), j]); }
+        }
+      }
+      return finish(null);
+    };
+    return search;
   }
 }

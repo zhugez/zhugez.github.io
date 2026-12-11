@@ -24,6 +24,10 @@ const corner = { x0: 1, z0: 1, x1: 2, z1: 2 };
 [x, z] = step(0.5, 0.5, 1, 1, r, [corner], area);
 assert.ok(rectDistance(x, z, corner) >= r - 1e-9, 'diagonal approach does not clip the corner');
 
+// A radius of zero used to cut a move into substeps of no length, without end. It and every other input with no substep to take come back as the start.
+for (const radius of [0, -0.2, NaN, Infinity]) assert.deepEqual(step(1, 1, 0.5, 0, radius, [wall], area), [1, 1], `a step with radius ${radius} stays where it is`);
+for (const [dx, dz] of [[NaN, 0], [0, NaN], [Infinity, 0], [0, -Infinity]]) assert.deepEqual(step(1, 1, dx, dz, r, [wall], area), [1, 1], `a step by ${dx},${dz} stays where it is`);
+
 const grid = new Grid(area, 0.1, r, [wall]);
 const route = grid.path(1, 1, (cx, cz) => Math.hypot(cx - 3, cz - 1) < 0.1);
 assert.ok(route && route.length > 20, 'finds a detour around the wall');
@@ -33,4 +37,4 @@ assert.equal(grid.path(1, 1, (cx) => cx > 3.9), null, 'unreachable goal returns 
 assert.equal(grid.free[grid.index(2, 1)], 0, 'cells inside the wall are blocked');
 assert.equal(grid.free[grid.index(1, 1)], 1);
 
-console.log('PASS: footprint collision, wall slide, no tunnelling, corner clearance, grid detour path, unreachable goal.');
+console.log('PASS: footprint collision, wall slide, no tunnelling, corner clearance, refused radii and moves, grid detour path, unreachable goal.');

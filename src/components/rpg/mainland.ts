@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { FeatureTarget, RoomContext } from '../room-feature.ts';
 import { RADIUS, type Surface } from '../room-navigation.ts';
-import { CHUNK, LANDMARKS, World, chunkKey, chunkOf, type Landmark, type Point } from './world.ts';
+import { CHUNK, LANDMARKS, World, chunkKey, chunkOf, type Landmark, type Point, type Search } from './world.ts';
 import { createWorldView } from './world-view.ts';
 
 export type LandmarkId = Landmark['id'];
@@ -18,6 +18,8 @@ type Options = {
   card(content: CardContent): Node | null;
 };
 
+/** Milliseconds of route and collision work per frame. A search or a new window that needs more goes on in the next frame. */
+const SLICE = 2;
 const NAME: Record<LandmarkId, string> = { arrival: 'Arrival', gallery: 'Gallery', workshop: 'Workshop', lighthouse: 'Lighthouse' };
 
 /**
@@ -33,6 +35,8 @@ export function createMainland(ctx: Context, opts: Options) {
   const landmark = (id: LandmarkId) => LANDMARKS.find((entry) => entry.id === id)!;
 
   let active = false, light: boolean | undefined, chunk = '', shown = -1;
+  // The route still being searched for. A newer one that needs frames too takes its place.
+  let search: Search | null = null;
   // The character in World coordinates.
   const at: Point = { x: 0, z: 0 };
   function follow(x: number, z: number) {
@@ -41,7 +45,7 @@ export function createMainland(ctx: Context, opts: Options) {
     const [cx, cz] = chunkOf(x, z), key = chunkKey(cx, cz);
     if (key === chunk) return;
     chunk = key;
-    // Generation is synchronous: the collision of the new window is there before the next step asks for it.
+    // Generation is synchronous: the collision of the new window is there before the next step asks for it. The cells that routes need follow in frame().
     world.update(cx, cz);
   }
   const surface: Surface = {
@@ -53,7 +57,12 @@ export function createMainland(ctx: Context, opts: Options) {
       follow(nx, nz);
       return [nx, -nz];
     },
-    path: (fromX, fromZ, toX, toZ) => world.path(fromX, -fromZ, toX, -toZ)?.map(([x, z]): [number, number] => [x, -z]) ?? null,
+    path(fromX, fromZ, toX, toZ) {
+      const job = world.plan(fromX, -fromZ, toX, -toZ);
+      // The first slice runs at once: a short route on a warm window is there in the frame that asked for it.
+      if (!job.run(performance.now() + SLICE)) search = job;
+      return { get route() { return job.done ? job.route?.map(([x, z]): [number, number] => [x, -z]) ?? null : undefined; } };
+    },
   };
 
   const hidden: THREE.Object3D[] = [];
@@ -144,6 +153,9 @@ export function createMainland(ctx: Context, opts: Options) {
     frame() {
       if (!active) return false;
       if (light !== ctx.isLight()) theme();
+      const deadline = performance.now() + SLICE;
+      if (!search) world.warm(deadline);
+      else if (search.run(deadline)) search = null;
       return view.sync(world.chunks, at.x, at.z) > 0;
     },
     dispose() {

@@ -14,6 +14,9 @@ const inside = (x: number, z: number, b: Rect) => x >= b.x0 && x <= b.x1 && z >=
 
 export const groundAt = (x: number, z: number) => inside(x, z, SLAB) ? FLOOR : GROUND;
 
+/** A route the mainland may still be searching for. route is undefined until the answer is known: then the way that ends on the goal, or null. */
+export type Plan = { readonly route: Point[] | null | undefined };
+
 /** Flat ground away from the island, in coordinates of its own: the mainland. It loads around the character, and what is not loaded is solid. */
 export type Surface = {
   height: number;
@@ -21,8 +24,8 @@ export type Surface = {
   reach: number;
   blocked(x: number, z: number, r: number): boolean;
   step(x: number, z: number, dx: number, dz: number, r: number): Point;
-  /** A route that ends on the goal, or null. */
-  path(fromX: number, fromZ: number, toX: number, toZ: number): Point[] | null;
+  /** Plans a route that ends on the goal. Null when it is known at once that there is none; a long search answers some frames later. */
+  path(fromX: number, fromZ: number, toX: number, toZ: number): Plan | null;
 };
 
 /** The walk surface under the character, the island or the mainland, and the one position of the character on it. Every move goes through here. */
@@ -31,20 +34,25 @@ export function createNavigation() {
   let grid: Grid | undefined, x = 0, z = 0, route: Point[] = [], stuck = 0, ready = false, home: Point = [0, 0];
   // land: the mainland while the character is on it. far: the end of a mainland walk that the route does not reach yet.
   let land: Surface | null = null, far: Point | null = null;
+  // plan: a mainland route still being searched for, with the shorter reaches to try if it finds none. The character waits for it.
+  let plan: { search: Plan; goal: Point; rest: number[] } | null = null;
+  const halt = () => { route = []; far = null; plan = null; };
   const near = (px: number, pz: number, reach: number): Goal => (cx, cz) => Math.hypot(cx - px, cz - pz) < reach;
 
-  /** Mainland: plans the next stretch of a walk to goal. A goal past the loaded ground is reached in hops along the straight line to it. */
-  function hop(goal: Point, first: boolean) {
-    const [gx, gz] = goal, d = Math.hypot(gx - x, gz - z), span = land!.reach;
-    for (const reach of [d, span * 0.75, span * 0.5, span * 0.25]) {
-      const path = d > 0 && reach <= d && land!.path(x, z, x + (gx - x) * reach / d, z + (gz - z) * reach / d);
-      if (!path) continue;
-      route = path;
+  /** Mainland: plans the next stretch of a walk to goal. A goal past the loaded ground is reached in hops along the straight line to it. The land may take some frames to answer: the walk has begun all the same, and leg() reads the answer. */
+  function hop(goal: Point, first: boolean, reaches?: number[]) {
+    const [gx, gz] = goal, d = Math.hypot(gx - x, gz - z), span = land!.reach, rest = reaches ?? [d, span * 0.75, span * 0.5, span * 0.25];
+    while (rest.length) {
+      const reach = rest.shift()!, search = d > 0 && reach <= d ? land!.path(x, z, x + (gx - x) * reach / d, z + (gz - z) * reach / d) : null;
+      if (!search || search.route === null) continue;
+      route = search.route ?? [];
       stuck = 0;
       far = reach < d ? goal : null;
+      plan = search.route ? null : { search, goal, rest };
       return true;
     }
     if (first) return false;
+    plan = null;
     // ponytail: greedy hops with no memory of a dead end. A later hop that finds no way heads straight for the goal, and move() ends a walk that stays blocked. Route along the trail if walks start to end in the woods.
     route = [goal];
     far = null;
@@ -67,7 +75,7 @@ export function createNavigation() {
     get x() { return x; },
     get z() { return z; },
     get ready() { return ready; },
-    get routing() { return route.length > 0; },
+    get routing() { return route.length > 0 || !!plan; },
     get home() { return home; },
     /** True on the mainland. */
     get away() { return !!land; },
@@ -103,6 +111,12 @@ export function createNavigation() {
 
     /** The next leg of the route: its direction and its length, at most limit. Null at a waypoint and without a route. */
     leg(limit: number): [number, number, number] | null {
+      if (plan) {
+        const { search, goal, rest } = plan, found = search.route;
+        if (found === undefined) return null;
+        // A search that ends without a way tries the shorter reaches, then heads straight for the goal like any later hop.
+        if (found) { route = found; plan = null; } else hop(goal, false, rest);
+      }
       if (!route.length) return null;
       const [wx, wz] = route[0], d = Math.hypot(wx - x, wz - z);
       if (d < 0.02) {
@@ -116,7 +130,7 @@ export function createNavigation() {
     /** seat: where to stand at the target. On the island a spot near it will do; on the mainland the walk ends on it, or without one on the middle of rect. */
     routeToTarget(rect: Rect, seat?: { x: number; z: number }) {
       if (land) {
-        if (seat ? Math.hypot(seat.x - x, seat.z - z) < 0.3 : rectDistance(x, z, rect) < REACH) { route = []; far = null; return true; }
+        if (seat ? Math.hypot(seat.x - x, seat.z - z) < 0.3 : rectDistance(x, z, rect) < REACH) { halt(); return true; }
         return hop(seat ? [seat.x, seat.z] : [(rect.x0 + rect.x1) / 2, (rect.z0 + rect.z1) / 2], true);
       }
       return routeTo([
@@ -127,7 +141,7 @@ export function createNavigation() {
     routeToPoint(px: number, pz: number) {
       return land ? hop([px, pz], true) : routeTo([near(px, pz, 0.08), near(px, pz, 0.4)], false);
     },
-    cancel() { route = []; far = null; },
+    cancel() { halt(); },
 
     /** Puts the character at (x, z) when its footprint fits there. A route stays as it is. */
     warp(px: number, pz: number) {
@@ -143,8 +157,7 @@ export function createNavigation() {
       land = surface;
       x = px;
       z = pz;
-      route = [];
-      far = null;
+      halt();
       return true;
     },
 
