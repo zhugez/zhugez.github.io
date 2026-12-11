@@ -516,6 +516,10 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
   background-color:var(--hud-pill);border-radius:999px;color:var(--hud-pill-ink);text-shadow:none;box-shadow:none;
 }
 .room-seat-keys kbd.on{text-decoration:underline 2px;text-underline-offset:2px;}
+/* RPG hub: a quiet note under the navigation while progress stays in this visit only. */
+.room-rpg-note{grid-column:1/-1;justify-self:start;margin:6px 0 0;padding:6px 12px;border:1px solid;border-color:var(--hud-rim);border-radius:var(--hud-radius);background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);color:var(--hud-muted);font:600 .8125rem/1.4 'Hanken Grotesk',sans-serif;text-shadow:var(--hud-text-shadow);}
+.room-rpg-note[hidden]{display:none;}
+@media (forced-colors:active){.room-rpg-note{background:Canvas;color:CanvasText;border-color:CanvasText;}}
 :is(.room-enter,.room-prompt,.room-help summary):is(:hover,:focus-visible),.room-help[open] summary{--hud-pane:var(--hud-fill-lift);}
 :is(.room-enter,.room-prompt,.room-help summary):active{--hud-pane:var(--hud-fill-lift);}
 :is(.room-hud :is(button,select),.room-seat button,.room-recovery button,.deck-hud .vinyl-btn,.deck-hud-text):where(:not([aria-disabled=true])):is(:hover,:focus-visible){background-color:var(--hud-hover);}

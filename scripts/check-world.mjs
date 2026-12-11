@@ -3,7 +3,7 @@ import { Grid, hits, step } from '../src/components/collide.ts';
 import { ROOM, SLAB, WALL_RECTS } from '../src/components/room-layout.ts';
 import { POND, WORLD, gardenLayout, gardenSolids, inPond, offLand, onIsland } from '../src/components/feature-garden.ts';
 
-// The footprint radius and the grid cell of the character in room.ts. The spawn is the open floor the character starts on.
+// The footprint radius and the grid cell of the character in room-navigation.ts. The spawn is the open floor the character starts on.
 const RADIUS = 0.17, CELL = 0.08, SPAWN = [1.4, -0.6];
 const layout = gardenLayout();
 const rects = [...WALL_RECTS, ...gardenSolids(layout)];

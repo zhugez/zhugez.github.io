@@ -12,6 +12,10 @@ export const TREE_LINE = 1.2;
 /** The floating island the studio stands on: an ellipse with a wavy rim. */
 export const ISLAND = { x: -0.1, z: 0.05, rx: 6.2, rz: 5.6 };
 export const POND = { x: -3.15, z: 4.15, rx: 0.95, rz: 0.62 };
+/** A bench on the front lawn: between two bushes by a lantern, 1.5 from the stepping stones. Its back is toward the room. w runs along x, d along z. */
+export const BENCH = { x: -0.65, z: 4.05, w: 1, d: 0.4 };
+/** Where the character stands after a rest: on the lawn just in front of the seat. */
+export const BENCH_REST = [BENCH.x, BENCH.z + 0.45] as const;
 
 // A squircle (|u|³ + |v|³ = 1) with a wavy rim: rounder than the rectangular room, roomier at its corners than an ellipse.
 const edge = (angle: number) => (1 + 0.04 * Math.sin(3 * angle + 0.7) + 0.025 * Math.sin(5 * angle + 2.1) + 0.015 * Math.sin(11 * angle))
@@ -80,6 +84,7 @@ export function gardenSolids(layout = gardenLayout()): Rect[] {
     ...layout.lamp.map((l) => post(l.x, l.z, 0.05)),
     // ponytail: a square for a rock that is 1.3 times longer one way and turned. Use the turned box if a rock lets the character clip.
     ...layout.rock.map((r) => post(r.x, r.z, r.s * 0.8)),
+    { x0: BENCH.x - BENCH.w / 2, x1: BENCH.x + BENCH.w / 2, z0: BENCH.z - BENCH.d / 2, z1: BENCH.z + BENCH.d / 2 },
   ];
 }
 const PALETTE = {
@@ -262,6 +267,13 @@ export const gardenFeature: FeatureFactory = (ctx) => {
   instanced(new THREE.IcosahedronGeometry(0.04, 0), foliage, layout.flower.map((f) => ({ x: f.x, y: GROUND + 0.06 * f.s, z: f.z, sx: f.s, sy: f.s, sz: f.s, turn: 0, color: pick(['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], f.tone) })), false);
   instanced(new THREE.CylinderGeometry(0.26, 0.29, 0.05, 9), rock, layout.stone.map((s) => ({ x: s.x, y: GROUND + 0.02, z: s.z, sx: s.s, sy: 1, sz: s.s * 0.8, turn: s.turn, color: pick(['#b7b2a6', '#a19c92', '#c4beb1'], s.tone) })));
   instanced(new THREE.DodecahedronGeometry(1, 0), rock, layout.rock.map((r) => ({ x: r.x, y: GROUND + r.s * 0.3, z: r.z, sx: r.s * 1.3, sy: r.s * 0.8, sz: r.s, turn: r.turn, color: pick(['#8f8a90', '#77727c', '#a29c9a'], r.tone) })));
+
+  const plank = (dx: number, y: number, dz: number, sx: number, sy: number, sz: number) => ({ x: BENCH.x + dx, y: GROUND + y, z: BENCH.z + dz, sx, sy, sz, turn: 0, color: '#9a6b45' });
+  const legX = BENCH.w / 2 - 0.1, backZ = 0.03 - BENCH.d / 2;
+  instanced(new THREE.BoxGeometry(1, 1, 1), foliage, [
+    plank(0, 0.4, 0, BENCH.w, 0.05, BENCH.d), plank(0, 0.62, backZ, BENCH.w, 0.4, 0.05),
+    plank(-legX, 0.19, 0, 0.07, 0.38, BENCH.d - 0.06), plank(legX, 0.19, 0, 0.07, 0.38, BENCH.d - 0.06),
+  ]).name = 'garden_bench';
 
   const lamps = layout.lamp.map((l) => ({ x: l.x, y: GROUND, z: l.z, sx: 1, sy: 1, sz: 1, turn: 0.4 }));
   const iron = keep(new THREE.MeshStandardMaterial({ color: 0x23222a, roughness: 0.5, metalness: 0.4 }));

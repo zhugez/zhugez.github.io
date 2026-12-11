@@ -64,7 +64,12 @@ export type RoomContext = {
   gesture(name: Gesture): void;
   /** Holds the right hand of the character at a control (-1 to 1 across the controls) until null. */
   reach(side: number | null): void;
+  /** After the studio has loaded this adds a play-mode target: plain pick bounds, no highlight, no hit in the embedded view. */
   addTarget(target: FeatureTarget): void;
+  /** Puts the character at (x, z) when it still stands where it entered play mode and its footprint fits there. */
+  spawn(x: number, z: number): boolean;
+  /** The open floor in the room where the character first spawned. */
+  home(): readonly [number, number];
   keep(object: THREE.Object3D): void;
   showCard(label: string, note: string): void;
   reportVinyl(state: VinylState | null): void;
@@ -79,3 +84,24 @@ export type RoomFeature = {
 };
 
 export type FeatureFactory = (ctx: RoomContext) => RoomFeature;
+
+export type PlayFeature = { enter(): void; dispose(): void };
+
+/** Holds a feature that loads when the visitor first enters play mode. A load that ends after an exit, a new entry or the disposal attaches nothing. */
+export function lazyFeature<T extends PlayFeature>() {
+  let feature: T | undefined, visit = 0;
+  return {
+    enter(load: () => Promise<() => T>) {
+      const mine = ++visit;
+      (feature ? Promise.resolve() : load().then((make) => { if (mine === visit) feature ??= make(); }))
+        .then(() => { if (mine === visit) feature?.enter(); })
+        .catch((error) => console.error('Studio play feature:', error));
+    },
+    exit() { visit++; },
+    dispose() {
+      visit++;
+      feature?.dispose();
+      feature = undefined;
+    },
+  };
+}

@@ -3,20 +3,20 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Grid, rectDistance, step, type Rect } from './collide';
+import { rectDistance, type Rect } from './collide';
 import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import type { FeatureTarget, RoomContext, RoomFeature, VinylState } from './room-feature';
+import { lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
-import { fitStudio, FLOOR, ROOM, SLAB, WALLS, WALL_RECTS } from './room-layout';
-import { GROUND, WORLD, gardenSolids, offLand } from './feature-garden';
+import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
+import { createNavigation, RADIUS, REACH } from './room-navigation';
 import { createStudioFinishes } from './room-acoustic-shell';
 
 type Opts = {
@@ -52,6 +52,8 @@ type Target = {
   zone: number;
   deck: boolean;
   loose: boolean;
+  /** Added after the load: a hit in play mode only. */
+  play?: boolean;
   glow: number;
   off: boolean;
   dirty: boolean;
@@ -124,9 +126,6 @@ const SHADE = new THREE.Color(0.2, 0.2, 0.33);
 const SKIN_SHADE = new THREE.Color(0.3, 0.2, 0.2);
 // The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
 const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
-const RADIUS = 0.17;
-const inside = (x: number, z: number, b: Rect) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
-const REACH = 0.6;
 const MOVES: Record<string, string> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
 
 export function mountRoom(host: HTMLElement, opts: Opts) {
@@ -343,12 +342,13 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const stick = { id: -1, x: 0, y: 0 };
   const touches = new Map<number, { x: number; y: number }>();
   let pinchStart = 0, pinchZoom = 0;
-  const rects: Rect[] = [];
-  const floorPlane = new THREE.Plane(UP, -FLOOR), lawnPlane = new THREE.Plane(UP, -GROUND);
-  let grid: Grid | undefined;
-  let px = 0, pz = 0, stride = 0, heading = 0, stuck = 0, bodyRest = 0, spawned = false, standY = FLOOR;
+  const nav = createNavigation();
+  let stride = 0, heading = 0, bodyRest = 0, standY = FLOOR, enteredAt = [0, 0];
   const facing = new THREE.Vector2(0, 1);
-  let route: [number, number][] = [], routeTarget: Target | null = null, near: Target | null = null, carded: Target | null = null;
+  // routeTarget: where the route of nav leads. It is read only while nav.routing.
+  let routeTarget: Target | null = null, near: Target | null = null, carded: Target | null = null;
+  let context: RoomContext | undefined;
+  const rpg = lazyFeature<PlayFeature>();
   const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);
   let pinned: Target | null = null, seat: Target | null = null, activity: Activity | null = null, chair: Target | undefined, tv: Target | undefined;
   // hip and shin: the heights of the hip joint and of the knee joint above the feet of the character.
@@ -375,7 +375,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   player.visible = false;
   world.add(player);
   const syncEnter = () => {
-    const canEnter = spawned && !!joints.body;
+    const canEnter = nav.ready && !!joints.body;
     player.visible = canEnter && (!entrance || entrance.stage === 'pending');
     enter.hidden = !canEnter || recovery.isConnected;
   };
@@ -509,9 +509,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const right = model?.getObjectByName('wall_right');
     // A wall between the camera and the character outside the room steps aside.
     const back = model?.getObjectByName('wall_back');
-    if (left) left.visible = eye.x >= ROOM.x0 && !(exploring && px < ROOM.x0);
-    if (right) right.visible = eye.x <= ROOM.x1 && !(exploring && px > ROOM.x1);
-    if (back) back.visible = !(exploring && pz < ROOM.z0);
+    if (left) left.visible = eye.x >= ROOM.x0 && !(exploring && nav.x < ROOM.x0);
+    if (right) right.visible = eye.x <= ROOM.x1 && !(exploring && nav.x > ROOM.x1);
+    if (back) back.visible = !(exploring && nav.z < ROOM.z0);
   }
 
   function resize() {
@@ -620,7 +620,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const entry = new THREE.Vector3();
     const candidates: { target: Target; distance: number }[] = [];
     for (const target of targets) {
-      if (ray.ray.intersectBox(target.box, entry)) candidates.push({ target, distance: entry.distanceTo(ray.ray.origin) });
+      if ((exploring || !target.play) && ray.ray.intersectBox(target.box, entry)) candidates.push({ target, distance: entry.distanceTo(ray.ray.origin) });
     }
     candidates.sort((a, b) => a.distance - b.distance);
     let best: Target | null = null, nearest = Infinity;
@@ -760,14 +760,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const grip = skin && handLaptopContact;
     if (!grip) return;
     const cx = (desk.rect.x0 + desk.rect.x1) / 2, cz = (desk.rect.z0 + desk.rect.z1) / 2;
-    const yaw = Math.atan2(cx - px, cz - pz) - Math.atan2(grip.x, grip.z);
+    const yaw = Math.atan2(cx - nav.x, cz - nav.z) - Math.atan2(grip.x, grip.z);
     const s = Math.sin(yaw), c = Math.cos(yaw);
-    const x = cx - (grip.x * c + grip.z * s), z = cz - (-grip.x * s + grip.z * c);
-    if (rects.some((rect) => rect !== desk.rect && rectDistance(x, z, rect) < RADIUS)) { facing.set(Math.sin(yaw), Math.cos(yaw)); return; }
-    px = x;
-    pz = z;
-    facing.set(Math.sin(yaw), Math.cos(yaw));
-    heading = yaw;
+    facing.set(s, c);
+    if (nav.warp(cx - (grip.x * c + grip.z * s), cz - (-grip.x * s + grip.z * c))) heading = yaw;
   }
 
   function gestureFor(target: Target): Gesture | null {
@@ -779,7 +775,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function face(x: number, z: number) {
-    if (Math.hypot(x - px, z - pz) > 1e-3) facing.set(x - px, z - pz).normalize();
+    if (Math.hypot(x - nav.x, z - nav.z) > 1e-3) facing.set(x - nav.x, z - nav.z).normalize();
   }
 
   function yawFacing(x: number, z: number) {
@@ -922,8 +918,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (seat) standUp(true);
       seat = target;
       sitGoal = 1;
-      route = [];
-      routeTarget = null;
+      nav.cancel();
       pinned = null;
       facing.set(Math.sin(target.seat.heading), Math.cos(target.seat.heading));
       host.dataset.roomSeat = target.label;
@@ -950,39 +945,18 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     start();
   }
 
-  function walkTo(target: Target | null, point?: THREE.Vector3) {
-    if (!grid) return;
+  function walkTo(target: Target | null, point?: [number, number]) {
+    if (!nav.ready) return;
     hideCard();
     if (seat) standUp();
     pinned = null;
     const destination = target && (target.kind === 'piano' || target.kind === 'computer') && chair ? chair : target;
-    let path: [number, number][] | null = null;
-    const anchor = destination?.seat;
-    if (anchor) {
-      for (const reach of [0.5, 0.65, 0.85]) {
-        const goal = (x: number, z: number) => Math.hypot(x - anchor.x, z - anchor.z) < reach;
-        path = goal(px, pz) ? [] : grid.path(px, pz, goal);
-        if (path) break;
-      }
-    }
-    if (destination && !path) {
-      for (const reach of [RADIUS + 0.14, REACH, REACH + 0.25, REACH + 0.65]) {
-        const goal = (x: number, z: number) => rectDistance(x, z, destination.rect) < reach;
-        path = goal(px, pz) ? [] : grid.path(px, pz, goal);
-        if (path) break;
-      }
-    } else if (!destination) {
-      const { x, z } = point!;
-      path = grid.path(px, pz, (cx, cz) => Math.hypot(cx - x, cz - z) < 0.08) ?? grid.path(px, pz, (cx, cz) => Math.hypot(cx - x, cz - z) < 0.4);
-    }
-    if (!path) {
+    if (!(destination ? nav.routeToTarget(destination.rect, destination.seat) : nav.routeToPoint(...point!))) {
       if (target) showCard(target, 'No way to reach that from here');
       return;
     }
-    route = path;
     routeTarget = target;
-    stuck = 0;
-    if (!path.length && target) arrive(target);
+    if (!nav.routing && target) arrive(target);
     start();
   }
 
@@ -1018,30 +992,24 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (Math.abs(sitGoal - sitting) < 0.01) sitting = sitGoal;
       if (sitting === 0 && sitGoal === 0) seat = null;
     } else if (amount > 0.08) {
-      route = [];
-      routeTarget = null;
+      nav.cancel();
       const k = Math.min(1, amount) / amount;
       mx = (ux * iy + rx * ix) * k;
       mz = (uz * iy + rz * ix) * k;
       distance *= Math.hypot(mx, mz);
-    } else if (route.length) {
-      const [wx, wz] = route[0];
-      const d = Math.hypot(wx - px, wz - pz);
-      if (d < 0.02) route.shift();
-      else { mx = (wx - px) / d; mz = (wz - pz) / d; distance = Math.min(distance, d); }
-      if (!route.length && routeTarget) arrive(routeTarget);
+    } else if (nav.routing) {
+      const leg = nav.leg(distance);
+      if (leg) [mx, mz, distance] = leg;
+      if (!nav.routing && routeTarget) arrive(routeTarget);
     }
     let moving = false;
     const length = Math.hypot(mx, mz);
     if (length > 1e-6 && distance > 0) {
-      const [nx, nz] = step(px, pz, mx / length * distance, mz / length * distance, RADIUS, rects, WORLD, offLand);
-      moving = Math.hypot(nx - px, nz - pz) > 1e-4;
-      if (moving) { stuck = 0; pinned = null; }
-      else if (route.length && ++stuck > 12) { route = []; routeTarget = null; }
-      px = nx;
-      pz = nz;
+      moving = nav.move(mx / length * distance, mz / length * distance);
+      if (moving) pinned = null;
       facing.set(mx, mz).normalize();
     }
+    const px = nav.x, pz = nav.z;
     const turn = Math.atan2(facing.x, facing.y), delta = Math.atan2(Math.sin(turn - heading), Math.cos(turn - heading));
     heading += delta * blend(14);
     stride += ((moving && animate ? 1 : 0) - stride) * blend(12);
@@ -1059,7 +1027,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     player.rotation.y = heading;
     const anchor = seat?.seat;
     // Stepping off the open front of the slab drops the character onto the lawn.
-    standY += ((inside(px, pz, SLAB) ? FLOOR : GROUND) - standY) * blend(16);
+    standY += (nav.height() - standY) * blend(16);
     const ground = standY;
     if (anchor) player.position.set(THREE.MathUtils.lerp(px, anchor.x, k), THREE.MathUtils.lerp(ground, anchor.y + 0.01 - hip, k), THREE.MathUtils.lerp(pz, anchor.z, k));
     else player.position.set(px, ground + (pose?.lift ?? 0), pz);
@@ -1067,7 +1035,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const settling = Math.abs(delta) > 0.01 || stride > 0.01 || (!!seat && sitting !== sitGoal) || !!pose?.busy;
     // Idle life in the embedded view moves the character only. The prompt and the camera follow belong to play mode.
     // The idle breath of the rig does not count as motion here: a still room must stop drawing.
-    if (!exploring) return moving || Math.abs(delta) > 0.01 || stride > 0.01 || route.length > 0 || performance.now() < roamUntil;
+    if (!exploring) return moving || Math.abs(delta) > 0.01 || stride > 0.01 || nav.routing || performance.now() < roamUntil;
 
     let best: Target | null = null;
     if (!seat) {
@@ -1083,9 +1051,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (best !== near) {
       near = best;
-      if (carded && carded !== near && !route.length) hideCard();
+      if (carded && carded !== near && !nav.routing) hideCard();
     }
-    const text = near && !seat && !route.length ? action(near) : '';
+    const text = near && !seat && !nav.routing ? action(near) : '';
     if (prompt.dataset.text !== text) {
       prompt.dataset.text = text;
       const key = document.createElement('kbd');
@@ -1096,7 +1064,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     host.dataset.roomNear = near?.label ?? '';
     host.dataset.roomPlayer = `${px.toFixed(2)},${pz.toFixed(2)}`;
     if (!focused && !activity) lookGoal.set(player.position.x, ground + 0.9, player.position.z);
-    return moving || settling || held.size > 0 || stick.id >= 0 || route.length > 0;
+    return moving || settling || held.size > 0 || stick.id >= 0 || nav.routing;
   }
 
   function zoomBy(factor: number) {
@@ -1122,8 +1090,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function stopWalking() {
-    route = [];
-    routeTarget = null;
+    nav.cancel();
     start();
   }
 
@@ -1134,17 +1101,17 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       helpToggle.focus({ preventScroll: true });
     } else if (activity) setActivity(null);
     else if (seat) standUp();
-    else if (route.length) stopWalking();
+    else if (nav.routing) stopWalking();
     else if (focused) focus(null);
     else if (carded) hideCard();
     else exitExplore();
   }
 
   function enterExplore() {
-    if (!loaded || exploring || !grid || recovery.isConnected) return;
+    if (!loaded || exploring || !nav.ready || recovery.isConnected) return;
     exploring = true;
-    route = [];
-    routeTarget = null;
+    nav.cancel();
+    enteredAt = [nav.x, nav.z];
     finishEntrance();
     restoreFocus = document.activeElement as HTMLElement | null;
     syncStageTheme();
@@ -1164,27 +1131,30 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     host.dataset.roomFocus = '';
     yaw = yawGoal = 0;
     zoom = zoomGoal = viewZoom;
-    look.copy(lookGoal.set(px, FLOOR + 0.9, pz));
+    look.copy(lookGoal.set(nav.x, FLOOR + 0.9, nav.z));
     window.addEventListener('keydown', onPlayKey, true);
     window.addEventListener('keyup', onPlayKey, true);
     window.addEventListener('blur', clearInput);
     resize();
     stage.focus({ preventScroll: true });
+    // The RPG loads here and nowhere else: the embedded studio never fetches it. If it fails, the studio walk goes on without it.
+    rpg.enter(() => import('./feature-rpg').then((module) => () => module.rpgFeature(context!)));
   }
 
   function exitExplore() {
     if (!exploring) return;
     exploring = false;
+    rpg.exit();
     window.removeEventListener('keydown', onPlayKey, true);
     window.removeEventListener('keyup', onPlayKey, true);
     window.removeEventListener('blur', clearInput);
     clearInput();
     standUp(true);
     returnLaptop();
+    // Cancel first: a last waypoint within reach would otherwise arrive, and use its target, after the exit began.
+    nav.cancel();
     updateExplore(0, false);
     setTv(false);
-    route = [];
-    routeTarget = null;
     near = null;
     pinned = null;
     hideCard();
@@ -1368,22 +1338,17 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     zoomGoal = Math.min((camera.right - camera.left) / width, 2 * camera.top / 1.92);
   }
 
-  const roams = () => spawned && !!rig && !motion.matches && !slow;
+  const roams = () => nav.ready && !!rig && !motion.matches && !slow;
   // A gesture in the embedded view: keep drawing for as long as the longest gesture lasts.
   const act = (gesture: Gesture) => { if (rig?.trigger(gesture)) roamUntil = performance.now() + 1800; start(); };
 
   // Idle life: in the embedded view the character does a gesture or walks to a free spot now and then.
   function roam() {
     roamTimer = window.setTimeout(roam, 7000 + Math.random() * 7000);
-    if (!visible || exploring || document.hidden || entrance || !grid || !roams()) return;
+    if (!visible || exploring || document.hidden || entrance || !roams()) return;
     if (Math.random() < 0.4) { act(ROAM_GESTURES[Math.floor(Math.random() * ROAM_GESTURES.length)]); return; }
-    for (let tries = 0; tries < 60; tries++) {
-      const cell = Math.floor(Math.random() * grid.free.length);
-      const [x, z] = grid.center(cell);
-      if (!grid.free[cell] || !inside(x, z, ROOM)) continue;
-      walkTo(null, new THREE.Vector3(x, 0, z));
-      return;
-    }
+    const spot = nav.roomSpot();
+    if (spot) walkTo(null, spot);
   }
 
   function focus(target: Target | null) {
@@ -1431,7 +1396,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate)) busy = true;
     }
 
-    const walking = exploring && route.length > 0;
+    const walking = exploring && nav.routing;
     const routeText = walking ? (routeTarget ? `Walking to ${routeTarget.label}` : 'Walking') : '';
     if (routeText !== routeStatus.textContent) {
       routeStatus.textContent = routeText;
@@ -1685,13 +1650,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     place();
     const target = pickAt(event.clientX, event.clientY);
     if (exploring) {
-      if (target) walkTo(target);
-      else {
-        let hit = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
-        // Past the slab the click lands on the lawn, which lies lower.
-        if (hit && !inside(hit.x, hit.z, SLAB)) hit = ray.ray.intersectPlane(lawnPlane, hit);
-        if (hit && !offLand(hit.x, hit.z, 0)) walkTo(null, hit);
-      }
+      const ground = !target && nav.pick(ray.ray.origin, ray.ray.direction);
+      if (target || ground) walkTo(target, ground || undefined);
       return;
     }
     let note = '';
@@ -1843,7 +1803,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       look.copy(center);
       lookGoal.copy(center);
 
-      const footprint = new THREE.Box3();
+      const footprint = new THREE.Box3(), rects: Rect[] = [];
       function collectFootprints(node: THREE.Object3D) {
         if (node === shell!.scene || node === floor || !node.visible) return;
         if (node instanceof THREE.Mesh) {
@@ -1906,7 +1866,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         model.add(vinyl.scene);
       }
       const featureTargets: FeatureTarget[] = [], kept = new Set<THREE.Object3D>();
-      const ctx: RoomContext = {
+      const ctx: RoomContext = context = {
         host, stage, screen, scene, world, model: gltf.scene, get camera() { return view(); }, renderer, base: baseUrl, accent, player,
         works: opts.works ?? [], links: opts.links ?? [], shared, isLight,
         still: () => motion.matches || slow,
@@ -1916,7 +1876,22 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         gesture: (name) => { if (exploring && rig?.trigger(name)) start(); },
         // data-room-reach counts the arm motions that started, for the checks.
         reach: (side) => { if (side !== null && reachHold === null) host.dataset.roomReach = String(++reaches); reachHold = side; start(); },
-        addTarget: (target) => { featureTargets.push(target); },
+        addTarget: (extra) => {
+          if (!loaded) { featureTargets.push(extra); return; }
+          const box = new THREE.Box3().setFromObject(extra.object);
+          targets.push({ object: extra.object, meshes: [], box, label: extra.label, detail: extra.detail ?? '', kind: 'gear', rect: { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, zone: -1, deck: false, loose: true, play: true, glow: 0, off: false, dirty: false, materials: [], use: extra.use, hover: extra.hover, actionText: extra.action, gesture: extra.gesture });
+          goto.add(new Option(extra.label, String(targets.length - 1)), [...goto.options].find((option) => option.value && option.text.localeCompare(extra.label) > 0) ?? null);
+          // A still room draws no frames: wake it so a visitor already standing at the new target sees its prompt.
+          start();
+        },
+        home: () => nav.home,
+        spawn: (x, z) => {
+          if (!exploring || seat || nav.routing || nav.x !== enteredAt[0] || nav.z !== enteredAt[1] || !nav.warp(x, z)) return false;
+          standY = nav.height();
+          look.copy(lookGoal.set(x, standY + 0.9, z));
+          start();
+          return true;
+        },
         keep: (object) => { kept.add(object); },
         showCard: (title, text) => { if (exploring) showNote(title, text); },
         reportVinyl: (state) => opts.onVinyl?.(state),
@@ -2043,19 +2018,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       host.dataset.roomTv = 'off';
       targets.map((target, index) => [target.label, index] as const).filter(([text]) => text).sort(([a], [b]) => a.localeCompare(b)).forEach(([text, index]) => goto.add(new Option(text, String(index))));
 
-      rects.push(...WALL_RECTS, ...gardenSolids());
-      grid = new Grid(WORLD, 0.08, RADIUS, rects, offLand);
-      let spawn: [number, number] | null = null, open = -Infinity;
-      for (let i = 0; i < grid.free.length; i++) {
-        const [x, z] = grid.center(i);
-        if (!grid.free[i] || !inside(x, z, ROOM)) continue;
-        const clearance = rects.reduce((m, r) => Math.min(m, rectDistance(x, z, r)), 0.7);
-        const score = clearance - 0.45 * Math.hypot(x - 1.4, z + 0.65);
-        if (score > open) { open = score; spawn = [x, z]; }
-      }
-      if (spawn) [px, pz] = spawn;
-      player.position.set(px, FLOOR, pz);
-      spawned = !!spawn;
+      nav.build(rects);
+      player.position.set(nav.x, FLOOR, nav.z);
       syncEnter();
       features.forEach((feature) => feature.ready?.());
       applyFinishes = createStudioFinishes(model);
@@ -2143,6 +2107,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       goto.removeEventListener('change', onGoto);
       stage.removeEventListener('wheel', onWheel);
       enter.removeEventListener('click', enterExplore);
+      rpg.dispose();
       features.forEach((feature) => feature.dispose?.());
       features = [];
       piano?.dispose();
