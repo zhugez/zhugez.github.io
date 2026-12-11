@@ -38,7 +38,7 @@ Use a flat plank floor with an open approach to the record player. The preview l
 
 ## Garden
 
-The studio stands in a night garden: a lawn that fades into fog, pines and round trees behind the room, a stepping-stone path from the open front, warm lamp posts, fireflies and stars. Trees stay behind the room so the camera always sees it over the lawn. Day mode turns the garden to daylight and hides the stars, fireflies and lamp glow.
+The studio stands on a floating island, like a diorama: a mottled lawn over layers of soil and rock, pines and round trees behind the room, a lily pond and a stepping-stone path at the open front, rocks along the rim, iron lanterns and fireflies. The night sky behind it has stars and a moon. Trees stay behind the room so the camera always sees it over the lawn. The preview camera frames the whole island. Day mode turns the sky blue with soft clouds and hides the fireflies and lantern glow.
 
 ## Components
 

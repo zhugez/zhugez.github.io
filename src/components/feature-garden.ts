@@ -2,13 +2,26 @@ import * as THREE from 'three';
 import type { FeatureFactory } from './room-feature';
 
 export type GardenItem = { x: number; z: number; s: number; turn: number; tone: number };
-type Kind = 'pine' | 'round' | 'bush' | 'tuft' | 'flower' | 'stone' | 'lamp';
+type Kind = 'pine' | 'round' | 'bush' | 'tuft' | 'flower' | 'stone' | 'lamp' | 'rock' | 'pad';
 
 /** The studio floor slab plus a margin. Nothing of the garden grows inside it. */
 export const CLEAR = { x0: -4.25, x1: 4.05, z0: -3.15, z1: 3.0 };
 /** Trees grow only behind this line, so the camera always sees the room over the front lawn. */
 export const TREE_LINE = 1.2;
-const pathX = (z: number) => 0.9 + 0.35 * Math.sin(z * 0.6);
+/** The floating island the studio stands on: an ellipse with a wavy rim. */
+export const ISLAND = { x: -0.1, z: 0.05, rx: 6.2, rz: 5.6 };
+export const POND = { x: -3.15, z: 4.15, rx: 0.95, rz: 0.62 };
+
+// A squircle (|u|³ + |v|³ = 1) with a wavy rim: rounder than the rectangular room, roomier at its corners than an ellipse.
+const edge = (angle: number) => (1 + 0.04 * Math.sin(3 * angle + 0.7) + 0.025 * Math.sin(5 * angle + 2.1) + 0.015 * Math.sin(11 * angle))
+  / Math.cbrt(Math.abs(Math.cos(angle)) ** 3 + Math.abs(Math.sin(angle)) ** 3);
+/** True when (x, z) lies on the island top, at least margin (in island radii) inside the rim. */
+export function onIsland(x: number, z: number, margin = 0) {
+  const u = (x - ISLAND.x) / ISLAND.rx, v = (z - ISLAND.z) / ISLAND.rz;
+  return Math.hypot(u, v) <= edge(Math.atan2(v, u)) - margin;
+}
+const inPond = (x: number, z: number, pad = 0) => ((x - POND.x) / (POND.rx + pad)) ** 2 + ((z - POND.z) / (POND.rz + pad)) ** 2 < 1;
+const pathX = (z: number) => 0.9 + 0.3 * Math.sin(z * 0.7);
 
 /** A seeded layout, so the garden looks the same on every visit. */
 export function gardenLayout(seed = 808) {
@@ -19,41 +32,50 @@ export function gardenLayout(seed = 808) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const out: Record<Kind, GardenItem[]> = { pine: [], round: [], bush: [], tuft: [], flower: [], stone: [], lamp: [] };
-  const clear = (x: number, z: number, pad = 0) => x > CLEAR.x0 - pad && x < CLEAR.x1 + pad && z > CLEAR.z0 - pad && z < CLEAR.z1 + pad;
-  const onPath = (x: number, z: number) => z > CLEAR.z1 - 0.3 && Math.abs(x - pathX(z)) < 0.75;
-  const scatter = (kind: Kind, count: number, r0: number, r1: number, size: [number, number], ok = (_x: number, _z: number) => true) => {
-    for (let tries = 0; out[kind].length < count && tries < count * 30; tries++) {
-      const angle = rand() * Math.PI * 2, r = r0 + Math.sqrt(rand()) * (r1 - r0);
-      const x = Math.cos(angle) * r * 1.15, z = Math.sin(angle) * r;
-      if (clear(x, z, kind === 'tuft' ? 0.1 : 0.4) || onPath(x, z) || !ok(x, z)) continue;
+  const out: Record<Kind, GardenItem[]> = { pine: [], round: [], bush: [], tuft: [], flower: [], stone: [], lamp: [], rock: [], pad: [] };
+  const clear = (x: number, z: number, pad: number) => x > CLEAR.x0 - pad && x < CLEAR.x1 + pad && z > CLEAR.z0 - pad && z < CLEAR.z1 + pad;
+  const onPath = (x: number, z: number) => z > CLEAR.z1 - 0.3 && Math.abs(x - pathX(z)) < 0.7;
+  const scatter = (kind: Kind, count: number, margin: number, size: [number, number], pad: number, ok = (_x: number, _z: number) => true) => {
+    for (let tries = 0; out[kind].length < count && tries < count * 60; tries++) {
+      const x = ISLAND.x + (rand() * 2 - 1) * ISLAND.rx, z = ISLAND.z + (rand() * 2 - 1) * ISLAND.rz;
+      if (!onIsland(x, z, margin) || clear(x, z, pad) || onPath(x, z) || inPond(x, z, 0.25) || !ok(x, z)) continue;
       out[kind].push({ x, z, s: size[0] + rand() * (size[1] - size[0]), turn: rand() * Math.PI * 2, tone: rand() });
     }
   };
   const behind = (_x: number, z: number) => z < TREE_LINE;
-  scatter('pine', 18, 7.5, 17, [1.5, 3.0], behind);
-  scatter('round', 10, 6.5, 15, [0.7, 1.15], behind);
-  scatter('bush', 46, 4.3, 12, [0.22, 0.5]);
-  scatter('tuft', 520, 4.1, 16, [0.7, 1.4]);
-  scatter('flower', 90, 3.6, 9, [0.7, 1.2], (x, z) => z > -1 || Math.abs(x) > 5);
-  for (let z = 3.15; z < 10; z += 0.62) out.stone.push({ x: pathX(z) + (rand() - 0.5) * 0.12, z, s: 0.85 + rand() * 0.3, turn: rand() * 3, tone: rand() });
-  for (const [x, z] of [[-0.55, 6.2], [2.15, 5.7], [4.75, -3.4], [-4.9, 3.5]]) out.lamp.push({ x, z, s: 1, turn: 0, tone: 0 });
+  const apart = (list: GardenItem[], gap: number) => (x: number, z: number) => list.every((t) => Math.hypot(t.x - x, t.z - z) > gap);
+  scatter('round', 4, 0.1, [0.6, 0.9], 0.5, (x, z) => behind(x, z) && apart(out.round, 2.5)(x, z));
+  scatter('pine', 14, 0.07, [1.4, 2.8], 0.5, (x, z) => behind(x, z) && apart([...out.round, ...out.pine], 0.8)(x, z));
+  scatter('bush', 30, 0.05, [0.2, 0.42], 0.25);
+  scatter('tuft', 420, 0.02, [0.7, 1.3], 0.08);
+  scatter('flower', 80, 0.04, [0.7, 1.2], 0.2);
+  for (let i = 0; i < 26; i++) {
+    const angle = (i / 26) * Math.PI * 2 + rand() * 0.2, r = edge(angle) - 0.03;
+    out.rock.push({ x: ISLAND.x + Math.cos(angle) * r * ISLAND.rx, z: ISLAND.z + Math.sin(angle) * r * ISLAND.rz, s: 0.14 + rand() * 0.2, turn: rand() * 3, tone: rand() });
+  }
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2;
+    out.rock.push({ x: POND.x + Math.cos(angle) * (POND.rx + 0.08), z: POND.z + Math.sin(angle) * (POND.rz + 0.08), s: 0.08 + rand() * 0.07, turn: rand() * 3, tone: rand() });
+  }
+  for (const [dx, dz] of [[-0.35, -0.1], [0.3, 0.15], [0.05, 0.3]]) out.pad.push({ x: POND.x + dx, z: POND.z + dz, s: 0.8 + rand() * 0.4, turn: rand() * 6, tone: rand() });
+  for (let z = 3.2; onIsland(pathX(z), z, 0.03); z += 0.55) out.stone.push({ x: pathX(z) + (rand() - 0.5) * 0.12, z, s: 0.85 + rand() * 0.3, turn: rand() * 3, tone: rand() });
+  for (const [x, z] of [[-0.35, 4.6], [2.15, 4.3], [4.6, -2.2], [-4.9, -1.8]]) out.lamp.push({ x, z, s: 1, turn: 0, tone: 0 });
   return out;
 }
 
 const GROUND = -0.14;
 const PALETTE = {
-  dark: { top: '#060a1a', horizon: '#182644', grass: '#3d6b4c', tint: '#7e93b8', bulb: '#ffd59a' },
-  light: { top: '#8dbbe6', horizon: '#e4ecef', grass: '#86b56f', tint: '#ffffff', bulb: '#d9d2c2' },
+  dark: { sky: ['#070b1e', '#121a3c', '#251b3f'], tint: '#93a6c4', bulb: '#ffd59a', water: '#10264a' },
+  light: { sky: ['#7fb2e5', '#c7def0', '#eef1ec'], tint: '#ffffff', bulb: '#d9d2c2', water: '#4f86a8' },
 };
 
-function canvasTexture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void, color = true) {
+function canvasTexture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   draw(canvas.getContext('2d')!);
   const texture = new THREE.CanvasTexture(canvas);
-  if (color) texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 const radial = (stops: [number, string][]) => canvasTexture(256, 256, (c) => {
@@ -62,16 +84,101 @@ const radial = (stops: [number, string][]) => canvasTexture(256, 256, (c) => {
   c.fillStyle = gradient;
   c.fillRect(0, 0, 256, 256);
 });
-const sky = (top: string, horizon: string) => canvasTexture(2, 256, (c) => {
-  const gradient = c.createLinearGradient(0, 0, 0, 256);
-  gradient.addColorStop(0, top);
-  gradient.addColorStop(0.62, horizon);
-  gradient.addColorStop(1, horizon);
-  c.fillStyle = gradient;
-  c.fillRect(0, 0, 2, 256);
-});
 
-/** A night garden around the studio: lawn, pines, a stepping-stone path, lamps and stars. Day mode turns it to daylight. */
+/** The sky behind the island, painted once per theme: a gradient, and at night stars and a moon. */
+function skyTexture(mode: 'dark' | 'light') {
+  const [top, middle, bottom] = PALETTE[mode].sky;
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  return canvasTexture(1024, 1024, (c) => {
+    const gradient = c.createLinearGradient(0, 0, 0, 1024);
+    gradient.addColorStop(0, top);
+    gradient.addColorStop(0.55, middle);
+    gradient.addColorStop(1, bottom);
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 1024, 1024);
+    const glow = (x: number, y: number, r: number, color: string) => {
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(x - r, y - r, 2 * r, 2 * r);
+    };
+    if (mode === 'light') {
+      glow(800, 170, 420, 'rgba(255,248,225,.55)');
+      for (let i = 0; i < 9; i++) glow(rand() * 1024, 120 + rand() * 360, 90 + rand() * 120, 'rgba(255,255,255,.35)');
+      return;
+    }
+    for (let i = 0; i < 420; i++) {
+      const y = rand() ** 1.4 * 820;
+      c.fillStyle = `rgba(225,232,255,${0.25 + rand() * 0.65})`;
+      c.beginPath();
+      c.arc(rand() * 1024, y, rand() < 0.08 ? 1.9 : 0.6 + rand() * 0.8, 0, Math.PI * 2);
+      c.fill();
+    }
+    glow(790, 190, 330, 'rgba(150,170,255,.22)');
+    glow(790, 190, 90, 'rgba(255,246,220,.55)');
+    c.fillStyle = '#fff4dc';
+    c.beginPath();
+    c.arc(790, 190, 38, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = 'rgba(214,200,175,.45)';
+    for (const [dx, dy, r] of [[-12, -8, 8], [10, 9, 6], [6, -16, 4]]) { c.beginPath(); c.arc(790 + dx, 190 + dy, r, 0, Math.PI * 2); c.fill(); }
+  });
+}
+
+/** Mottled grass for the island top: patches of light and dark green, darker toward the rim. */
+function grassTexture() {
+  let seed = 5;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  return canvasTexture(512, 512, (c) => {
+    c.fillStyle = '#5f9a57';
+    c.fillRect(0, 0, 512, 512);
+    const greens = ['#6fae5f', '#4f8a4b', '#79b866', '#558f4e', '#8cbf6a'];
+    for (let i = 0; i < 900; i++) {
+      c.fillStyle = greens[i % greens.length];
+      c.globalAlpha = 0.18 + rand() * 0.25;
+      c.beginPath();
+      c.ellipse(rand() * 512, rand() * 512, 6 + rand() * 26, 4 + rand() * 14, rand() * 3, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    const rim = c.createRadialGradient(256, 256, 170, 256, 256, 256);
+    rim.addColorStop(0, 'rgba(20,40,25,0)');
+    rim.addColorStop(1, 'rgba(20,40,25,.45)');
+    c.fillStyle = rim;
+    c.fillRect(0, 0, 512, 512);
+  });
+}
+
+/** The island: a grass top and a lathed body of soil and rock under it, both with the wavy rim. */
+function islandGeometry() {
+  const top = new THREE.CircleGeometry(1, 96).rotateX(-Math.PI / 2);
+  const profile = [[1, 0], [1, -0.07], [0.985, -0.14], [0.965, -0.32], [0.93, -0.55], [0.86, -0.8], [0.72, -1.08], [0.52, -1.36], [0.28, -1.62], [0.04, -1.82]].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.LatheGeometry(profile, 72);
+  const bands: [number, string][] = [[-0.1, '#3f6f43'], [-0.2, '#5b3d2b'], [-0.5, '#6d4a33'], [-0.85, '#5a4031'], [-1.2, '#4b4552'], [-9, '#3a3644']];
+  const colors: number[] = [];
+  const color = new THREE.Color();
+  for (const geometry of [top, body]) {
+    const position = geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      const angle = Math.atan2(z, x);
+      const jag = y < -0.25 ? 1 + 0.07 * Math.sin(7 * angle + y * 5) + 0.04 * Math.sin(13 * angle - y * 3) : 1;
+      const r = edge(angle) * jag;
+      position.setXYZ(i, ISLAND.x + x * r * ISLAND.rx, GROUND + y * 1.25, ISLAND.z + z * r * ISLAND.rz);
+      if (geometry === body) {
+        color.set(bands.find(([below]) => y > below)![1]);
+        colors.push(color.r, color.g, color.b);
+      }
+    }
+  }
+  body.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  body.computeVertexNormals();
+  return { top, body };
+}
+
+/** A night garden on a floating island: lawn, pines, a pond, a stepping-stone path, lanterns, fireflies, stars and a moon. Day mode turns it to daylight. */
 export const gardenFeature: FeatureFactory = (ctx) => {
   const layout = gardenLayout();
   const group = new THREE.Group();
@@ -84,9 +191,12 @@ export const gardenFeature: FeatureFactory = (ctx) => {
   const foliage = keep(new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }));
   const bark = keep(new THREE.MeshStandardMaterial({ color: 0x5a3c2a, roughness: 1 }));
   const rock = keep(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }));
-  const tinted = [foliage, bark, rock];
+  const soil = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+  const lawn = keep(new THREE.MeshStandardMaterial({ map: keep(grassTexture()), roughness: 1 }));
+  const water = keep(new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.3, envMapIntensity: 2.2 }));
+  const tinted = [foliage, rock, soil, lawn];
 
-  function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, items: { x: number; y: number; z: number; sx: number; sy: number; sz: number; turn: number; color?: THREE.ColorRepresentation }[]) {
+  function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, items: { x: number; y: number; z: number; sx: number; sy: number; sz: number; turn: number; color?: THREE.ColorRepresentation }[], shadow = true) {
     keep(geometry);
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
     items.forEach((item, i) => {
@@ -98,93 +208,109 @@ export const gardenFeature: FeatureFactory = (ctx) => {
       if (item.color !== undefined) mesh.setColorAt(i, color.set(item.color));
     });
     mesh.receiveShadow = true;
+    mesh.castShadow = shadow;
     group.add(mesh);
     return mesh;
   }
-  const greens = ['#2f6b48', '#3e7d4d', '#25593d', '#4d8a52'];
   const pick = (list: string[], tone: number) => list[Math.floor(tone * list.length) % list.length];
+  const pines = ['#2d6a52', '#3a7d5c', '#245a47', '#4a8a5f'];
+  const leaves = ['#4f8f4a', '#5f9e4e', '#3f7d45'];
 
-  const groundMap = keep(radial([[0, '#ffffff'], [0.16, '#e8e8e8'], [0.55, '#9a9a9a'], [1, '#5a5a5a']]));
-  const ground = new THREE.Mesh(keep(new THREE.CircleGeometry(40, 96).rotateX(-Math.PI / 2)), keep(new THREE.MeshStandardMaterial({ map: groundMap, roughness: 1 })));
-  ground.position.y = GROUND;
-  ground.receiveShadow = true;
-  group.add(ground);
+  const island = islandGeometry();
+  const lawnMesh = new THREE.Mesh(keep(island.top), lawn);
+  lawnMesh.receiveShadow = true;
+  const body = new THREE.Mesh(keep(island.body), soil);
+  group.add(lawnMesh, body);
   const shade = new THREE.Mesh(keep(new THREE.PlaneGeometry(10.4, 8.4).rotateX(-Math.PI / 2)),
-    keep(new THREE.MeshBasicMaterial({ map: keep(radial([[0, 'rgba(0,0,0,.6)'], [0.62, 'rgba(0,0,0,.35)'], [1, 'rgba(0,0,0,0)']])), transparent: true, depthWrite: false })));
+    keep(new THREE.MeshBasicMaterial({ map: keep(radial([[0, 'rgba(0,0,0,.55)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']])), transparent: true, depthWrite: false })));
   shade.position.set(-0.1, GROUND + 0.004, 0.07);
   group.add(shade);
 
-  const trunks = [...layout.pine, ...layout.round].map((t) => ({ x: t.x, y: GROUND, z: t.z, sx: t.s * 0.55, sy: t.s * (layout.round.includes(t) ? 1.1 : 0.45), sz: t.s * 0.55, turn: t.turn }));
-  instanced(new THREE.CylinderGeometry(0.07, 0.1, 1, 6).translate(0, 0.5, 0), bark, trunks);
-  instanced(new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0), foliage, layout.pine.flatMap((t) => [0, 1, 2].map((k) => ({
-    x: t.x, y: GROUND + t.s * (0.3 + k * 0.27), z: t.z, sx: t.s * (0.42 - k * 0.1), sy: t.s * 0.52, sz: t.s * (0.42 - k * 0.1), turn: t.turn + k, color: pick(greens, (t.tone + k * 0.13) % 1),
-  }))));
-  instanced(new THREE.IcosahedronGeometry(1, 1), foliage, layout.round.map((t) => ({ x: t.x, y: GROUND + t.s * 1.75, z: t.z, sx: t.s * 0.9, sy: t.s * 0.8, sz: t.s * 0.9, turn: t.turn, color: pick(['#3f7d4f', '#5b8f45', '#36704a'], t.tone) })));
-  instanced(new THREE.IcosahedronGeometry(1, 1), foliage, layout.bush.map((b) => ({ x: b.x, y: GROUND + b.s * 0.55, z: b.z, sx: b.s * 1.2, sy: b.s, sz: b.s, turn: b.turn, color: pick(greens, b.tone) })));
-  instanced(new THREE.ConeGeometry(0.045, 0.22, 4).translate(0, 0.11, 0), foliage, layout.tuft.map((g) => ({ x: g.x, y: GROUND, z: g.z, sx: g.s, sy: g.s, sz: g.s, turn: g.turn, color: pick(['#4c8a55', '#5a9a5c', '#3f7a4c'], g.tone) })));
-  instanced(new THREE.IcosahedronGeometry(0.045, 0), foliage, layout.flower.map((f) => ({ x: f.x, y: GROUND + 0.06 * f.s, z: f.z, sx: f.s, sy: f.s, sz: f.s, turn: 0, color: pick(['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], f.tone) })));
-  instanced(new THREE.CylinderGeometry(0.3, 0.33, 0.05, 9), rock, layout.stone.map((s) => ({ x: s.x, y: GROUND + 0.02, z: s.z, sx: s.s, sy: 1, sz: s.s * 0.82, turn: s.turn, color: pick(['#a7a39a', '#8f8b84', '#b6b1a6'], s.tone) })));
+  const pond = new THREE.Mesh(keep(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2)), water);
+  pond.scale.set(POND.rx, 1, POND.rz);
+  pond.position.set(POND.x, GROUND + 0.006, POND.z);
+  group.add(pond);
+  instanced(new THREE.CircleGeometry(0.11, 10, 0.4, Math.PI * 1.8).rotateX(-Math.PI / 2), foliage, layout.pad.map((p) => ({ x: p.x, y: GROUND + 0.012, z: p.z, sx: p.s, sy: 1, sz: p.s, turn: p.turn, color: '#5c9a4c' })), false);
 
-  const lamps = layout.lamp.map((l) => ({ x: l.x, y: GROUND, z: l.z, sx: 1, sy: 1, sz: 1, turn: 0 }));
-  instanced(new THREE.CylinderGeometry(0.025, 0.04, 1.3, 6).translate(0, 0.65, 0), keep(new THREE.MeshStandardMaterial({ color: 0x1e1e24, roughness: 0.6 })), lamps);
+  instanced(new THREE.CylinderGeometry(0.06, 0.09, 1, 6).translate(0, 0.5, 0), bark, [...layout.pine, ...layout.round].map((t) => ({ x: t.x, y: GROUND, z: t.z, sx: t.s * 0.6, sy: t.s * (layout.round.includes(t) ? 1.2 : 0.4), sz: t.s * 0.6, turn: t.turn })));
+  instanced(new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0), foliage, layout.pine.flatMap((t) => [0, 1, 2, 3].map((k) => ({
+    x: t.x, y: GROUND + t.s * (0.22 + k * 0.2), z: t.z, sx: t.s * (0.36 - k * 0.07), sy: t.s * 0.42, sz: t.s * (0.36 - k * 0.07), turn: t.turn + k * 0.6, color: pick(pines, (t.tone + k * 0.11) % 1),
+  }))));
+  instanced(new THREE.IcosahedronGeometry(1, 1), foliage, layout.round.flatMap((t) => [[0, 1.75, 0, 0.85], [0.45, 1.5, 0.2, 0.6], [-0.4, 1.55, -0.15, 0.62]].map(([dx, dy, dz, k], i) => ({
+    x: t.x + dx * t.s, y: GROUND + t.s * dy, z: t.z + dz * t.s, sx: t.s * k, sy: t.s * k * 0.9, sz: t.s * k, turn: t.turn + i, color: pick(leaves, (t.tone + i * 0.3) % 1),
+  }))));
+  instanced(new THREE.IcosahedronGeometry(1, 1), foliage, layout.bush.map((b) => ({ x: b.x, y: GROUND + b.s * 0.5, z: b.z, sx: b.s * 1.25, sy: b.s * 0.9, sz: b.s, turn: b.turn, color: pick(leaves, b.tone) })));
+  instanced(new THREE.ConeGeometry(0.04, 0.2, 4).translate(0, 0.1, 0), foliage, layout.tuft.map((g) => ({ x: g.x, y: GROUND, z: g.z, sx: g.s, sy: g.s, sz: g.s, turn: g.turn, color: pick(['#5b9a56', '#6aab5e', '#4b8a4e'], g.tone) })), false);
+  instanced(new THREE.IcosahedronGeometry(0.04, 0), foliage, layout.flower.map((f) => ({ x: f.x, y: GROUND + 0.06 * f.s, z: f.z, sx: f.s, sy: f.s, sz: f.s, turn: 0, color: pick(['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], f.tone) })), false);
+  instanced(new THREE.CylinderGeometry(0.26, 0.29, 0.05, 9), rock, layout.stone.map((s) => ({ x: s.x, y: GROUND + 0.02, z: s.z, sx: s.s, sy: 1, sz: s.s * 0.8, turn: s.turn, color: pick(['#b7b2a6', '#a19c92', '#c4beb1'], s.tone) })));
+  instanced(new THREE.DodecahedronGeometry(1, 0), rock, layout.rock.map((r) => ({ x: r.x, y: GROUND + r.s * 0.3, z: r.z, sx: r.s * 1.3, sy: r.s * 0.8, sz: r.s, turn: r.turn, color: pick(['#8f8a90', '#77727c', '#a29c9a'], r.tone) })));
+
+  const lamps = layout.lamp.map((l) => ({ x: l.x, y: GROUND, z: l.z, sx: 1, sy: 1, sz: 1, turn: 0.4 }));
+  const iron = keep(new THREE.MeshStandardMaterial({ color: 0x23222a, roughness: 0.5, metalness: 0.4 }));
+  instanced(new THREE.CylinderGeometry(0.022, 0.035, 1.05, 6).translate(0, 0.525, 0), iron, lamps);
+  instanced(new THREE.ConeGeometry(0.11, 0.08, 4).translate(0, 1.29, 0), iron, lamps);
   const bulb = keep(new THREE.MeshBasicMaterial({ toneMapped: false }));
-  instanced(new THREE.SphereGeometry(0.09, 12, 8), bulb, lamps.map((l) => ({ ...l, y: GROUND + 1.36 })));
-  const glowMap = keep(radial([[0, 'rgba(255,214,150,.85)'], [0.35, 'rgba(255,190,120,.28)'], [1, 'rgba(255,170,100,0)']]));
+  instanced(new THREE.BoxGeometry(0.11, 0.15, 0.11).translate(0, 1.165, 0), bulb, lamps, false);
+  const glowMap = keep(radial([[0, 'rgba(255,214,150,.9)'], [0.3, 'rgba(255,190,120,.3)'], [1, 'rgba(255,170,100,0)']]));
   const halo = keep(new THREE.SpriteMaterial({ map: glowMap, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const pool = keep(new THREE.MeshBasicMaterial({ map: glowMap, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 }));
-  const poolGeometry = keep(new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2));
+  const pool = keep(new THREE.MeshBasicMaterial({ map: glowMap, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.6 }));
+  const poolGeometry = keep(new THREE.PlaneGeometry(2.4, 2.4).rotateX(-Math.PI / 2));
   const glows: THREE.Object3D[] = [];
   for (const l of layout.lamp) {
     const sprite = new THREE.Sprite(halo);
-    sprite.position.set(l.x, GROUND + 1.36, l.z);
-    sprite.scale.setScalar(0.9);
+    sprite.position.set(l.x, GROUND + 1.165, l.z);
+    sprite.scale.setScalar(0.75);
     const light = new THREE.Mesh(poolGeometry, pool);
     light.position.set(l.x, GROUND + 0.01, l.z);
     glows.push(sprite, light);
   }
   group.add(...glows);
 
-  const starPositions: number[] = [], fireflyPositions: number[] = [];
   let seed = 3;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 320; i++) {
-    const a = rand() * Math.PI * 2, e = 0.08 + Math.asin(rand()) * 0.9;
-    starPositions.push(Math.cos(a) * Math.cos(e) * 60, Math.sin(e) * 60, Math.sin(a) * Math.cos(e) * 60);
-  }
-  for (const b of layout.bush.slice(0, 26)) fireflyPositions.push(b.x + (rand() - 0.5), GROUND + 0.35 + rand() * 1.1, b.z + (rand() - 0.5));
-  const points = (positions: number[], material: THREE.PointsMaterial) => {
-    const geometry = keep(new THREE.BufferGeometry());
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    const cloud = new THREE.Points(geometry, keep(material));
-    group.add(cloud);
-    return cloud;
-  };
-  const stars = points(starPositions, new THREE.PointsMaterial({ color: 0xdfe6ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 }));
-  const fireflies = points(fireflyPositions, new THREE.PointsMaterial({ color: 0xfff0a0, size: 3, sizeAttenuation: false, toneMapped: false }));
+  const fireflyPositions = layout.bush.slice(0, 24).flatMap((b) => [b.x + (rand() - 0.5), GROUND + 0.3 + rand() * 1.1, b.z + (rand() - 0.5)]);
+  const fireflyGeometry = keep(new THREE.BufferGeometry());
+  fireflyGeometry.setAttribute('position', new THREE.Float32BufferAttribute(fireflyPositions, 3));
+  const fireflies = new THREE.Points(fireflyGeometry, keep(new THREE.PointsMaterial({ color: 0xfff0a0, size: 3, sizeAttenuation: false, toneMapped: false })));
+  group.add(fireflies);
 
-  const skies = { dark: keep(sky(PALETTE.dark.top, PALETTE.dark.horizon)), light: keep(sky(PALETTE.light.top, PALETTE.light.horizon)) };
-  const fog = new THREE.Fog(0, 22, 40);
+  const skies = { dark: keep(skyTexture('dark')), light: keep(skyTexture('light')) };
   ctx.scene.add(group);
+  let aspect = 0;
+
+  /** Crops the square sky to the canvas, like background-size: cover, so the moon stays round. */
+  function cover() {
+    const sky = ctx.scene.background;
+    const { width, height } = ctx.renderer.domElement;
+    if (!(sky instanceof THREE.Texture) || !height || width / height === aspect) return;
+    aspect = width / height;
+    const [u, v] = aspect > 1 ? [1, 1 / aspect] : [aspect, 1];
+    sky.repeat.set(u, v);
+    sky.offset.set((1 - u) / 2, 1 - v);
+  }
 
   function theme() {
     const mode = ctx.isLight() ? 'light' : 'dark';
     const palette = PALETTE[mode];
     ctx.scene.background = skies[mode];
-    ctx.scene.fog = fog;
-    fog.color.set(palette.horizon);
-    (ground.material as THREE.MeshStandardMaterial).color.set(palette.grass);
-    for (const material of tinted) material.color.set(material === bark ? 0x5a3c2a : 0xffffff).multiply(color.set(palette.tint));
+    aspect = 0;
+    cover();
+    for (const material of tinted) material.color.set(palette.tint);
+    water.color.set(palette.water);
     bulb.color.set(palette.bulb);
-    for (const node of [stars, fireflies, ...glows]) node.visible = mode === 'dark';
+    for (const node of [fireflies, ...glows]) node.visible = mode === 'dark';
     shade.material.opacity = mode === 'dark' ? 1 : 0.7;
   }
   theme();
 
   return {
     theme,
+    frame() {
+      cover();
+      return false;
+    },
     dispose() {
       group.removeFromParent();
-      if (ctx.scene.fog === fog) ctx.scene.fog = null;
       if (ctx.scene.background === skies.dark || ctx.scene.background === skies.light) ctx.scene.background = null;
       group.traverse((node) => { if (node instanceof THREE.InstancedMesh) node.dispose(); });
       owned.forEach((thing) => thing.dispose());

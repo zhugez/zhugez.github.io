@@ -493,12 +493,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
     if (view() === interior) {
-      // 1.16 leaves a ring of the garden around the room.
-      const distance = Math.max(1, 1.49 / interior.aspect) * 1.16;
+      // 1.56 frames the whole island the room stands on, soil and all.
+      const distance = Math.max(1, 1.49 / interior.aspect) * 1.56;
       interior.zoom = zoom;
       interior.position.set(-2.25, 6.1 + sway.y, 10.8)
         .applyAxisAngle(UP, yaw + sway.x).multiplyScalar(distance);
-      interior.lookAt(-.06, .92, .04);
+      interior.lookAt(-.06, .12, .45);
       interior.updateProjectionMatrix();
       interior.updateMatrixWorld();
     }
