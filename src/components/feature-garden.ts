@@ -16,6 +16,10 @@ export const POND = { x: -3.15, z: 4.15, rx: 0.95, rz: 0.62 };
 export const BENCH = { x: -0.65, z: 4.05, w: 1, d: 0.4 };
 /** Where the character stands after a rest: on the lawn just in front of the seat. */
 export const BENCH_REST = [BENCH.x, BENCH.z + 0.45] as const;
+/** A signpost beside the last stepping stone, by the front rim. Only its post is solid, and it stands clear of a straight walk out of the room. In play mode it is the crossing to the mainland. */
+export const SIGN = { x: 0.42, z: 4.85, post: 0.06 };
+/** Where the character stands after it crosses back: on the stepping stones, a step from the sign. */
+export const SIGN_SPOT = [0.95, 4.3] as const;
 
 // A squircle (|u|³ + |v|³ = 1) with a wavy rim: rounder than the rectangular room, roomier at its corners than an ellipse.
 const edge = (angle: number) => (1 + 0.04 * Math.sin(3 * angle + 0.7) + 0.025 * Math.sin(5 * angle + 2.1) + 0.015 * Math.sin(11 * angle))
@@ -85,9 +89,10 @@ export function gardenSolids(layout = gardenLayout()): Rect[] {
     // ponytail: a square for a rock that is 1.3 times longer one way and turned. Use the turned box if a rock lets the character clip.
     ...layout.rock.map((r) => post(r.x, r.z, r.s * 0.8)),
     { x0: BENCH.x - BENCH.w / 2, x1: BENCH.x + BENCH.w / 2, z0: BENCH.z - BENCH.d / 2, z1: BENCH.z + BENCH.d / 2 },
+    post(SIGN.x, SIGN.z, SIGN.post),
   ];
 }
-const PALETTE = {
+export const PALETTE = {
   dark: { sky: ['#070b1e', '#121a3c', '#251b3f'], tint: '#93a6c4', bulb: '#ffd59a', water: '#10264a' },
   light: { sky: ['#7fb2e5', '#c7def0', '#eef1ec'], tint: '#ffffff', bulb: '#d9d2c2', water: '#4f86a8' },
 };
@@ -274,6 +279,11 @@ export const gardenFeature: FeatureFactory = (ctx) => {
     plank(0, 0.4, 0, BENCH.w, 0.05, BENCH.d), plank(0, 0.62, backZ, BENCH.w, 0.4, 0.05),
     plank(-legX, 0.19, 0, 0.07, 0.38, BENCH.d - 0.06), plank(legX, 0.19, 0, 0.07, 0.38, BENCH.d - 0.06),
   ]).name = 'garden_bench';
+  // The sign is drawn with the garden, like the bench: its post is in the walk surface whether or not the RPG loads.
+  const board = (dx: number, y: number, sx: number, sy: number, sz: number, color: string) => ({ x: SIGN.x + dx, y: GROUND + y, z: SIGN.z, sx, sy, sz, turn: 0, color });
+  instanced(new THREE.BoxGeometry(1, 1, 1), foliage, [
+    board(0, 0.55, SIGN.post * 1.4, 1.1, SIGN.post * 1.4, '#7a5236'), board(-0.08, 0.92, 0.5, 0.2, 0.05, '#c9a56e'), board(-0.04, 0.66, 0.36, 0.14, 0.05, '#b08d5c'),
+  ]).name = 'garden_sign';
 
   const lamps = layout.lamp.map((l) => ({ x: l.x, y: GROUND, z: l.z, sx: 1, sy: 1, sz: 1, turn: 0.4 }));
   const iron = keep(new THREE.MeshStandardMaterial({ color: 0x23222a, roughness: 0.5, metalness: 0.4 }));

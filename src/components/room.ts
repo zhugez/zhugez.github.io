@@ -54,6 +54,8 @@ type Target = {
   loose: boolean;
   /** Added after the load: a hit in play mode only. */
   play?: boolean;
+  /** From FeatureTarget. A mainland target answers only while the character is there, and an island target only on the island. */
+  mainland?: boolean; at?: { x: number; z: number }; card?: () => Node | null;
   glow: number;
   off: boolean;
   dirty: boolean;
@@ -343,6 +345,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const touches = new Map<number, { x: number; y: number }>();
   let pinchStart = 0, pinchZoom = 0;
   const nav = createNavigation();
+  const here = (target: Target) => !!target.mainland === nav.away;
+  // The mainland is loaded nav.reach around the character: the play camera never zooms out to ground past that.
+  const zoomFloor = () => Math.max(1, Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach);
   let stride = 0, heading = 0, bodyRest = 0, standY = FLOOR, enteredAt = [0, 0];
   const facing = new THREE.Vector2(0, 1);
   // routeTarget: where the route of nav leads. It is read only while nav.routing.
@@ -545,6 +550,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       else if (!exploring && !focused && camZone >= 0) frameZone(camZone);
       place();
     }
+    if (nav.away) zoomBy(1);
     start();
   }
 
@@ -620,7 +626,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const entry = new THREE.Vector3();
     const candidates: { target: Target; distance: number }[] = [];
     for (const target of targets) {
-      if ((exploring || !target.play) && ray.ray.intersectBox(target.box, entry)) candidates.push({ target, distance: entry.distanceTo(ray.ray.origin) });
+      if ((exploring || !target.play) && here(target) && ray.ray.intersectBox(target.box, entry)) candidates.push({ target, distance: entry.distanceTo(ray.ray.origin) });
     }
     candidates.sort((a, b) => a.distance - b.distance);
     let best: Target | null = null, nearest = Infinity;
@@ -662,6 +668,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function showCard(target: Target, note = '') {
     showNote(target.label, note || opts.details?.[target.label] || opts.details?.[target.label.split(' · ')[0]] || target.detail);
+    const extra = target.card?.();
+    if (extra) card.append(extra);
     carded = target;
   }
 
@@ -951,7 +959,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (seat) standUp();
     pinned = null;
     const destination = target && (target.kind === 'piano' || target.kind === 'computer') && chair ? chair : target;
-    if (!(destination ? nav.routeToTarget(destination.rect, destination.seat) : nav.routeToPoint(...point!))) {
+    if (!(destination ? nav.routeToTarget(destination.rect, destination.seat ?? destination.at) : nav.routeToPoint(...point!))) {
       if (target) showCard(target, 'No way to reach that from here');
       return;
     }
@@ -1042,7 +1050,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const reachX = px + facing.x * 0.3, reachZ = pz + facing.y * 0.3;
       let bestScore = Infinity;
       for (const target of targets) {
-        if (!target.label) continue;
+        if (!target.label || !here(target)) continue;
         const d = rectDistance(reachX, reachZ, target.rect);
         const score = d + 0.1 * Math.sqrt((target.rect.x1 - target.rect.x0) * (target.rect.z1 - target.rect.z0));
         if (d < REACH && score < bestScore) { bestScore = score; best = target; }
@@ -1068,7 +1076,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function zoomBy(factor: number) {
-    viewZoom = THREE.MathUtils.clamp(viewZoom * factor, 1, 4.5);
+    viewZoom = THREE.MathUtils.clamp(viewZoom * factor, zoomFloor(), 4.5);
     host.dataset.roomZoom = viewZoom.toFixed(2);
     if (activity) zoomGoal = THREE.MathUtils.clamp(zoomGoal * factor, 1, 16);
     else if (!focused) zoomGoal = viewZoom;
@@ -1482,6 +1490,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
+    if (rpg.frame(info)) busy = true;
     if (key.castShadow && now - shadowAt >= SHADOW_MS) { key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true; shadowAt = now; }
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
@@ -1607,7 +1616,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (touches.size === 2) {
         const [a, b] = [...touches.values()];
-        viewZoom = THREE.MathUtils.clamp(pinchZoom * Math.hypot(a.x - b.x, a.y - b.y) / pinchStart, 1, 4.5);
+        viewZoom = THREE.MathUtils.clamp(pinchZoom * Math.hypot(a.x - b.x, a.y - b.y) / pinchStart, zoomFloor(), 4.5);
         host.dataset.roomZoom = viewZoom.toFixed(2);
         if (!focused) zoomGoal = viewZoom;
         start();
@@ -1879,10 +1888,39 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         addTarget: (extra) => {
           if (!loaded) { featureTargets.push(extra); return; }
           const box = new THREE.Box3().setFromObject(extra.object);
-          targets.push({ object: extra.object, meshes: [], box, label: extra.label, detail: extra.detail ?? '', kind: 'gear', rect: { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, zone: -1, deck: false, loose: true, play: true, glow: 0, off: false, dirty: false, materials: [], use: extra.use, hover: extra.hover, actionText: extra.action, gesture: extra.gesture });
+          targets.push({ object: extra.object, meshes: [], box, label: extra.label, detail: extra.detail ?? '', kind: 'gear', rect: { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, zone: -1, deck: false, loose: true, play: true, glow: 0, off: false, dirty: false, materials: [], use: extra.use, hover: extra.hover, actionText: extra.action, gesture: extra.gesture, mainland: extra.mainland, at: extra.at, card: extra.card });
           goto.add(new Option(extra.label, String(targets.length - 1)), [...goto.options].find((option) => option.value && option.text.localeCompare(extra.label) > 0) ?? null);
           // A still room draws no frames: wake it so a visitor already standing at the new target sees its prompt.
           start();
+        },
+        removeTarget: (object) => {
+          const index = targets.findIndex((target) => target.play && target.object === object);
+          if (index < 0) return;
+          const [gone] = targets.splice(index, 1);
+          // A Go-to entry holds the index of its target.
+          for (const option of [...goto.options]) {
+            if (option.value && Number(option.value) === index) option.remove();
+            else if (Number(option.value) > index) option.value = String(Number(option.value) - 1);
+          }
+          if (routeTarget === gone) { routeTarget = null; nav.cancel(); }
+          if (near === gone) near = null;
+          if (pinned === gone) pinned = null;
+          start();
+        },
+        travel: (surface, x, z) => {
+          if ((surface && !exploring) || !nav.travel(surface, x, z)) return false;
+          pinned = near = routeTarget = null;
+          hideCard();
+          setHover(null, 0, 0);
+          standY = nav.height();
+          look.copy(lookGoal.set(x, standY + 0.9, z));
+          // The key lights draw the shadows of the studio, and the studio is out of sight on the mainland.
+          key.castShadow = recordKey.castShadow = !surface && !slow;
+          shadowAt = -Infinity;
+          for (const option of goto.options) if (option.value) option.hidden = option.disabled = !here(targets[Number(option.value)]);
+          host.dataset.roomZone = surface ? 'mainland' : 'island';
+          zoomBy(1);
+          return true;
         },
         home: () => nav.home,
         spawn: (x, z) => {

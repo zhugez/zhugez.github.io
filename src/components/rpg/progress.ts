@@ -1,5 +1,6 @@
 export const SAVE_KEY = 'zhugez.rpg.save';
-const BENCHES = ['garden'] as const;
+// The garden bench on the island, then one bench at each landmark of the mainland (rpg/world.ts LANDMARKS).
+const BENCHES = ['garden', 'arrival', 'gallery', 'workshop', 'lighthouse'] as const;
 // ponytail: no quest or record is known before the errands slice, so both decode to empty. Fill these from rpg/content.json then.
 const QUESTS: string[] = [], RECORDS: string[] = [];
 const MAX_XP = 1e6, MAX_RECORDS = 64, BASE_HP = 6;

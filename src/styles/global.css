@@ -520,6 +520,11 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 .room-rpg-note{grid-column:1/-1;justify-self:start;margin:6px 0 0;padding:6px 12px;border:1px solid;border-color:var(--hud-rim);border-radius:var(--hud-radius);background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);color:var(--hud-muted);font:600 .8125rem/1.4 'Hanken Grotesk',sans-serif;text-shadow:var(--hud-text-shadow);}
 .room-rpg-note[hidden]{display:none;}
 @media (forced-colors:active){.room-rpg-note{background:Canvas;color:CanvasText;border-color:CanvasText;}}
+.room-rpg-art{display:block;width:100%;max-height:min(38vh,300px);margin-top:4px;border-radius:10px;background:var(--hud-chip);object-fit:contain;}
+.room-rpg-link{justify-self:start;display:inline-flex;align-items:center;min-height:var(--hud-hit);margin-top:4px;padding:0 16px;border:1px solid transparent;border-radius:999px;background:var(--hud-pill);color:var(--hud-pill-ink);font:700 .875rem 'Hanken Grotesk',sans-serif;text-decoration:none;}
+.room-rpg-link:is(:hover,:focus-visible){background:var(--hud-pill-hover);}
+.room-stage .room-rpg-link:focus-visible{outline:2px solid var(--hud-accent);outline-offset:2px;box-shadow:0 0 0 4px var(--hud-solid);}
+@media (forced-colors:active){.room-rpg-art{background:Canvas;}.room-rpg-link{background:Canvas;color:LinkText;border-color:LinkText;}}
 :is(.room-enter,.room-prompt,.room-help summary):is(:hover,:focus-visible),.room-help[open] summary{--hud-pane:var(--hud-fill-lift);}
 :is(.room-enter,.room-prompt,.room-help summary):active{--hud-pane:var(--hud-fill-lift);}
 :is(.room-hud :is(button,select),.room-seat button,.room-recovery button,.deck-hud .vinyl-btn,.deck-hud-text):where(:not([aria-disabled=true])):is(:hover,:focus-visible){background-color:var(--hud-hover);}

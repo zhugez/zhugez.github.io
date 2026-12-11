@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { LedMode } from './room-lights';
 import type { Gesture } from './room-character';
+import type { Surface } from './room-navigation';
 
 /** where: album, side and track position. status: the state of the deck in one or two words. playing: the visitor asked for music, also while the deck still starts. */
 export type VinylState = { title: string; where: string; status: string; cur: number; dur: number; playing: boolean; muted: boolean; line?: string; words?: string[]; sung?: number; lyricKey?: string; lyricAt?: number; wordTimes?: number[]; lineEnd?: number };
@@ -28,6 +29,12 @@ export type FeatureTarget = {
   hover?: () => string;
   action?: () => string;
   gesture?: () => Gesture | null;
+  /** The target stands on the mainland: it answers only while the character is there. */
+  mainland?: boolean;
+  /** Where the character stands to use it. Without one it walks up to the bounds of the object. */
+  at?: { x: number; z: number };
+  /** More for the card of this target, under its text: a picture or a link. */
+  card?: () => Node | null;
 };
 
 export type FrameInfo = {
@@ -66,6 +73,10 @@ export type RoomContext = {
   reach(side: number | null): void;
   /** After the studio has loaded this adds a play-mode target: plain pick bounds, no highlight, no hit in the embedded view. */
   addTarget(target: FeatureTarget): void;
+  /** Takes a play-mode target away again, with its Go-to entry, its prompt and a walk that leads to it. */
+  removeTarget(object: THREE.Object3D): void;
+  /** Moves the character onto another walk surface at (x, z); null is the island. False, with nothing changed, when its footprint does not fit there or when play mode is over. */
+  travel(surface: Surface | null, x: number, z: number): boolean;
   /** Puts the character at (x, z) when it still stands where it entered play mode and its footprint fits there. */
   spawn(x: number, z: number): boolean;
   /** The open floor in the room where the character first spawned. */
@@ -85,7 +96,8 @@ export type RoomFeature = {
 
 export type FeatureFactory = (ctx: RoomContext) => RoomFeature;
 
-export type PlayFeature = { enter(): void; dispose(): void };
+/** exit: play mode ends; it runs before the embedded view comes back. frame: once per drawn frame in play mode; true asks for another frame. */
+export type PlayFeature = { enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; dispose(): void };
 
 /** Holds a feature that loads when the visitor first enters play mode. A load that ends after an exit, a new entry or the disposal attaches nothing. */
 export function lazyFeature<T extends PlayFeature>() {
@@ -97,7 +109,11 @@ export function lazyFeature<T extends PlayFeature>() {
         .then(() => { if (mine === visit) feature?.enter(); })
         .catch((error) => console.error('Studio play feature:', error));
     },
-    exit() { visit++; },
+    exit() {
+      visit++;
+      feature?.exit?.();
+    },
+    frame: (info: FrameInfo) => feature?.frame?.(info) ?? false,
     dispose() {
       visit++;
       feature?.dispose();

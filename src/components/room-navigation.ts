@@ -14,11 +14,42 @@ const inside = (x: number, z: number, b: Rect) => x >= b.x0 && x <= b.x1 && z >=
 
 export const groundAt = (x: number, z: number) => inside(x, z, SLAB) ? FLOOR : GROUND;
 
-/** The walk surface of the island and the one position of the character on it. Every move goes through here. */
+/** Flat ground away from the island, in coordinates of its own: the mainland. It loads around the character, and what is not loaded is solid. */
+export type Surface = {
+  height: number;
+  /** Ground is loaded at least this far around the character, and a route is planned over no more than that. */
+  reach: number;
+  blocked(x: number, z: number, r: number): boolean;
+  step(x: number, z: number, dx: number, dz: number, r: number): Point;
+  /** A route that ends on the goal, or null. */
+  path(fromX: number, fromZ: number, toX: number, toZ: number): Point[] | null;
+};
+
+/** The walk surface under the character, the island or the mainland, and the one position of the character on it. Every move goes through here. */
 export function createNavigation() {
   const rects: Rect[] = [];
   let grid: Grid | undefined, x = 0, z = 0, route: Point[] = [], stuck = 0, ready = false, home: Point = [0, 0];
+  // land: the mainland while the character is on it. far: the end of a mainland walk that the route does not reach yet.
+  let land: Surface | null = null, far: Point | null = null;
   const near = (px: number, pz: number, reach: number): Goal => (cx, cz) => Math.hypot(cx - px, cz - pz) < reach;
+
+  /** Mainland: plans the next stretch of a walk to goal. A goal past the loaded ground is reached in hops along the straight line to it. */
+  function hop(goal: Point, first: boolean) {
+    const [gx, gz] = goal, d = Math.hypot(gx - x, gz - z), span = land!.reach;
+    for (const reach of [d, span * 0.75, span * 0.5, span * 0.25]) {
+      const path = d > 0 && reach <= d && land!.path(x, z, x + (gx - x) * reach / d, z + (gz - z) * reach / d);
+      if (!path) continue;
+      route = path;
+      stuck = 0;
+      far = reach < d ? goal : null;
+      return true;
+    }
+    if (first) return false;
+    // ponytail: greedy hops with no memory of a dead end. A later hop that finds no way heads straight for the goal, and move() ends a walk that stays blocked. Route along the trail if walks start to end in the woods.
+    route = [goal];
+    far = null;
+    return true;
+  }
 
   /** Plans a route to the first goal with a way to it. False when there is none; the old route stays. */
   function routeTo(goals: Goal[], here: boolean) {
@@ -38,7 +69,10 @@ export function createNavigation() {
     get ready() { return ready; },
     get routing() { return route.length > 0; },
     get home() { return home; },
-    height: () => groundAt(x, z),
+    /** True on the mainland. */
+    get away() { return !!land; },
+    get reach() { return land?.reach ?? Infinity; },
+    height: () => land ? land.height : groundAt(x, z),
 
     /** Spawns the character on the most open floor near the middle of the room. False when the room has no free floor. */
     build(furniture: Rect[]) {
@@ -58,10 +92,10 @@ export function createNavigation() {
 
     /** Moves by (dx, dz) and slides along what is in the way. False when the character stays where it is. A route that stays blocked ends. */
     move(dx: number, dz: number) {
-      const [nx, nz] = step(x, z, dx, dz, RADIUS, rects, WORLD, offLand);
+      const [nx, nz] = land ? land.step(x, z, dx, dz, RADIUS) : step(x, z, dx, dz, RADIUS, rects, WORLD, offLand);
       const moved = Math.hypot(nx - x, nz - z) > 1e-4;
       if (moved) stuck = 0;
-      else if (route.length && ++stuck > 12) route = [];
+      else if (route.length && ++stuck > 12) { route = []; far = null; }
       x = nx;
       z = nz;
       return moved;
@@ -71,24 +105,46 @@ export function createNavigation() {
     leg(limit: number): [number, number, number] | null {
       if (!route.length) return null;
       const [wx, wz] = route[0], d = Math.hypot(wx - x, wz - z);
-      if (d < 0.02) { route.shift(); return null; }
+      if (d < 0.02) {
+        route.shift();
+        if (!route.length && far) hop(far, false);
+        return null;
+      }
       return [(wx - x) / d, (wz - z) / d, Math.min(limit, d)];
     },
 
+    /** seat: where to stand at the target. On the island a spot near it will do; on the mainland the walk ends on it, or without one on the middle of rect. */
     routeToTarget(rect: Rect, seat?: { x: number; z: number }) {
+      if (land) {
+        if (seat ? Math.hypot(seat.x - x, seat.z - z) < 0.3 : rectDistance(x, z, rect) < REACH) { route = []; far = null; return true; }
+        return hop(seat ? [seat.x, seat.z] : [(rect.x0 + rect.x1) / 2, (rect.z0 + rect.z1) / 2], true);
+      }
       return routeTo([
         ...(seat ? [0.5, 0.65, 0.85].map((reach) => near(seat.x, seat.z, reach)) : []),
         ...[RADIUS + 0.14, REACH, REACH + 0.25, REACH + 0.65].map((reach): Goal => (cx, cz) => rectDistance(cx, cz, rect) < reach),
       ], true);
     },
-    routeToPoint: (px: number, pz: number) => routeTo([near(px, pz, 0.08), near(px, pz, 0.4)], false),
-    cancel() { route = []; },
+    routeToPoint(px: number, pz: number) {
+      return land ? hop([px, pz], true) : routeTo([near(px, pz, 0.08), near(px, pz, 0.4)], false);
+    },
+    cancel() { route = []; far = null; },
 
     /** Puts the character at (x, z) when its footprint fits there. A route stays as it is. */
     warp(px: number, pz: number) {
-      if (hits(px, pz, RADIUS, rects, WORLD, offLand)) return false;
+      if (land ? land.blocked(px, pz, RADIUS) : hits(px, pz, RADIUS, rects, WORLD, offLand)) return false;
       x = px;
       z = pz;
+      return true;
+    },
+
+    /** Moves the character onto another surface at (x, z); null is the island. False, with nothing changed, when its footprint does not fit there. Ground that is not loaded is solid, so a crossing happens only once the far side is ready. */
+    travel(surface: Surface | null, px: number, pz: number) {
+      if (surface ? surface.blocked(px, pz, RADIUS) : hits(px, pz, RADIUS, rects, WORLD, offLand)) return false;
+      land = surface;
+      x = px;
+      z = pz;
+      route = [];
+      far = null;
       return true;
     },
 
@@ -98,6 +154,10 @@ export function createNavigation() {
         const t = (y - origin.y) / direction.y;
         return t >= 0 && Number.isFinite(t) ? [origin.x + direction.x * t, origin.z + direction.z * t] : null;
       };
+      if (land) {
+        const spot = at(land.height);
+        return spot && !land.blocked(spot[0], spot[1], RADIUS) ? spot : null;
+      }
       let hit = at(FLOOR);
       if (hit && !inside(hit[0], hit[1], SLAB)) hit = at(GROUND);
       return hit && !offLand(hit[0], hit[1], 0) ? hit : null;

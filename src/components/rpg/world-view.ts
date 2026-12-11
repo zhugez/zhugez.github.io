@@ -1,0 +1,262 @@
+// The .ts extensions let node load this module for scripts/check-rpg-mainland.mjs.
+import * as THREE from 'three';
+import { PALETTE } from '../feature-garden.ts';
+import { CHUNK, LANDMARKS, MAX_PROPS, TRAIL, TRAIL_WIDTH, WORLD_GEN, chunkKey, biomeAt, hash, type Biome, type ChunkDescriptor, type Point } from './world.ts';
+
+/**
+ * The mainland drawn with three.js: one group, in mainland coordinates.
+ * Every chunk in sight shares one InstancedMesh per shape, so the draw calls stay the same however much of the land is loaded.
+ */
+
+type Item = { x: number; y: number; z: number; sx: number; sy: number; sz: number; turn?: number; color: string };
+type Part = { matrices: Float32Array; colors: Float32Array };
+type Batch = { mesh: THREE.InstancedMesh; parts: Map<string, Part> };
+type Shape = 'ground' | 'trunk' | 'cone' | 'blob' | 'rock' | 'water';
+
+/** Chunks drawn at once: the resident window of World. */
+const WINDOW = 9;
+/** The side of one ground patch. A chunk is a grid of them. */
+const PATCH = 4;
+/** The most instances one chunk puts in each batch. A pine is three cones, a round tree three blobs, a flower three blossoms, a reed three stalks. */
+const PER_CHUNK: Record<Shape, number> = { ground: (CHUNK / PATCH) ** 2, trunk: MAX_PROPS, cone: MAX_PROPS * 3, blob: MAX_PROPS * 3, rock: MAX_PROPS, water: 2 };
+/** A random stream for the tone of a ground patch. It is outside CHANNEL of world.ts, so the look of the ground moves nothing that is generated. */
+const TONE = 100;
+
+const GROUND: Record<Biome, string[]> = {
+  meadow: ['#6fae5f', '#79b866', '#65a658'],
+  pine: ['#4c8058', '#56895d', '#447551'],
+  coast: ['#b5c49a', '#c2cda3', '#a8bb92'],
+};
+const PINES = ['#2d6a52', '#3a7d5c', '#245a47', '#4a8a5f'], LEAVES = ['#4f8f4a', '#5f9e4e', '#3f7d45'], ROCKS = ['#8f8a90', '#77727c', '#a29c9a'];
+const PETALS = ['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], REEDS = ['#8a9a55', '#a3a862', '#6f8a4e'];
+const BARK = '#5a3c2a', WOOD = '#9a6b45', PLANK = '#c9a56e', STONE = '#a19c92', DARK = '#3a3d52', PATH = '#d8c9a3';
+const pick = (list: string[], tone: number) => list[Math.floor(tone * list.length) % list.length];
+
+function describe(seed: number, chunk: ChunkDescriptor) {
+  const out: Record<Shape, Item[]> = { ground: [], trunk: [], cone: [], blob: [], rock: [], water: [] };
+  for (let dz = PATCH / 2; dz < CHUNK; dz += PATCH) for (let dx = PATCH / 2; dx < CHUNK; dx += PATCH) {
+    const x = chunk.cx * CHUNK + dx, z = chunk.cz * CHUNK + dz;
+    // A patch takes the colour of the biome at its middle, so a biome ends in steps of a patch and not along the straight seam of a chunk.
+    out.ground.push({ x, y: 0, z, sx: 1, sy: 1, sz: 1, color: pick(GROUND[biomeAt(seed, x, z)], hash(WORLD_GEN, seed, x, z, TONE) / 4294967296) });
+  }
+  for (const { kind, x, z, scale: s, turn, tone } of chunk.props) {
+    if (kind === 'pine') {
+      out.trunk.push({ x, y: 0, z, sx: s * 1.3, sy: s * 0.4, sz: s * 1.3, turn, color: BARK });
+      for (let k = 0; k < 3; k++) out.cone.push({ x, y: s * (0.3 + k * 0.34), z, sx: s * (0.5 - k * 0.12), sy: s * 0.62, sz: s * (0.5 - k * 0.12), turn: turn + k * 0.6, color: pick(PINES, (tone + k * 0.11) % 1) });
+    } else if (kind === 'round') {
+      const r = s * 0.75;
+      out.trunk.push({ x, y: 0, z, sx: s * 1.5, sy: r * 1.3, sz: s * 1.5, turn, color: BARK });
+      [[0, 1.75, 0, 0.85], [0.45, 1.5, 0.2, 0.6], [-0.4, 1.55, -0.15, 0.62]].forEach(([ox, oy, oz, k], i) => out.blob.push({ x: x + ox * r, y: oy * r, z: z + oz * r, sx: k * r, sy: k * r * 0.9, sz: k * r, turn: turn + i, color: pick(LEAVES, (tone + i * 0.3) % 1) }));
+    } else if (kind === 'rock') {
+      // ponytail: a turned stone over a square collider, as on the island (gardenSolids).
+      out.rock.push({ x, y: s * 0.1, z, sx: s * 0.36, sy: s * 0.24, sz: s * 0.3, turn, color: pick(ROCKS, tone) });
+    } else if (kind === 'bush') {
+      out.blob.push({ x, y: s * 0.2, z, sx: s * 0.42, sy: s * 0.3, sz: s * 0.34, turn, color: pick(LEAVES, tone) });
+    } else for (let k = 0; k < 3; k++) {
+      const angle = turn + k * 2.1, px = x + Math.cos(angle) * 0.14 * k, pz = z + Math.sin(angle) * 0.14 * k;
+      if (kind === 'flower') out.blob.push({ x: px, y: 0.07, z: pz, sx: s * 0.055, sy: s * 0.055, sz: s * 0.055, color: pick(PETALS, (tone + k * 0.27) % 1) });
+      else out.cone.push({ x: px, y: 0, z: pz, sx: 0.035, sy: s * (0.9 - k * 0.15), sz: 0.035, color: pick(REEDS, (tone + k * 0.27) % 1) });
+    }
+  }
+  for (const w of chunk.water) out.water.push({ x: w.x, y: 0.012, z: w.z, sx: w.rx, sy: 1, sz: w.rz, color: '#ffffff' });
+  return out;
+}
+
+export function createWorldView(seed: number) {
+  const group = new THREE.Group();
+  group.name = 'rpg_mainland';
+  const owned: { dispose(): void }[] = [];
+  const keep = <T extends { dispose(): void }>(thing: T) => { owned.push(thing); return thing; };
+  const dummy = new THREE.Object3D(), color = new THREE.Color();
+  // One material for everything solid: the theme tints it, as it tints the garden.
+  const matte = keep(new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }));
+  const water = keep(new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.3, envMapIntensity: 2.2 }));
+  const lamp = keep(new THREE.MeshBasicMaterial({ toneMapped: false }));
+  /** Distance fog toward the sky, for the scene the group is in. The distances are for the play camera of room.ts: clear around the character, the colour of the sky where the loaded ground ends. */
+  const fog = new THREE.Fog(0, 15, 25);
+
+  function pack(items: Item[]): Part {
+    const matrices = new Float32Array(items.length * 16), colors = new Float32Array(items.length * 3);
+    items.forEach((item, i) => {
+      dummy.position.set(item.x, item.y, item.z);
+      dummy.rotation.set(0, item.turn ?? 0, 0);
+      dummy.scale.set(item.sx, item.sy, item.sz);
+      dummy.updateMatrix();
+      dummy.matrix.toArray(matrices, i * 16);
+      color.set(item.color).toArray(colors, i * 3);
+    });
+    return { matrices, colors };
+  }
+
+  function batch(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number): Batch {
+    const mesh = new THREE.InstancedMesh(keep(geometry), material, capacity);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    // The instances follow the character. Bounds computed once would cull them.
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    return { mesh, parts: new Map() };
+  }
+
+  // Parts are written back to back, so a batch draws only the instances it holds.
+  function fill({ mesh, parts }: Batch) {
+    let count = 0;
+    for (const part of parts.values()) {
+      mesh.instanceMatrix.array.set(part.matrices, count * 16);
+      mesh.instanceColor.array.set(part.colors, count * 3);
+      count += part.colors.length / 3;
+    }
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+  }
+
+  // The streamed land. The cones and the trunks have no bottom: the play camera looks down on them.
+  const batches: Record<Shape, Batch> = {
+    ground: batch(new THREE.PlaneGeometry(PATCH, PATCH).rotateX(-Math.PI / 2), matte, WINDOW * PER_CHUNK.ground),
+    trunk: batch(new THREE.CylinderGeometry(0.06, 0.09, 1, 5, 1, true).translate(0, 0.5, 0), matte, WINDOW * PER_CHUNK.trunk),
+    cone: batch(new THREE.ConeGeometry(1, 1, 6, 1, true).translate(0, 0.5, 0), matte, WINDOW * PER_CHUNK.cone),
+    blob: batch(new THREE.IcosahedronGeometry(1, 0), matte, WINDOW * PER_CHUNK.blob),
+    rock: batch(new THREE.DodecahedronGeometry(1, 0), matte, WINDOW * PER_CHUNK.rock),
+    water: batch(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), water, WINDOW * PER_CHUNK.water),
+  };
+  const shapes = Object.keys(batches) as Shape[];
+  const attached = new Set<string>();
+
+  function attach(chunk: ChunkDescriptor) {
+    const key = chunkKey(chunk.cx, chunk.cz), items = describe(seed, chunk);
+    for (const shape of shapes) {
+      batches[shape].parts.set(key, pack(items[shape].slice(0, PER_CHUNK[shape])));
+      fill(batches[shape]);
+    }
+    attached.add(key);
+  }
+
+  function release(key: string) {
+    for (const shape of shapes) if (batches[shape].parts.delete(key)) fill(batches[shape]);
+    attached.delete(key);
+  }
+
+  // The authored places: the trail, a sign, three buildings and a bench at each. They are few and they never move, so they are built once.
+  // The play camera sees the low-z side of everything here (mainland.ts mirrors z into the scene), so fronts, doors and notices are on low z and bench backs on high z.
+  const boxes: Item[] = [], roofs: Item[] = [];
+  const unit = keep(new THREE.BoxGeometry(1, 1, 1));
+  const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string) => { boxes.push({ x, y, z, sx, sy, sz, color }); };
+  const roof = (x: number, y: number, z: number, w: number, h: number, d: number, color: string) => { roofs.push({ x, y, z, sx: w / Math.SQRT2, sy: h, sz: d / Math.SQRT2, color }); };
+  /** Pick bounds of an interaction: never drawn, but a click and a walk can aim at them. */
+  const marks: Record<string, THREE.Object3D> = {};
+  function mark(id: string, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
+    const mesh = new THREE.Mesh(unit, matte);
+    mesh.name = 'rpg_' + id;
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.visible = false;
+    group.add(mesh);
+    marks[id] = mesh;
+  }
+  // ponytail: a bench is drawn behind its rest spot and is not solid, because world.ts keeps the spot and the ground around it open. Give it a footprint there if walking through the seat shows.
+  function bench(id: string, spot: Point) {
+    const z = spot.z + 0.45;
+    box(spot.x, 0.4, z, 1, 0.05, 0.4, WOOD);
+    box(spot.x, 0.62, z + 0.17, 1, 0.4, 0.05, WOOD);
+    for (const side of [-0.4, 0.4]) box(spot.x + side, 0.19, z, 0.07, 0.38, 0.34, WOOD);
+    mark(id + ':bench', spot.x, 0.4, z, 1, 0.8, 0.4);
+  }
+  function front(id: string, door: number, notice: number, z: number, color: string) {
+    box(door, 0.85, z - 0.02, 1, 1.7, 0.08, DARK);
+    box(notice, 1.25, z - 0.03, 1.1, 0.85, 0.08, PLANK);
+    box(notice, 1.25, z - 0.06, 0.9, 0.65, 0.06, color);
+    mark(id, notice, 0.9, z - 0.2, 1.4, 1.8, 0.5);
+  }
+  // Paving lies under the blob shadow of the character (0.006 over the ground in room.ts), or it would cover it.
+  for (const line of TRAIL) box((line.x0 + line.x1) / 2, 0.002, (line.z0 + line.z1) / 2, line.x1 - line.x0 + TRAIL_WIDTH, 0.004, line.z1 - line.z0 + TRAIL_WIDTH, PATH);
+  for (const { id, footprint: f, bench: seat, interact } of LANDMARKS) {
+    const x = (f.x0 + f.x1) / 2, z = (f.z0 + f.z1) / 2, w = f.x1 - f.x0, d = f.z1 - f.z0;
+    bench(id, seat);
+    if (id === 'arrival') {
+      // The return sign: the twin of the one in the garden, on a slab that ends where the trail begins.
+      box(x, 0.002, z, 2.2, 0.004, 1.2, STONE);
+      box(x, 0.55, z, 0.085, 1.1, 0.085, '#7a5236');
+      box(x + 0.08, 0.92, z, 0.5, 0.2, 0.05, PLANK);
+      box(x + 0.04, 0.66, z, 0.36, 0.14, 0.05, '#b08d5c');
+      mark(id, x, 0.6, z + 0.25, w, 1.2, d + 0.5);
+    } else if (id === 'gallery') {
+      box(x, 1.2, z, w, 2.4, d, '#e9e4d8');
+      box(x, 2.49, z, w + 0.5, 0.18, d + 0.5, '#5b5f73');
+      box(x - 1.9, 1.45, f.z0 - 0.03, 1.4, 1, 0.08, PLANK);
+      box(x - 1.9, 1.45, f.z0 - 0.06, 1.2, 0.8, 0.06, '#7d97ec');
+      front(id, x, interact.x + 0.3, f.z0, '#f2c6d8');
+    } else if (id === 'workshop') {
+      box(x, 1.1, z, w, 2.2, d, '#a9744a');
+      roof(x, 2.2, z, w + 0.6, 1.5, d + 0.6, '#8c3f33');
+      box(x + 1.6, 3, z + 1, 0.5, 1.2, 0.5, '#7b4a3f');
+      front(id, x, interact.x + 0.3, f.z0, '#e6d7b0');
+    } else {
+      box(x, 0.3, z, w, 0.6, d, STONE);
+      box(x, 1.7, z, 2, 2.2, 2, '#f1efe8');
+      box(x, 3.05, z, 1.8, 0.5, 1.8, '#b8483f');
+      box(x, 4, z, 1.6, 1.4, 1.6, '#f1efe8');
+      box(x, 4.76, z, 2.1, 0.12, 2.1, DARK);
+      roof(x, 5.58, z, 1.4, 0.8, 1.4, '#b8483f');
+      box(x, 1.2, z - 1.02, 0.7, 1.2, 0.08, DARK);
+      box(interact.x + 0.2, 0.45, f.z0 - 0.15, 0.08, 0.9, 0.08, DARK);
+      box(interact.x + 0.2, 1, f.z0 - 0.15, 0.42, 0.3, 0.3, '#4f6fd0');
+      mark(id, interact.x + 0.2, 0.7, f.z0 - 0.2, 0.9, 1.4, 0.5);
+      const light = new THREE.Mesh(unit, lamp);
+      light.position.set(x, 5.2, z);
+      light.scale.set(1, 0.76, 1);
+      group.add(light);
+    }
+  }
+  const fixed = (geometry: THREE.BufferGeometry, items: Item[]) => {
+    const part = pack(items), mesh = new THREE.InstancedMesh(keep(geometry), matte, items.length);
+    mesh.instanceMatrix.array.set(part.matrices);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(part.colors, 3);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  };
+  fixed(unit, boxes);
+  fixed(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), roofs);
+
+  return {
+    group,
+    fog,
+    marks,
+    attached: attached as ReadonlySet<string>,
+
+    /** Follows the resident window around the character at (x, z): a chunk that left it is released at once, a new one is attached nearest first, at most limit per call. Returns how many still wait. */
+    sync(chunks: ReadonlyMap<string, ChunkDescriptor>, x: number, z: number, limit = 1) {
+      for (const key of [...attached]) if (!chunks.has(key)) release(key);
+      const off = (chunk: ChunkDescriptor) => Math.hypot((chunk.cx + 0.5) * CHUNK - x, (chunk.cz + 0.5) * CHUNK - z);
+      const waiting = [...chunks.values()].filter((chunk) => !attached.has(chunkKey(chunk.cx, chunk.cz))).sort((a, b) => off(a) - off(b));
+      waiting.slice(0, limit).forEach(attach);
+      return Math.max(0, waiting.length - limit);
+    },
+
+    theme(light: boolean) {
+      const palette = PALETTE[light ? 'light' : 'dark'];
+      matte.color.set(palette.tint);
+      water.color.set(palette.water);
+      lamp.color.set(palette.bulb);
+      fog.color.set(palette.sky[1]);
+    },
+
+    stats() {
+      const meshes = group.children.filter((node): node is THREE.Mesh => node instanceof THREE.Mesh && node.visible);
+      const count = (mesh: THREE.Mesh) => mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+      const faces = ({ geometry }: THREE.Mesh) => (geometry.index ?? geometry.getAttribute('position')).count / 3;
+      return {
+        draws: meshes.filter((mesh) => count(mesh) > 0).length,
+        instances: meshes.reduce((sum, mesh) => sum + count(mesh), 0),
+        triangles: meshes.reduce((sum, mesh) => sum + count(mesh) * faces(mesh), 0),
+      };
+    },
+
+    dispose() {
+      group.removeFromParent();
+      for (const node of group.children) if (node instanceof THREE.InstancedMesh) node.dispose();
+      owned.forEach((thing) => thing.dispose());
+    },
+  };
+}
