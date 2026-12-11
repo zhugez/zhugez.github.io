@@ -19,20 +19,20 @@
     "keyLight": "#fffaf2"
   },
   "studioHud": {
-    "blur": "30px",
-    "saturation": { "dark": "150%", "light": "140%" },
+    "blur": "20px",
+    "saturation": { "dark": "130%", "light": "120%" },
     "tint": {
-      "source": "Neutral",
-      "darkFill": "rgb(22 22 26 / .56)",
-      "lightFill": "rgb(250 250 252 / .72)"
+      "source": "Site --card",
+      "darkFill": "rgb(14 20 38 / .78)",
+      "lightFill": "rgb(255 255 255 / .82)"
     },
     "backdropBrightness": {
-      "dark": "68%",
-      "light": "115%"
+      "dark": "75%",
+      "light": "110%"
     },
-    "edge": "1px per-side rim lit top-left, faint top sheen, soft offset shadows; 22px radius",
-    "controls": "Borderless 14px chips without a second backdrop pass; selected pills white with dark ink (dark) or ink with white text (light)",
-    "text": "Hanken Grotesk 500 titles, muted secondary text; AA from the fill alone, 1px soft shadow only",
+    "edge": "1px --bd indigo rim, brightest on top; 18px radius and 0 18px 44px shadow like .music-options",
+    "controls": "Borderless 10px chips, --accent-soft hover; selected and play are --accent pills with --bg ink (dark) or white ink (light)",
+    "text": "Hanken Grotesk --t1/--t2, JetBrains Mono capitals for small labels; AA from the fill alone, no text shadow",
     "fallback": [
       "unsupported backdrop-filter",
       "prefers-reduced-transparency",
