@@ -502,7 +502,8 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   };
   const [bassRange, bassText] = knob('bass', 'Bass'), [trebleRange, trebleText] = knob('treble', 'Treble');
   let openNear: string | undefined;
-  const openHud = () => { openNear = ctx.host.dataset.roomNear ?? ''; };
+  // A fresh HUD opens with every control showing; the more button only collapses it.
+  const openHud = () => { if (openNear === undefined) more.hidden = false; openNear = ctx.host.dataset.roomNear ?? ''; };
   const closeHud = () => {
     openNear = undefined;
     if (hud.contains(document.activeElement)) ctx.stage.focus({ preventScroll: true });
@@ -525,6 +526,8 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     put(nextButton, 'aria-disabled', String(i === SIDES[side].length - 1));
     slide(volumeRange, sp.volume, 1, `${Math.round(sp.volume * 100)}%`);
     put(moreButton, 'aria-expanded', String(!more.hidden));
+    put(moreButton, 'title', more.hidden ? 'Deck controls' : 'Collapse deck controls');
+    put(moreButton.querySelector('path')!, 'd', DECK_ICONS[more.hidden ? 'more' : 'collapse']);
     trackButtons.forEach((node, n) => {
       say(node, `${side}${n + 1} · ${SIDES[side][n][0]}`);
       put(node, 'aria-current', String(n === i));

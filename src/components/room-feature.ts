@@ -15,6 +15,7 @@ export const DECK_ICONS = {
   volume: 'M4 9.5v5h3.5l4.5 3.5V6L7.5 9.5zM15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.8a7.6 7.6 0 0 1 0 10.4',
   muted: 'M4 9.5v5h3.5l4.5 3.5V6L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
   more: 'M5 8h6M15 8h4M13 6v4M5 16h2M11 16h8M9 14v4',
+  collapse: 'M6 9l6 6 6-6',
   close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
 } as const;
 
