@@ -19,20 +19,20 @@
     "keyLight": "#fffaf2"
   },
   "studioHud": {
-    "blur": "24px",
-    "saturation": "170%",
+    "blur": "30px",
+    "saturation": { "dark": "150%", "light": "140%" },
     "tint": {
-      "source": "Neutral white",
-      "darkOpacity": "8% over a 20% black veil",
-      "lightOpacity": "52%"
+      "source": "Neutral",
+      "darkFill": "rgb(22 22 26 / .56)",
+      "lightFill": "rgb(250 250 252 / .72)"
     },
     "backdropBrightness": {
-      "dark": "82%",
-      "light": "105%"
+      "dark": "68%",
+      "light": "115%"
     },
-    "edge": "Lit top-left rim, soft inner glow, subtle top sheen and offset shadows",
-    "controls": "14px rimmed chips without a second backdrop pass; white selected pills with dark ink",
-    "text": "Hanken Grotesk with lighter titles, muted secondary text and a tight contrasting halo",
+    "edge": "1px per-side rim lit top-left, faint top sheen, soft offset shadows; 22px radius",
+    "controls": "Borderless 14px chips without a second backdrop pass; selected pills white with dark ink (dark) or ink with white text (light)",
+    "text": "Hanken Grotesk 500 titles, muted secondary text; AA from the fill alone, 1px soft shadow only",
     "fallback": [
       "unsupported backdrop-filter",
       "prefers-reduced-transparency",
