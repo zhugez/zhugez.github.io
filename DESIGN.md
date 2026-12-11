@@ -6,7 +6,7 @@ colors:
   hud-text: "#e8ebf5"
   hud-light-text: "#241f3a"
 rounded:
-  hud: 12px
+  hud: 16px
 components:
   studio-hud:
     backgroundColor: "{colors.hud-dark}"
@@ -42,6 +42,6 @@ The studio stands on a floating island, like a diorama: a mottled lawn over laye
 
 ## Components
 
-Use liquid glass on the entry button, the explorer action bar, and the current activity HUD. When the vinyl HUD is visible, the seat HUD stays solid. The HUD uses the portfolio theme for its tint, text, and accent. A thin rim and a soft white highlight mark the glass. Without backdrop filtering, under reduced transparency, and in forced colors, keep a solid control surface.
+Use liquid glass on every explorer HUD surface, from **Walk around** and the top controls to the seat and vinyl HUDs, prompts, cards, joystick, and recovery dialog. The room stays visible through a 14px backdrop blur at 155% saturation. The site’s `--panel` tint is 64% opaque at dusk and 74% in daylight; backdrop brightness and a soft text halo preserve contrast. A thin lit rim, a soft top reflection, a faint accent glow, and layered shadows give the glass depth. Nested buttons and piano keys pick up the same tint without adding a second blur. Use solid themed surfaces without backdrop filtering or with reduced transparency, and Canvas/CanvasText in forced colors. Pressed controls change fill, never size, so hit targets stay 44px. A held piano key is also underlined. Reduced motion removes non-opacity transitions.
 
 The **Walk around** button is available during assembly and skips directly to play. Reduced motion opens on the assembled room.
