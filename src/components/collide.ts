@@ -2,20 +2,28 @@ export type Rect = { x0: number; z0: number; x1: number; z1: number };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const rectDistance = (x: number, z: number, b: Rect) => Math.hypot(x - clamp(x, b.x0, b.x1), z - clamp(z, b.z0, b.z1));
+// Math.sqrt, not Math.hypot: the world grid asks this millions of times at load, and hypot is several times slower.
+export const rectDistance = (x: number, z: number, b: Rect) => {
+  const dx = x - clamp(x, b.x0, b.x1), dz = z - clamp(z, b.z0, b.z1);
+  return Math.sqrt(dx * dx + dz * dz);
+};
 
-export function hits(x: number, z: number, r: number, rects: Rect[], area: Rect) {
+/** Ground the footprint cannot stand on that a rect list cannot describe, like water or the rim of an island. */
+export type Solid = (x: number, z: number, r: number) => boolean;
+
+export function hits(x: number, z: number, r: number, rects: Rect[], area: Rect, solid?: Solid) {
   if (x - r < area.x0 || x + r > area.x1 || z - r < area.z0 || z + r > area.z1) return true;
+  if (solid?.(x, z, r)) return true;
   return rects.some((b) => rectDistance(x, z, b) < r);
 }
 
-export function step(x: number, z: number, dx: number, dz: number, r: number, rects: Rect[], area: Rect): [number, number] {
+export function step(x: number, z: number, dx: number, dz: number, r: number, rects: Rect[], area: Rect, solid?: Solid): [number, number] {
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (r * 0.5)));
   const sx = dx / n, sz = dz / n;
   for (let i = 0; i < n; i++) {
-    if (!hits(x + sx, z + sz, r, rects, area)) { x += sx; z += sz; }
-    else if (sx && !hits(x + sx, z, r, rects, area)) x += sx;
-    else if (sz && !hits(x, z + sz, r, rects, area)) z += sz;
+    if (!hits(x + sx, z + sz, r, rects, area, solid)) { x += sx; z += sz; }
+    else if (sx && !hits(x + sx, z, r, rects, area, solid)) x += sx;
+    else if (sz && !hits(x, z + sz, r, rects, area, solid)) z += sz;
     else break;
   }
   return [x, z];
@@ -28,7 +36,7 @@ export class Grid {
   readonly area: Rect;
   readonly cell: number;
 
-  constructor(area: Rect, cell: number, r: number, rects: Rect[]) {
+  constructor(area: Rect, cell: number, r: number, rects: Rect[], solid?: Solid) {
     this.area = area;
     this.cell = cell;
     this.cols = Math.max(1, Math.floor((area.x1 - area.x0) / cell));
@@ -36,7 +44,17 @@ export class Grid {
     this.free = new Uint8Array(this.cols * this.rows);
     for (let i = 0; i < this.free.length; i++) {
       const [x, z] = this.center(i);
-      this.free[i] = hits(x, z, r, rects, area) ? 0 : 1;
+      this.free[i] = hits(x, z, r, [], area, solid) ? 0 : 1;
+    }
+    // Each rect blocks only the cells around it. Testing every cell against every rect stalls the load of a big world.
+    for (const b of rects) {
+      const c1 = Math.min(this.cols - 1, Math.floor((b.x1 + r - area.x0) / cell)), r1 = Math.min(this.rows - 1, Math.floor((b.z1 + r - area.z0) / cell));
+      for (let row = Math.max(0, Math.floor((b.z0 - r - area.z0) / cell)); row <= r1; row++) {
+        for (let col = Math.max(0, Math.floor((b.x0 - r - area.x0) / cell)); col <= c1; col++) {
+          const i = row * this.cols + col, [x, z] = this.center(i);
+          if (rectDistance(x, z, b) < r) this.free[i] = 0;
+        }
+      }
     }
   }
 

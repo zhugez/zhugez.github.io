@@ -15,7 +15,8 @@ import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { createEntrance } from './room-entrance';
-import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
+import { fitStudio, FLOOR, ROOM, SLAB, WALLS, WALL_RECTS } from './room-layout';
+import { GROUND, WORLD, gardenSolids, offLand } from './feature-garden';
 import { createStudioFinishes } from './room-acoustic-shell';
 
 type Opts = {
@@ -124,6 +125,7 @@ const SKIN_SHADE = new THREE.Color(0.3, 0.2, 0.2);
 // The pegboard hangs on the back wall above the laptop station. Room metres: centre x, bottom y, front z.
 const PEGBOARD = new THREE.Vector3(1.09, 1.02, -1.866);
 const RADIUS = 0.17;
+const inside = (x: number, z: number, b: Rect) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
 const REACH = 0.6;
 const MOVES: Record<string, string> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
 
@@ -342,9 +344,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const touches = new Map<number, { x: number; y: number }>();
   let pinchStart = 0, pinchZoom = 0;
   const rects: Rect[] = [];
-  const floorPlane = new THREE.Plane(UP, -FLOOR);
+  const floorPlane = new THREE.Plane(UP, -FLOOR), lawnPlane = new THREE.Plane(UP, -GROUND);
   let grid: Grid | undefined;
-  let px = 0, pz = 0, stride = 0, heading = 0, stuck = 0, bodyRest = 0, spawned = false;
+  let px = 0, pz = 0, stride = 0, heading = 0, stuck = 0, bodyRest = 0, spawned = false, standY = FLOOR;
   const facing = new THREE.Vector2(0, 1);
   let route: [number, number][] = [], routeTarget: Target | null = null, near: Target | null = null, carded: Target | null = null;
   const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);
@@ -505,8 +507,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const eye = view().position;
     const left = model?.getObjectByName('wall_left');
     const right = model?.getObjectByName('wall_right');
-    if (left) left.visible = eye.x >= ROOM.x0;
-    if (right) right.visible = eye.x <= ROOM.x1;
+    // A wall between the camera and the character outside the room steps aside.
+    const back = model?.getObjectByName('wall_back');
+    if (left) left.visible = eye.x >= ROOM.x0 && !(exploring && px < ROOM.x0);
+    if (right) right.visible = eye.x <= ROOM.x1 && !(exploring && px > ROOM.x1);
+    if (back) back.visible = !(exploring && pz < ROOM.z0);
   }
 
   function resize() {
@@ -1029,7 +1034,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     let moving = false;
     const length = Math.hypot(mx, mz);
     if (length > 1e-6 && distance > 0) {
-      const [nx, nz] = step(px, pz, mx / length * distance, mz / length * distance, RADIUS, rects, ROOM);
+      const [nx, nz] = step(px, pz, mx / length * distance, mz / length * distance, RADIUS, rects, WORLD, offLand);
       moving = Math.hypot(nx - px, nz - pz) > 1e-4;
       if (moving) { stuck = 0; pinned = null; }
       else if (route.length && ++stuck > 12) { route = []; routeTarget = null; }
@@ -1053,7 +1058,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     skin?.update(animate ? dt : 1, moving && animate, running);
     player.rotation.y = heading;
     const anchor = seat?.seat;
-    const ground = FLOOR;
+    // Stepping off the open front of the slab drops the character onto the lawn.
+    standY += ((inside(px, pz, SLAB) ? FLOOR : GROUND) - standY) * blend(16);
+    const ground = standY;
     if (anchor) player.position.set(THREE.MathUtils.lerp(px, anchor.x, k), THREE.MathUtils.lerp(ground, anchor.y + 0.01 - hip, k), THREE.MathUtils.lerp(pz, anchor.z, k));
     else player.position.set(px, ground + (pose?.lift ?? 0), pz);
     shadow.visible = k < 0.5;
@@ -1370,10 +1377,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     roamTimer = window.setTimeout(roam, 7000 + Math.random() * 7000);
     if (!visible || exploring || document.hidden || entrance || !grid || !roams()) return;
     if (Math.random() < 0.4) { act(ROAM_GESTURES[Math.floor(Math.random() * ROAM_GESTURES.length)]); return; }
-    for (let tries = 0; tries < 20; tries++) {
+    for (let tries = 0; tries < 60; tries++) {
       const cell = Math.floor(Math.random() * grid.free.length);
-      if (!grid.free[cell]) continue;
       const [x, z] = grid.center(cell);
+      if (!grid.free[cell] || !inside(x, z, ROOM)) continue;
       walkTo(null, new THREE.Vector3(x, 0, z));
       return;
     }
@@ -1680,8 +1687,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (exploring) {
       if (target) walkTo(target);
       else {
-        const hit = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
-        if (hit && hit.x >= ROOM.x0 && hit.x <= ROOM.x1 && hit.z >= ROOM.z0 && hit.z <= ROOM.z1) walkTo(null, hit);
+        let hit = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+        // Past the slab the click lands on the lawn, which lies lower.
+        if (hit && !inside(hit.x, hit.z, SLAB)) hit = ray.ray.intersectPlane(lawnPlane, hit);
+        if (hit && !offLand(hit.x, hit.z, 0)) walkTo(null, hit);
       }
       return;
     }
@@ -2034,11 +2043,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       host.dataset.roomTv = 'off';
       targets.map((target, index) => [target.label, index] as const).filter(([text]) => text).sort(([a], [b]) => a.localeCompare(b)).forEach(([text, index]) => goto.add(new Option(text, String(index))));
 
-      grid = new Grid(ROOM, 0.08, RADIUS, rects);
+      rects.push(...WALL_RECTS, ...gardenSolids());
+      grid = new Grid(WORLD, 0.08, RADIUS, rects, offLand);
       let spawn: [number, number] | null = null, open = -Infinity;
       for (let i = 0; i < grid.free.length; i++) {
-        if (!grid.free[i]) continue;
         const [x, z] = grid.center(i);
+        if (!grid.free[i] || !inside(x, z, ROOM)) continue;
         const clearance = rects.reduce((m, r) => Math.min(m, rectDistance(x, z, r)), 0.7);
         const score = clearance - 0.45 * Math.hypot(x - 1.4, z + 0.65);
         if (score > open) { open = score; spawn = [x, z]; }

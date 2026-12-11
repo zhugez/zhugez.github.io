@@ -3,6 +3,14 @@ import * as THREE from 'three';
 export const FLOOR = 0.037;
 export const ROOM = { x0: -3.51, x1: 3.31, z0: -2.44, z1: 2.62 };
 export const WALLS = ['wall_back', 'wall_left', 'wall_right', 'studio_ceiling'];
+/** The raised floor slab and its walls. On it the character stands at FLOOR; off it, on the island lawn. */
+export const SLAB = { x0: -3.68, x1: 3.48, z0: -2.61, z1: 2.62 };
+/** The back, left and right walls. The front of the room is open onto the garden. */
+export const WALL_RECTS = [
+  { x0: SLAB.x0, x1: SLAB.x1, z0: SLAB.z0, z1: ROOM.z0 },
+  { x0: SLAB.x0, x1: ROOM.x0, z0: SLAB.z0, z1: SLAB.z1 },
+  { x0: ROOM.x1, x1: SLAB.x1, z0: SLAB.z0, z1: SLAB.z1 },
+];
 
 export function fitStudio(model: THREE.Group, shell: THREE.Group, parts: (name: string) => string[]) {
   const get = (name: string) => model.getObjectByName(name);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { FeatureFactory } from './room-feature';
+import type { Rect } from './collide';
 
 export type GardenItem = { x: number; z: number; s: number; turn: number; tone: number };
 type Kind = 'pine' | 'round' | 'bush' | 'tuft' | 'flower' | 'stone' | 'lamp' | 'rock' | 'pad';
@@ -20,7 +21,7 @@ export function onIsland(x: number, z: number, margin = 0) {
   const u = (x - ISLAND.x) / ISLAND.rx, v = (z - ISLAND.z) / ISLAND.rz;
   return Math.hypot(u, v) <= edge(Math.atan2(v, u)) - margin;
 }
-const inPond = (x: number, z: number, pad = 0) => ((x - POND.x) / (POND.rx + pad)) ** 2 + ((z - POND.z) / (POND.rz + pad)) ** 2 < 1;
+export const inPond = (x: number, z: number, pad = 0) => ((x - POND.x) / (POND.rx + pad)) ** 2 + ((z - POND.z) / (POND.rz + pad)) ** 2 < 1;
 const pathX = (z: number) => 0.9 + 0.3 * Math.sin(z * 0.7);
 
 /** A seeded layout, so the garden looks the same on every visit. */
@@ -63,7 +64,24 @@ export function gardenLayout(seed = 808) {
   return out;
 }
 
-const GROUND = -0.14;
+/** The height of the lawn. The studio floor sits on a slab above it. */
+export const GROUND = -0.14;
+
+/** The walkable world: the whole floating island, room included. */
+export const WORLD: Rect = { x0: ISLAND.x - ISLAND.rx * 1.4, x1: ISLAND.x + ISLAND.rx * 1.4, z0: ISLAND.z - ISLAND.rz * 1.4, z1: ISLAND.z + ISLAND.rz * 1.4 };
+/** True where a footprint of radius r has no ground under it: past the rim of the island, or in the pond. */
+export const offLand = (x: number, z: number, r: number) => !onIsland(x, z, (r + 0.08) / ISLAND.rx) || inPond(x, z, r);
+
+/** Trunks, lamp posts and rocks the character walks around on the lawn. Foliage, bushes and flowers stay walk-through. */
+export function gardenSolids(layout = gardenLayout()): Rect[] {
+  const post = (x: number, z: number, h: number) => ({ x0: x - h, x1: x + h, z0: z - h, z1: z + h });
+  return [
+    ...[...layout.pine, ...layout.round].map((t) => post(t.x, t.z, t.s * 0.055)),
+    ...layout.lamp.map((l) => post(l.x, l.z, 0.05)),
+    // ponytail: a square for a rock that is 1.3 times longer one way and turned. Use the turned box if a rock lets the character clip.
+    ...layout.rock.map((r) => post(r.x, r.z, r.s * 0.8)),
+  ];
+}
 const PALETTE = {
   dark: { sky: ['#070b1e', '#121a3c', '#251b3f'], tint: '#93a6c4', bulb: '#ffd59a', water: '#10264a' },
   light: { sky: ['#7fb2e5', '#c7def0', '#eef1ec'], tint: '#ffffff', bulb: '#d9d2c2', water: '#4f86a8' },
