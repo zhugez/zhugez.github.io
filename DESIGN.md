@@ -36,6 +36,10 @@ A cobalt wall frames the workstation. A wine-red sofa sits on a honey oak floor,
 
 Use a flat plank floor with an open approach to the record player. The preview looks down into the room from the open front corner, with the roof lifted away like an architectural model. Sixteen stepped fins mark the workstation. The sofa stays light against the darker planks and cabinet fronts. The explorer uses an elevated view and hides the ceiling so it does not block selection.
 
+## Garden
+
+The studio stands in a night garden: a lawn that fades into fog, pines and round trees behind the room, a stepping-stone path from the open front, warm lamp posts, fireflies and stars. Trees stay behind the room so the camera always sees it over the lawn. Day mode turns the garden to daylight and hides the stars, fireflies and lamp glow.
+
 ## Components
 
 Use liquid glass on the entry button, the explorer action bar, and the current activity HUD. When the vinyl HUD is visible, the seat HUD stays solid. The HUD uses the portfolio theme for its tint, text, and accent. A thin rim and a soft white highlight mark the glass. Without backdrop filtering, under reduced transparency, and in forced colors, keep a solid control surface.

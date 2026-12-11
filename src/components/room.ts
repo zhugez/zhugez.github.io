@@ -273,7 +273,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   buildEnvironment();
   scene.environmentIntensity = 0.24;
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
-  const interior = new THREE.PerspectiveCamera(32, 1, 0.06, 50);
+  const interior = new THREE.PerspectiveCamera(32, 1, 0.06, 80);
   const view = () => !exploring && camZone === -1 && !focused ? interior : camera;
   const world = new THREE.Group();
   scene.add(world);
@@ -493,7 +493,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
     if (view() === interior) {
-      const distance = Math.max(1, 1.49 / interior.aspect);
+      // 1.16 leaves a ring of the garden around the room.
+      const distance = Math.max(1, 1.49 / interior.aspect) * 1.16;
       interior.zoom = zoom;
       interior.position.set(-2.25, 6.1 + sway.y, 10.8)
         .applyAxisAngle(UP, yaw + sway.x).multiplyScalar(distance);

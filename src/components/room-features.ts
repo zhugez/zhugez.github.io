@@ -8,5 +8,6 @@ import { desktopFeature } from './feature-desktop';
 import { drawerFeature } from './feature-drawer';
 import { backpackFeature } from './feature-backpack';
 import { ambienceFeature } from './feature-ambience';
+import { gardenFeature } from './feature-garden';
 
-export const FEATURES: FeatureFactory[] = [wallartFeature, turntableFeature, lampFeature, propsFeature, ledsyncFeature, desktopFeature, drawerFeature, backpackFeature, ambienceFeature];
+export const FEATURES: FeatureFactory[] = [wallartFeature, turntableFeature, lampFeature, propsFeature, ledsyncFeature, desktopFeature, drawerFeature, backpackFeature, ambienceFeature, gardenFeature];
