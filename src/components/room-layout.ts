@@ -18,13 +18,11 @@ export function fitStudio(model: THREE.Group, shell: THREE.Group, parts: (name: 
     }
   }
 
-  const pedestal = get('desk_right_pedestal');
-  if (pedestal) get('studio_desk')?.attach(pedestal);
   remove([
     'Plane', 'Cube145', 'Text', 'Cube061', 'Cube130',
     'Cube005', 'Cube006', 'Cube007', 'Cylinder003', 'Plane007', 'Cylinder002',
     'decor_fairy_lights', 'decor_rug', 'cushion_cream', 'cushion_mustard', 'cushion_teal',
-    'desk_worktop', 'desk_frame', 'record_cabinet001',
+    'record_cabinet001',
   ]);
   const quarter = Math.PI / 2;
   pose(['Plane002'], -1.655, .01, -.61, quarter);
@@ -52,7 +50,8 @@ export function fitStudio(model: THREE.Group, shell: THREE.Group, parts: (name: 
     return part;
   };
   for (const name of ['Cube005', 'Cube006', 'Cube007', 'Plane007', 'Cylinder002']) install(name);
-  install('desk_facing', get('studio_desk'));
+  // Keep the owner's sculpted oak desk; the shell's boxy desk_facing stand-in is dropped.
+  shell.getObjectByName('desk_facing')?.removeFromParent();
   install('record_facing', get('record_cabinet'));
   shell.name = 'acoustic_shell';
   model.add(shell);
