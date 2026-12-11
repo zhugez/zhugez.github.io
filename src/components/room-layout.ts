@@ -38,7 +38,8 @@ export function fitStudio(model: THREE.Group, shell: THREE.Group, parts: (name: 
   pose(['pegboard'], .69, -.025, -.57);
   pose(['Cube031', 'Cube032', 'Cube035'], .3, -.005, -.546);
   pose([...parts('room_shelves'), ...parts('room_books'), 'decor_clock'], .13, -.04, -.58);
-  pose(parts('room_pendants'), -.13, .08, -.14);
+  // The pendants hang over the lounge coffee table, off the desk and clear of the sofa-to-TV sightline.
+  pose(parts('room_pendants'), -3.12, .08, 2.30);
   pose(['decor_monstera'], -.87, 0, -.41);
   pose(['decor_floor_lamp'], -.55, 0, 3.35);
   pose(['decor_snake_plant'], .53, .54, -.20);
