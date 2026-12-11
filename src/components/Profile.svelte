@@ -25,12 +25,10 @@
             <button type="button" class="boot-enter" hidden onclick={runtime.reveal}>Enter now · the studio keeps loading</button>
           </div></div>{/if}
 
+        <div class="sky" aria-hidden="true"></div>
         <canvas {@attach (element) => { untrack(() => runtime.auroraRef(element)); }} class="aurora" aria-hidden="true"></canvas>
-        <picture class="scene" aria-hidden="true">
-          <source media="(prefers-reduced-motion: reduce)" srcset="media/scene-still.webp" />
-          <img src="media/scene.webp" alt="" />
-        </picture>
         <div class="scrim"></div>
+        <div class="moon" aria-hidden="true"></div>
         <canvas {@attach (element) => { untrack(() => runtime.particleRef(element)); }} class="flies" aria-hidden="true"></canvas>
         <div {@attach (element) => { untrack(() => runtime.floatRef(element)); }} class="music-float" aria-hidden="true"></div>
         <div class="grain" aria-hidden="true"></div>
