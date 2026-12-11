@@ -549,7 +549,9 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 .studio-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px 18px;margin-bottom:12px;}
 .studio-head h2{margin:0;font:700 clamp(1.7rem,3vw,2.75rem)/1.05 'Hanken Grotesk',sans-serif;letter-spacing:-.04em;color:var(--t1);}
 .studio-head span,.studio-stops button span{font:.6875rem 'JetBrains Mono',monospace;color:var(--t2);}
-.studio-tour .room{aspect-ratio:3/2;margin-inline:0;border:1px solid var(--bd);border-radius:8px;background:radial-gradient(ellipse at 50% 60%,var(--bg) 10%,color-mix(in srgb,var(--t2) 16%,var(--panel)) 93%);}
+.studio-tour .room{aspect-ratio:3/2;margin-inline:0;border-radius:0;background:none;}
+/* Full bleed: no frame, a transparent canvas, and edges that fade into the page instead of a hard crop. */
+.studio-tour .room canvas{-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 7%,#000 93%,transparent);mask-composite:intersect;}
 .studio-tour{container-type:inline-size;}
 @container (max-width:420px){.studio-tour .room{aspect-ratio:4/3;}}
 .studio-off,.studio-stops{display:none;}

@@ -276,7 +276,7 @@ export const gardenFeature: FeatureFactory = (ctx) => {
 
   const skies = { dark: keep(skyTexture('dark')), light: keep(skyTexture('light')) };
   ctx.scene.add(group);
-  let aspect = 0;
+  let aspect = 0, sky: THREE.Texture | null = null;
 
   /** Crops the square sky to the canvas, like background-size: cover, so the moon stays round. */
   function cover() {
@@ -292,7 +292,9 @@ export const gardenFeature: FeatureFactory = (ctx) => {
   function theme() {
     const mode = ctx.isLight() ? 'light' : 'dark';
     const palette = PALETTE[mode];
-    ctx.scene.background = skies[mode];
+    // On the page the canvas is transparent so the island floats on the site background; the full-screen stage paints the sky.
+    if (ctx.scene.background) ctx.scene.background = skies[mode];
+    sky = skies[mode];
     aspect = 0;
     cover();
     for (const material of tinted) material.color.set(palette.tint);
@@ -305,7 +307,9 @@ export const gardenFeature: FeatureFactory = (ctx) => {
 
   return {
     theme,
-    frame() {
+    frame({ exploring }) {
+      const want = exploring ? sky : null;
+      if (ctx.scene.background !== want) { ctx.scene.background = want; aspect = 0; }
       cover();
       return false;
     },
