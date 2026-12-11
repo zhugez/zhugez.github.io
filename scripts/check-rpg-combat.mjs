@@ -32,6 +32,34 @@ function windup(env = world, maxHp = 6) {
 }
 
 {
+  for (const invalid of [{ x: NaN }, { z: Infinity }, { facing: NaN }, { maxHp: 0 }, { maxHp: 1.5 }]) {
+    assert.throws(() => createCombat({ ...origin, ...invalid }), RangeError);
+  }
+  for (const invalid of [{ x: Infinity }, { z: NaN }, { hp: 0 }, { hp: 1.5 }, { hp: 2 ** 53 }]) {
+    assert.throws(() => createCombat(origin, [{ ...bug('invalid'), ...invalid }]), RangeError);
+  }
+
+  const moves = [];
+  const checkedWorld = {
+    ...world,
+    move(...args) {
+      assert.ok(args.every(Number.isFinite), 'nonfinite input never reaches move');
+      moves.push(args);
+      return world.move(...args);
+    },
+  };
+  const start = createCombat({ ...origin, facing: Math.PI / 2 });
+  for (const walk of [{ x: NaN, z: 1 }, { x: 1, z: Infinity }]) {
+    assert.deepEqual(tick(start, { walk }, checkedWorld).state.player, start.player, 'ignore the whole nonfinite walk vector');
+  }
+  assert.deepEqual(moves, []);
+  const dodge = tick(start, { facing: NaN, dodge: true }, checkedWorld);
+  assert.equal(dodge.state.player.facing, start.player.facing);
+  assert.equal(moves.length, 1);
+  assert.ok(dodge.state.player.x > 0, 'dodge uses the last valid facing');
+}
+
+{
   const polarBug = (id, degrees, d) => {
     const angle = degrees * Math.PI / 180;
     return bug(id, Math.sin(angle) * d, Math.cos(angle) * d);
@@ -146,6 +174,27 @@ assert.equal(TICK, 1 / 30);
 }
 
 {
+  const wall = { x0: -0.1, z0: -0.5, x1: 0.1, z1: 0.5 };
+  const area = { x0: -6, z0: -6, x1: 6, z1: 6 };
+  const blocked = { ...world, move: (x, z, dx, dz) => step(x, z, dx, dz, 0.2, [wall], area) };
+  const spawn = bug('blocked return', -1, 0, 2);
+  const start = createCombat({ x: 1.2, z: 2 }, [spawn]);
+  const across = run(start, 62, blocked).state;
+  assert.ok(across.enemies[0].x > wall.x1, 'the bug chases around the wall');
+  const chasing = run(across, 60, blocked, (i) => i === 1 ? { walk: { x: 0, z: -2 } } : {}).state;
+  const escaped = tick(chasing, { walk: { x: 4, z: 0 } }, blocked).state;
+  const stalled = run(escaped, 20, blocked).state;
+  const recovery = run(stalled, 30, blocked);
+  const { x, z, phase } = recovery.frames[14].state.enemies[0];
+  assert.deepEqual({ x, z, phase }, { x: stalled.enemies[0].x, z: stalled.enemies[0].z, phase: 'return' },
+    'the wall stalls the bug, but ticks spent getting to the wall do not count against the timeout');
+
+  const [back] = recovery.state.enemies;
+  assert.deepEqual({ x: back.x, z: back.z, hp: back.hp, phase: back.phase },
+    { x: spawn.x, z: spawn.z, hp: spawn.hp, phase: 'idle' }, 'stalled return resets to home within one second');
+}
+
+{
   const { state } = windup();
   const ready = run(state, telegraphTicks - 1).state;
   const staggered = tick(ready, { attack: true }, world);
@@ -211,4 +260,4 @@ assert.equal(TICK, 1 / 30);
   assert.deepEqual(start, snapshot, 'tick does not mutate its input state');
 }
 
-console.log('PASS: RPG combat arc, swing timing, LOS, dodge, i-frames, global immunity, telegraphs, strike turns, leash, stagger, clearing, peaceful, pause, KO and seeded replay.');
+console.log('PASS: RPG combat validation, arc, swing timing, LOS, dodge, i-frames, global immunity, telegraphs, strike turns, leash, blocked return, stagger, clearing, peaceful, pause, KO and seeded replay.');

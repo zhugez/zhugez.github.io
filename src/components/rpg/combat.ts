@@ -17,6 +17,8 @@ const PLAYER_RADIUS = 0.17;
 const BUG_RADIUS = 0.2;
 const BUG_AGGRO = 3;
 const BUG_LEASH = 4;
+const RETURN_STALL_TICKS = Math.round(1 / TICK);
+const HOME_EPSILON = 1e-6;
 const BUG_SPEED = 1.1;
 const BUG_STRIKE_REACH = 0.85;
 const BUG_STRIKE_RADIUS = 0.43;
@@ -52,7 +54,7 @@ type Player = Point & {
 export type CombatState = { player: Player; enemies: readonly Bug[]; seed: number };
 
 export type CombatInput = {
-  // Walk displacement for this tick in world space. Facing is radians from +z towards +x.
+  // Walk is world-space displacement; facing is radians from +z toward +x. Nonfinite inputs are ignored.
   walk?: Point;
   facing?: number;
   // One-tick press edges, not held buttons. The caller discards queued edges on pause.
@@ -80,17 +82,27 @@ export type CombatEvent =
   | { type: 'ko' }
   | { type: 'low-hp'; hp: number };
 
+// Throws RangeError unless coordinates/facing are finite and starting HP is a positive safe integer.
+// The caller supplies walkable spawn positions, which also serve as bug homes.
 export function createCombat(
   { x, z, maxHp = 6, facing = 0 }: Point & { maxHp?: number; facing?: number },
   spawns: readonly BugSpawn[] = [],
   seed = 0,
 ): CombatState {
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(facing) || !Number.isSafeInteger(maxHp) || maxHp <= 0) {
+    throw new RangeError('Combat player requires finite x, z, and facing and a positive safe integer maxHp');
+  }
   return {
     player: {
       x, z, hp: maxHp, maxHp, facing, swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
       dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
     },
-    enemies: spawns.map((spawn) => ({ ...spawn, kind: 'bug', home: { x: spawn.x, z: spawn.z }, phase: 'idle', ticks: 0, lastSwing: 0 })),
+    enemies: spawns.map((spawn) => {
+      if (!Number.isFinite(spawn.x) || !Number.isFinite(spawn.z) || !Number.isSafeInteger(spawn.hp) || spawn.hp <= 0) {
+        throw new RangeError(`Combat spawn ${spawn.id} requires finite x and z and a positive safe integer hp`);
+      }
+      return { ...spawn, kind: 'bug', home: { x: spawn.x, z: spawn.z }, phase: 'idle', ticks: 0, lastSwing: 0 };
+    }),
     seed,
   };
 }
@@ -143,8 +155,9 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   player.immunity = down(player.immunity);
 
   const walk = input.walk;
-  const walking = walk && (walk.x !== 0 || walk.z !== 0);
-  if (!player.dodgeTicks) player.facing = input.facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
+  const walking = walk && Number.isFinite(walk.x) && Number.isFinite(walk.z) && (walk.x !== 0 || walk.z !== 0);
+  const facing = Number.isFinite(input.facing) ? input.facing : undefined;
+  if (!player.dodgeTicks) player.facing = facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
   if (input.dodge && !player.dodgeCooldown) {
     player.dodgeFacing = walking ? Math.atan2(walk.x, walk.z) : player.facing;
     player.dodgeCooldown = DODGE_COOLDOWN;
@@ -193,10 +206,18 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     }
     const leashed = distance(player, enemy.home) > BUG_LEASH;
     if (enemy.phase === 'return' || world.peaceful || leashed) {
-      if (enemy.phase !== 'idle' && enemy.phase !== 'return') setPhase(enemy, 'return', events);
+      if (enemy.phase !== 'idle' && enemy.phase !== 'return') setPhase(enemy, 'return', events, RETURN_STALL_TICKS - 1);
       if (enemy.phase === 'return') {
+        const before = distance(enemy, enemy.home);
         approach(enemy, enemy.home, world);
-        if (distance(enemy, enemy.home) < 1e-6) setPhase(enemy, 'idle', events);
+        const after = distance(enemy, enemy.home);
+        if (before - after > HOME_EPSILON) enemy.ticks = RETURN_STALL_TICKS;
+        if (after < HOME_EPSILON || !enemy.ticks) {
+          // If blocked, recycle at the spawn rather than keeping the bug disengaged forever.
+          enemy.x = enemy.home.x;
+          enemy.z = enemy.home.z;
+          setPhase(enemy, 'idle', events);
+        }
       }
       return true;
     }
