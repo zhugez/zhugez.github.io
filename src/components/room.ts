@@ -18,6 +18,7 @@ import { createEntrance } from './room-entrance';
 import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
 import { createNavigation, RADIUS, REACH } from './room-navigation';
 import { createStudioFinishes } from './room-acoustic-shell';
+import { furnishLoft } from './room-loft';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -77,7 +78,7 @@ const ITEMS: [string, string, number, string, Kind, string[]?][] = [
   ['atk_x1_ultimate', 'ATK Blazing Sky X1 Ultimate', 1, '', 'gear'],
   ['nj81', 'NJ81', 1, '', 'gear'],
   ['pegboard', 'Pegboard', 1, 'Wall pegboard with TANCHJIM RITA headphones', 'gear'],
-  ['decor_monstera', 'Monstera', -1, 'Big plant in the corner by the shelves', 'gear'],
+  ['decor_monstera', 'Monstera', -1, 'By the garden window', 'gear'],
   ['decor_snake_plant', 'Snake plant', -1, 'By the right wall', 'gear'],
   ['decor_floor_lamp', 'Floor lamp', -1, 'Warm light between the sofas', 'gear'],
   ['decor_clock', 'Wall clock', -1, 'Shows your local time', 'gear'],
@@ -338,7 +339,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let hovered: Target | null = null, focused: Target | null = null, hoverAt: { x: number; y: number } | null = null;
   let press: { id: number; x: number; y: number; yaw: number } | null = null, dragging = false, suppressClick = false;
   let model: THREE.Group | undefined;
-  let exploring = false, viewZoom = 2, hadCursor = false;
+  let exploring = false, viewZoom = 1.18, hadCursor = false;
   let restoreFocus: HTMLElement | null = null, inertState: [HTMLElement, boolean][] = [];
   const held = new Set<string>();
   const stick = { id: -1, x: 0, y: 0 };
@@ -471,18 +472,20 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = isLight();
     applyFinishes?.(accent, light);
-    exposure = light ? 1.07 : 1.06;
-    sky.color.setHex(light ? 0xf8faff : 0xe8eeff);
-    sky.groundColor.setHex(light ? 0x9398ad : 0x636b87);
-    sky.intensity = light ? .98 : .70;
-    key.color.setHex(0xffebd6);
-    key.intensity = light ? 1.95 : 1.38;
+    exposure = light ? 1.08 : 1.02;
+    sky.color.setHex(light ? 0xfff4e1 : 0xd2deff);
+    sky.groundColor.setHex(light ? 0xb49080 : 0x926269);
+    sky.intensity = light ? 1.18 : .76;
+    key.color.setHex(light ? 0xffe5bd : 0xffcca0);
+    key.intensity = light ? 2.2 : 1.26;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
     deskGlow.color.copy(screenGlow.color);
-    pendants.intensity = pendantBase = light ? 0.36 : 0.85;
-    deskKey.intensity = deskKeyBase = light ? 1.8 : 2.5;
-    recordKey.intensity = light ? 42 : 65;
+    pendants.color.setHex(0xffb364);
+    pendants.intensity = pendantBase = light ? .8 : 2.2;
+    deskKey.color.setHex(0xffd296);
+    deskKey.intensity = deskKeyBase = light ? 1.6 : 2.8;
+    recordKey.intensity = light ? 25 : 37;
     glowBase = light ? 0.12 : 0.24;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -500,10 +503,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
     if (view() === interior) {
-      // 1.56 frames the whole island the room stands on, soil and all.
-      const distance = Math.max(1, 1.49 / interior.aspect) * 1.56;
+      const distance = Math.max(1, 1.49 / interior.aspect) * 1.42;
       interior.zoom = zoom;
-      interior.position.set(-2.25, 6.1 + sway.y, 10.8)
+      interior.position.set(-.75, 6.1 + sway.y, 10.8)
         .applyAxisAngle(UP, yaw + sway.x).multiplyScalar(distance);
       interior.lookAt(-.06, .12, .45);
       interior.updateProjectionMatrix();
@@ -1079,7 +1081,15 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     host.dataset.roomNear = near?.label ?? '';
     host.dataset.roomPlayer = `${px.toFixed(2)},${pz.toFixed(2)}`;
-    if (!focused && !activity) lookGoal.set(player.position.x, ground + 0.9, player.position.z);
+    if (!focused && !activity) {
+      lookGoal.set(player.position.x, ground + 0.9, player.position.z);
+      if (!nav.away) {
+        const wide = THREE.MathUtils.smoothstep(interior.aspect, .65, 1.35) * (1 - THREE.MathUtils.smoothstep(viewZoom, 1.25, 2));
+        lookGoal.x -= THREE.MathUtils.clamp(nav.x, -1.5, 1.5) * wide * .85;
+        lookGoal.z -= THREE.MathUtils.clamp(nav.z, -1, 1) * wide * .8;
+        lookGoal.y += wide * .23;
+      }
+    }
     return moving || settling || held.size > 0 || stick.id >= 0 || nav.routing;
   }
 
@@ -1149,6 +1159,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     host.classList.remove('room-focused');
     host.dataset.roomFocus = '';
     yaw = yawGoal = 0;
+    if (!host.dataset.roomZoom && stage.clientWidth < stage.clientHeight) viewZoom = 1.85;
+    host.dataset.roomZoom = viewZoom.toFixed(2);
     zoom = zoomGoal = viewZoom;
     look.copy(lookGoal.set(nav.x, FLOOR + 0.9, nav.z));
     window.addEventListener('keydown', onPlayKey, true);
@@ -1821,6 +1833,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       world.add(model);
       const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
       const floor = fitStudio(model, shell.scene, parts);
+      const lightLoft = furnishLoft(shell.scene, floor);
       model.updateMatrixWorld(true);
       bounds.setFromObject(model);
       bounds.getCenter(center);
@@ -1977,6 +1990,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
             replaced.add(material);
             copies.set(material.uuid, copy);
             if (copy instanceof THREE.MeshStandardMaterial) {
+              if (name === 'room_pendants' && copy.name === 'Material.016') copy.emissive.setHex(0xffbd60);
+              if (name === 'room_shelves' && copy.name === 'Material.013') copy.color.setHex(0x744532);
               const entry = { material: copy, color: copy.emissive.clone() };
               target.materials.push(entry);
             }
@@ -2077,7 +2092,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       player.position.set(nav.x, FLOOR, nav.z);
       syncEnter();
       features.forEach((feature) => feature.ready?.());
-      applyFinishes = createStudioFinishes(model);
+      const finishes = createStudioFinishes(model);
+      applyFinishes = (accent, light) => { finishes(accent, light); lightLoft(light); };
       readAccent();
 
       const ceiling = shell.scene.getObjectByName('studio_ceiling');

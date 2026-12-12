@@ -34,7 +34,9 @@ A cobalt wall frames the workstation. A wine-red sofa sits on a honey oak floor,
 
 ## Layout
 
-Use a flat plank floor with an open approach to the record player. The preview looks down into the room from the open front corner, with the roof lifted away like an architectural model. Sixteen stepped fins mark the workstation. The sofa stays light against the darker planks and cabinet fronts. The explorer uses an elevated view and hides the ceiling so it does not block selection.
+Use a flat plank floor with an open approach to the record player. The preview looks down into the room from the open front corner, with the roof lifted away like an architectural model. Sixteen stepped fins mark the workstation. The sofa stays light against the darker planks and cabinet fronts. The window to the left of the workstation looks over pine-covered hills. Its sky and the light on the planks follow the site theme. The shelves sit on the right wall beyond the record rail. A round sunburst rug marks the walkable aisle beside the cabinet. Both the view and the rug are drawn locally on canvas in `src/components/room-loft.ts`.
+
+The explorer hides the ceiling so it does not block selection. On wide screens, the camera frames the three stations together. Zooming in brings the player to the center. Portrait screens start closer to the player.
 
 ## Garden
 
