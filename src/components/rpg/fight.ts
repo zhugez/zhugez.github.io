@@ -1,8 +1,8 @@
 // The .ts extensions let node load this module for scripts/check-rpg-fight.mjs.
 import type { RoomContext } from '../room-feature.ts';
-import { TICK, createCombat, type CombatState } from './combat.ts';
+import { TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
 import { HIT_LABEL_LIFETIME, createCombatView } from './combat-view.ts';
-import { advance, createEncounters, type EncounterEvent } from './encounters.ts';
+import { advance, createCombatWorld, createEncounters, type EncounterEvent } from './encounters.ts';
 import type { createMainland } from './mainland.ts';
 import { maxHp, type BenchId, type Save } from './progress.ts';
 import { levelOf } from './quests.ts';
@@ -10,12 +10,12 @@ import { LANDMARKS } from './world.ts';
 
 /** How far a swing from a standstill looks for a bug to turn to: the reach of the swing plus about a step. */
 export const AIM_REACH = 1.4;
-/** Soft aim: the facing toward the nearest live bug within AIM_REACH, else the facing the player already has. */
-export function softAim(state: CombatState, facing: number) {
+/** Soft aim: the facing toward the nearest live bug within AIM_REACH that the swing can hit, else the facing the player already has. blocked is the line-of-sight test of the damage. Of two bugs as near, the first stays. */
+function softAim(state: CombatState, facing: number, blocked: CombatWorld['losBlocked']) {
   let best = AIM_REACH, aim = facing;
   for (const bug of state.enemies) {
     const d = bug.hp > 0 ? Math.hypot(bug.x - state.player.x, bug.z - state.player.z) : Infinity;
-    if (d < best && d > 1e-6) { best = d; aim = Math.atan2(bug.x - state.player.x, bug.z - state.player.z); }
+    if (d < best && d > 1e-6 && !blocked(state.player, bug)) { best = d; aim = Math.atan2(bug.x - state.player.x, bug.z - state.player.z); }
   }
   return aim;
 }
@@ -39,11 +39,12 @@ type Options = {
  * World counts z away from the camera and the scene toward it (mainland.ts), so every point and direction is mirrored here on its way in and out.
  */
 export function createFight(ctx: Context, mainland: ReturnType<typeof createMainland>, opts: Options) {
-  const encounters = createEncounters(mainland.world), view = createCombatView(ctx.accent), { nav } = ctx;
+  const encounters = createEncounters(mainland.world), view = createCombatView(ctx.accent), { nav } = ctx, { losBlocked } = createCombatWorld(mainland.world);
   // The session outlives a crossing back: HP and cleared clearings are as the visitor left them. Null before the first crossing.
   let state: CombatState | null = null;
   // suspended: the play was paused and no frame has run since. That frame runs no tick either, so the time of a pause is never caught up.
-  let acc = 0, attack = false, dodge = false, suspended = true, walking = false, swing = 0, light: boolean | undefined;
+  // closed: a frame found the play paused and let go of what was held. A key after that is a new one.
+  let acc = 0, attack = false, dodge = false, suspended = true, closed = false, walking = false, swing = 0, light: boolean | undefined;
   /** The events of every tick since the last drawn frame, for the view. */
   const drawn: EncounterEvent[] = [];
 
@@ -59,9 +60,16 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     state = encounters.sync({ ...fresh, player: { ...fresh.player, hp: Math.min(max, state?.player.hp ?? max) } });
   }
 
-  /** After a knock-out: to the bench that was saved last, with the full HP the encounter gave back. It is no rest: nothing is saved and no clearing fills again. Returns the news of it. */
+  /** Full HP at the level of now. It is no rest: nothing is saved and no clearing fills again. */
+  function refill() {
+    const max = maxHp(opts.save().xp);
+    if (state) state = { ...state, player: { ...state.player, hp: max, maxHp: max } };
+  }
+
+  /** After a knock-out: to the bench that was saved last, with full HP. The XP of the tick is in the save by now, so a level it brought counts. Returns the news of it. */
   function respawn(bench: BenchId) {
     pause();
+    refill();
     const home = LANDMARKS.find(({ id }) => id === bench), there = !!home && mainland.warp(home.id);
     if (there) place(home.bench.x, home.bench.z);
     else mainland.leave(opts.garden);
@@ -83,8 +91,10 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       if (leg) walk = { x: leg[0] * leg[2], z: -leg[1] * leg[2] };
       else arrived = !nav.routing;
     }
-    const held = walk ? undefined : Math.atan2(facing.x, -facing.y), aim = attack && !walk ? softAim(state!, held!) : held;
-    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge }, save.peaceful, save.bench);
+    const held = walk ? undefined : Math.atan2(facing.x, -facing.y);
+    // Soft aim turns the character only in the tick a swing from a standstill begins (combat.ts): off its cooldown, and with no dodge beginning. A dodge and a press the cooldown turns down keep the facing; in the middle of a dodge the tick takes no facing at all.
+    const swings = attack && !walk && was.attackCooldown <= 1 && !(dodge && was.dodgeCooldown <= 1);
+    const result = encounters.tick(state!, { walk, facing: swings ? softAim(state!, held!, losBlocked) : held, attack, dodge }, save.peaceful, save.bench);
     attack = dodge = false;
     state = result.state;
     const { player } = state;
@@ -110,9 +120,8 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       if (event.type === 'low-hp') news.push(`Low HP · ${event.hp} of ${max} left`);
       if (event.type !== 'xp') continue;
       xp += event.xp;
-      // A clearing is the bugs of one chunk: the id of a bug without its slot number. Its last bug is paid for at the hit that fells it, so that is when the clearing is cleared.
-      const clearing = event.enemyId.slice(0, event.enemyId.lastIndexOf(':') + 1);
-      if (!news.includes('Clearing cleared') && !state.enemies.some((bug) => bug.hp > 0 && bug.id.startsWith(clearing))) news.push('Clearing cleared');
+      // The last bug of a clearing is paid for at the hit that fells it, so that is when the clearing is cleared.
+      if (event.cleared && !news.includes('Clearing cleared')) news.push('Clearing cleared');
     }
     if (xp) {
       const level = levelOf(save.xp);
@@ -126,17 +135,18 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     if (arrived && !result.respawnBench) ctx.arrive();
   }
 
-  /** One press of attack or dodge, from a key or a button. It acts once, on the next tick. A press while the play is paused is dropped by the frame it asks for: step() finds the pause and clears it. */
+  /** One press of attack or dodge, from a key or a button. It acts once, on the next tick. It closes a card: the visitor asked for the fight. While anything else pauses the play it is turned down here, so a panel that closes before the next frame finds no press waiting; one made before the pause is dropped by pause(). */
   function press(action: 'attack' | 'dodge') {
     if (!mainland.active) return;
     ctx.hideCard();
+    if (!opts.open()) return;
     if (action === 'attack') attack = true;
     else dodge = true;
     ctx.start();
   }
 
   return {
-    press, pause,
+    press, pause, refill,
     /** For the HUD: the combat on the mainland, null on the island. */
     get state() { return mainland.active ? state : null; },
     get suspended() { return suspended; },
@@ -146,6 +156,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     /** The fight follows the crossing: it begins where the character lands, and its view leaves the scene on the way back. */
     zone(on: boolean) {
       pause();
+      closed = false;
       drawn.length = 0;
       view.clearHitLabels();
       if (!on) { view.group.removeFromParent(); return; }
@@ -175,14 +186,16 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
      */
     step(dt: number, vx: number, vz: number, speed: number, facing: { x: number; y: number }) {
       if (!mainland.active || !state) return null;
-      // Walking closes a card, as it does once the character has left its target: on the mainland an open card pauses the play.
-      if (vx || vz) ctx.hideCard();
+      // On the mainland an open card pauses the play. A new key closes it, as walking away from its target does on the island. A key held since before the card opened does not: the pause below lets go of it first.
+      if (closed && (vx || vz)) ctx.hideCard();
       if (!opts.open()) {
         // Held keys go when the pause begins, and again at each key that comes in during it: its key-up may never arrive while a panel has the focus.
-        if (!suspended || vx || vz) ctx.clearInput();
+        if (!closed || vx || vz) ctx.clearInput();
         pause();
+        closed = true;
         return false;
       }
+      closed = false;
       const { acc: left, ticks } = suspended ? { acc: 0, ticks: 0 } : advance(acc, dt);
       acc = left;
       suspended = false;

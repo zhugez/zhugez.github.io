@@ -237,6 +237,8 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   return {
     enter() {
       sync();
+      // A new visit begins with full HP, before the crossing places the character. A crossing within a visit keeps the HP it had.
+      fight.refill();
       const { bench } = store.progress.save;
       // A save that names an unknown bench starts in the room, not wherever the last visit ended.
       if (!store.resume) { if (store.status === 'saved') ctx.spawn(...ctx.home()); }
@@ -252,9 +254,11 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     frame(info) {
       const more = mainland.frame(), busy = fight.frame();
       drawFight();
-      return (mainland.active && errands.frame(info)) || more || busy;
+      // While the play is paused the mascots stand still, and no model of one is asked for.
+      return (mainland.active && !fight.suspended && errands.frame(info)) || more || busy;
     },
     back: () => setJournal(false),
+    modal: () => !journal.hidden,
     step(dt, vx, vz, speed, facing) {
       const walks = fight.step(dt, vx, vz, speed, facing);
       if (walks !== null || journal.hidden) return walks;

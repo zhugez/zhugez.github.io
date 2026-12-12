@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as THREE from 'three';
 import { BENCH_REST, SIGN_SPOT } from '../src/components/feature-garden.ts';
+import { lazyFeature } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
-import { TICK, createCombat, tick as combatTick } from '../src/components/rpg/combat.ts';
-import { AIM_REACH, softAim } from '../src/components/rpg/fight.ts';
+import { TICK } from '../src/components/rpg/combat.ts';
+import { AIM_REACH, createFight } from '../src/components/rpg/fight.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
 import { SAVE_KEY, decode } from '../src/components/rpg/progress.ts';
 import { LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
@@ -116,13 +117,19 @@ const ctx = {
   showCard: (label, note) => { log.cards.push(`${label}: ${note}`); card.classList.add('on'); },
   clearInput: () => { log.clears++; input.x = input.z = 0; feature.pause(); },
 };
+/** As use() and walkTo() of room.ts: under an open panel of the feature nothing of the world is used and no walk begins. */
+function use(target) {
+  if (feature.modal()) return;
+  ctx.showCard(target.label, target.use() || '');
+}
 function arrive(target) {
   routeTarget = null;
   log.arrives++;
-  ctx.showCard(target.label, target.use() || '');
+  use(target);
 }
 const find = (label) => targets.find((target) => target.label === label);
 function walkTo(label) {
+  if (feature.modal()) return;
   const target = find(label), box = new THREE.Box3().setFromObject(target.object);
   ctx.hideCard();
   assert.ok(nav.routeToTarget({ x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, target.at), `There is a way to ${label}`);
@@ -144,7 +151,7 @@ function frame(dt = TICK) {
   camera.position.set(nav.x, 8, nav.z + 8);
   camera.lookAt(nav.x, 0, nav.z);
   camera.updateMatrixWorld();
-  feature.frame({ now: clock += dt * 1000, dt, animate: true });
+  log.more = feature.frame({ now: clock += dt * 1000, dt, animate: true });
   return fought;
 }
 const frames = (count, dt) => { for (let i = 0; i < count; i++) frame(dt); };
@@ -171,6 +178,12 @@ const journal = byClass('room-journal'), journalButton = stage.all().find((node)
 assert.deepEqual(helpKeys.children.map((row) => row.text), ['Pulse attack J on the mainland', 'Dodge K on the mainland'], 'The help lists J and K');
 assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Pulse attack', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
 assert.ok(said.role === 'status' && !hits.contains(said) && hits['aria-hidden'] === 'true' && hits.children.length === 8, 'Only the news is a live region: the −1 labels are a pool for the eye, outside it');
+// Every write to the live region is counted: a reader hears each one.
+let announced = 0;
+{
+  let text = said.textContent;
+  Object.defineProperty(said, 'textContent', { get: () => text, set: (value) => { announced++; text = value; } });
+}
 
 // On the island: no fight, no keys, no HUD
 frame();
@@ -216,20 +229,27 @@ const pauses = {
   'a card is open': (on) => { if (on) ctx.showCard('Card', 'text'); else ctx.hideCard(); },
 };
 for (const [name, set] of Object.entries(pauses)) {
-  // A card is closed by walking and by a press, so it pauses only a visitor who does neither.
-  const held = name === 'a card is open' ? 0 : 1;
+  // A card is the one pause that a new key and a press end: they close it (below). Everything else is the same for all six.
+  const panel = name !== 'a card is open';
   frames(3);
   from = at();
   const before = { ...log, gestures: log.gestures.length };
-  input.x = held;
+  // A key is held and a press waits for its tick when the pause begins
+  input.x = 1;
+  attackButton.fire('click');
   set(true);
   assert.equal(frame(0.5), false, `While ${name} the character does not walk`);
-  if (held) assert.deepEqual([input.x, log.clears > before.clears], [0, true], `While ${name} what was held is let go of`);
-  if (held) attackButton.fire('click');
+  assert.deepEqual([input.x, log.clears > before.clears, card.classList.contains('on')], [0, true, !panel], `While ${name} what was held is let go of, and it closes no card`);
   frames(5, 0.5);
-  input.x = held;
-  frame();
-  assert.deepEqual([off(from), nav.routing, input.x, log.legs, log.arrives], [0, true, 0, before.legs, before.arrives], `While ${name} no tick runs: the route waits, and a key that comes in is let go of again`);
+  if (panel) {
+    input.x = 1;
+    frame();
+    assert.equal(input.x, 0, `While ${name} a key that comes in is let go of again`);
+    // A press during the pause, and the pause ends before any frame has seen it
+    attackButton.fire('click');
+    feature.key('KeyK', false, false);
+  }
+  assert.deepEqual([off(from), nav.routing, log.legs, log.arrives], [0, true, before.legs, before.arrives], `While ${name} no tick runs, and the route waits`);
   set(false);
   frame(2);
   assert.equal(off(from), 0, `After ${name} the first frame catches nothing up`);
@@ -237,12 +257,30 @@ for (const [name, set] of Object.entries(pauses)) {
   frames(3);
   assert.ok(off(from) > 0 && off(from) <= 3 * PACE * TICK + 1e-9 && log.legs === before.legs + 3, `After ${name} the walk goes on, one tick for one frame`);
   frames(20);
-  assert.equal(log.gestures.length, before.gestures, `A press while ${name} is dropped, not kept for later`);
+  assert.ok(log.gestures.length === before.gestures && off(from) <= 23 * PACE * TICK + 1e-9, `A press before or while ${name} is dropped, not kept for later: no swing and no dodge`);
 }
+// A key held when a card opens does not close it; a new one does, as walking away from its target does on the island
+nav.cancel();
+input.x = 1;
+frames(3);
+ctx.showCard('Card', 'text');
+from = at();
+frames(4);
+assert.deepEqual([card.classList.contains('on'), input.x, off(from)], [true, 0, 0], 'The card stays open over a key that was held when it opened, and the play is paused');
+input.x = 1;
+assert.equal(frame(), false, 'The frame of a new key runs no tick');
+assert.equal(card.classList.contains('on'), false, 'A new key closes the card');
+frames(2);
+input.x = 0;
+assert.ok(Math.abs(off(from) - 2 * PACE * TICK) < 1e-9, 'and the walk goes on from there');
+walkTo('Gallery');
+frames(3);
 assert.ok(page.active === journalButton && stage.contains(journalButton), 'Closing the journal gives the focus back to its button');
 // A press closes a card and counts: the visitor asked for the fight, not for the card
+log.clears = 0;
 ctx.showCard('Card', 'text');
 frames(3);
+assert.equal(log.clears, 1, 'The pause lets go of the input once, as it begins, also when nothing moves: two keys held against each other move nothing');
 assert.equal(feature.key('KeyJ', false, false), true, 'J is taken on the mainland');
 assert.equal(card.classList.contains('on'), false, 'J closes the card');
 frames(3);
@@ -335,11 +373,12 @@ function knockOut() {
 }
 
 // A knock-out: back at the bench that was saved last, with full HP, and nothing is lost or written
-log.cards.length = 0;
+log.cards.length = announced = 0;
 approach();
 let fight = knockOut();
 assert.deepEqual(fight.hp, ['HP 6/6', 'HP 5/6', 'HP 4/6', 'HP 3/6', 'HP 2/6', 'HP 1/6', 'HP 6/6'], 'Each strike takes one HP, and the knock-out gives all of it back');
 assert.deepEqual(fight.news, ['Low HP · 2 of 6 left', 'Knocked out · back at the Arrival bench · HP 6/6'], 'The live region speaks of low HP and of the knock-out, never of a single hit');
+assert.deepEqual([said.hidden, announced], [false, 2], 'Each was written once, to a region that was in the page before its first message');
 assert.ok(fight.incoming && fight.ring && fight.label, 'A strike is announced by the Incoming cue and its ring, and a hit shows its −1 over the canvas');
 assert.ok(nav.away && off(scenePoint(arrival.bench)) < 1e-9 && !nav.routing, 'The character is back at the arrival bench');
 assert.deepEqual([fight.writes, save().xp, save().quests, save().bench], [0, 38, errand, 'arrival'], 'A knock-out is no rest: nothing is written, and XP and errands are as they were');
@@ -349,6 +388,16 @@ assert.deepEqual([hp(), incoming.hidden, bugs()], ['HP 6/6', true, 0], 'At the b
 // Peaceful, set in the journal: the bug stays at home and never strikes
 journalButton.fire('click');
 assert.ok(!journal.hidden && journal.contains(page.active) && page.active.text === 'Close', 'The journal opens with the focus on its Close button');
+// Behind the open journal nothing of the world is used: the bench the character stands at gives no rest, by E, by its prompt or by a click
+{
+  const before = [disk.writes, log.cards.length, log.arrives, nav.routing];
+  assert.equal(feature.modal(), true, 'The open journal lies over the play');
+  use(find('Arrival bench'));
+  walkTo('Arrival bench');
+  walkTo('Signpost · Island');
+  frames(5);
+  assert.deepEqual([disk.writes, log.cards.length, log.arrives, nav.routing, nav.away, card.classList.contains('on')], [...before, true, false], 'No rest and no crossing behind the journal');
+}
 const box = journal.all().find((node) => node instanceof Input);
 assert.deepEqual([box.type, box.checked, box.parent.text], ['checkbox', false, 'Peaceful mode · the bugs leave you alone'], 'The journal has the peaceful setting, off in this save');
 box.checked = true;
@@ -357,7 +406,7 @@ box.fire('change');
 box.fire('change');
 assert.deepEqual([save().peaceful, disk.writes], [true, 1], 'Setting it is one write');
 page.active.fire('click');
-assert.equal(journal.hidden, true, 'Close closes the journal');
+assert.deepEqual([journal.hidden, feature.modal()], [true, false], 'Close closes the journal, and the world answers again');
 approach();
 until(() => !nav.routing, 3000, 'The walk to the clearing ends');
 assert.ok(bugs() === 1 && off(scenePoint(bug)) < 0.75, 'The character stands next to the bug');
@@ -371,17 +420,36 @@ const aim = [bug.x - nav.x, -bug.z - nav.z], reach = Math.hypot(...aim);
 frames(2);
 input.x = input.z = 0;
 log.gestures.length = 0;
-disk.writes = 0;
+disk.writes = announced = 0;
 feature.key('KeyJ', false, false);
 frames(8);
 assert.deepEqual([log.gestures, save().xp, disk.writes, said.textContent.includes('Knocked')], [['press'], 38, 0, true], 'The first swing hits and clears nothing yet');
 frames(8);
 attackButton.fire('click');
 frames(4);
-assert.deepEqual([log.gestures, save().xp, disk.writes, said.textContent], [['press', 'press'], 40, 1, 'Clearing cleared · Level 2 · max HP 7'], 'The second swing clears the clearing: 2 XP in one write, and the new level is said');
+assert.deepEqual([log.gestures, save().xp, disk.writes, said.textContent, announced], [['press', 'press'], 40, 1, 'Clearing cleared · Level 2 · max HP 7', 1], 'The second swing clears the clearing: 2 XP in one write, and the new level is said, in one announcement');
 assert.deepEqual([save().quests, save().bench, save().peaceful], [errand, 'arrival', true], 'The rest of the save is as it was');
 for (let i = 0; i < 4; i++) { feature.key('KeyJ', false, false); frames(15); }
-assert.deepEqual([save().xp, disk.writes, said.textContent, hp(), bugs()], [40, 1, 'Clearing cleared · Level 2 · max HP 7', 'HP 6/7', 0], 'Nothing pays twice or is said twice; the level raises the most HP, not the HP of now; the bug is gone');
+assert.deepEqual([save().xp, disk.writes, said.textContent, announced, hp(), bugs()], [40, 1, 'Clearing cleared · Level 2 · max HP 7', 1, 'HP 6/7', 0], 'Nothing pays twice, and the live region is written once: the level is announced one time; it raises the most HP, not the HP of now; the bug is gone');
+
+// A crossing within a visit keeps the HP. A new visit begins with all of it at the saved bench, and that is no rest: nothing is written and the clearing stays cleared
+walkTo('Signpost · Island');
+until(() => !nav.away, 3000, 'The walk to the sign crosses back');
+assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+frame();
+assert.deepEqual([nav.away, hp()], [true, 'HP 6/7'], 'Crossing back and over again keeps the HP');
+feature.exit();
+assert.equal(nav.away, false, 'Leaving play mode puts the character back in the room');
+feature.enter();
+// The visit before ended in a pause. A key held through the crossing is still a held one: it closes no card on the far side
+input.x = 1;
+frame();
+assert.deepEqual([card.classList.contains('on'), input.x], [true, 0], 'A key held through the crossing is let go of and closes no card');
+assert.deepEqual([nav.away, off(scenePoint(arrival.bench)) < 1e-9, hp(), byClass('room-rpg-hp').children[1].style['--hp'], disk.writes], [true, true, 'HP 7/7', '1', 1], 'The next visit resumes at the saved bench with full HP, and nothing is written');
+approach();
+until(() => !nav.routing, 3000, 'The walk to the clearing ends');
+frames(30);
+assert.deepEqual([off(scenePoint(bug)) < 0.75, bugs(), disk.writes], [true, 0, 1], 'A new visit is no rest: the cleared clearing stays cleared');
 
 // A rest at a bench: full HP, the news is cleared, and the clearing fills again
 walkTo('Arrival bench');
@@ -400,6 +468,17 @@ assert.equal(bugs(), 1, 'After the rest the bug is back in its clearing');
 walkTo('Lighthouse bench');
 until(() => !nav.routing, 8000, 'The walk to the lighthouse ends');
 assert.deepEqual([log.cards.at(-1), save().bench], ['Lighthouse bench: Rested · HP 7/7 · Progress saved', 'lighthouse'], 'Two chunks on, the bench is reached and used');
+// A paused mainland stands still: the lit beacon sweeps, and asks for the next frame, only while the play runs. The mascots are on the same switch
+assert.match(find('Lighthouse beacon').use(), /^The beacon is lit/);
+frames(3);
+assert.deepEqual([card.classList.contains('on'), log.more], [true, false], 'Under the card of the bench nothing of the mainland asks for a frame');
+ctx.hideCard();
+frames(3);
+assert.equal(log.more, true, 'With the play open the beacon sweeps');
+page.focus = false;
+frames(3);
+assert.equal(log.more, false, 'and it stops when the window loses the focus');
+page.focus = true;
 
 // Crossing back in the middle of a dodge: the tick that uses the sign is the last of its frame, and nothing of the mainland is written to the island
 const DODGE_STEP = 0.8 / Math.round(0.23 / TICK);
@@ -483,24 +562,142 @@ for (const file of files.filter((name) => name !== 'feature-rpg.ts' && !name.sta
 }
 assert.ok(room.split("import('./feature-rpg')").length === 2 && imports('feature-rpg.ts').includes('./rpg/fight.ts') && imports('rpg/fight.ts').includes('./encounters.ts'), 'The fight loads with the lazy RPG chunk and nowhere else');
 const feature$ = read('feature-rpg.ts');
+// The journal gates the world in the room itself: every use of a target goes through use(), and every walk through walkTo()
+const gate = body('function use(').indexOf('if (rpg.modal()) return;');
+assert.ok(gate > 0 && gate < body('function use(').indexOf('target.use'), 'use() of room.ts uses nothing under an open panel of the RPG');
+assert.ok(body('function walkTo(').includes('if (!nav.ready || rpg.modal()) return;'), 'and walkTo() starts no walk under it: a click on the ground or on a target, and a Go-to');
+assert.ok(keys.includes('else if (near) use(near);') && room.includes('else if (button === prompt && near) use(near);') && body('function arrive(').includes('use(target);'), 'E, Enter, the prompt and the end of a route all go through use()');
+assert.ok(keys.indexOf("event.key === 'Escape') back()") < keys.indexOf("event.code === 'KeyE'") && body('function back()').startsWith('function back() {\n    if (rpg.back()) return;'), 'Esc closes the journal first, whatever has the focus');
+assert.ok(feature$.includes('modal: () => !journal.hidden,'), 'The open journal is that panel');
+{
+  const lazy = lazyFeature();
+  assert.equal(lazy.modal(), false, 'Before the RPG has loaded nothing lies over the play');
+  lazy.enter(async () => () => ({ enter() {}, dispose() {}, modal: () => true }));
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.equal(lazy.modal(), true, 'The lazy feature passes the question on');
+}
+assert.ok(keys.includes('if (move) { if (!event.repeat) held.add(move); start(); }'), 'A key that repeats holds nothing: what a pause let go of stays let go of until it is pressed again');
+assert.ok(feature$.includes('fight.refill();\n      const { bench } = store.progress.save;') && feature$.includes('(mainland.active && !fight.suspended && errands.frame(info))'), 'A visit begins with full HP before it resumes, and the errands run only while the play does');
 assert.ok(feature$.includes('document.hasFocus() && !document.hidden && ctx.stage.contains(document.activeElement) && journal.hidden && !help?.open && !card?.classList.contains(\'on\')'), 'The play is open only with the focus in the stage, the tab in sight, and no journal, help or card');
 const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
+assert.ok(!/\.room-rpg-say[^{,]*[{,][^}]*(display:none|visibility:hidden)/.test(css) && !/said\.hidden/.test(feature$), 'The live region is never taken out of the page: empty, it is still in the accessibility tree');
+assert.ok(/\.room-rpg-fight\{[^}]*gap:4px/.test(css) && css.includes('.room-rpg-fight .room-rpg-say:empty{margin-top:-4px;}'), 'Empty, it gives back the gap of its row and nothing else');
 assert.ok(/\.room-rpg-actions button\{min-width:var\(--hud-hit\);min-height:var\(--hud-hit\)/.test(css) && /--hud-hit:44px/.test(css.replaceAll(' ', '')), 'The two buttons are 44 px targets');
 assert.ok(/forced-colors:active\)\{\n  \.room-rpg-fight,[^}]+\{background:Canvas;color:CanvasText/.test(css) && css.includes('.room-rpg-actions button{background:ButtonFace;color:ButtonText'), 'The fight HUD has a forced-colours fallback');
 assert.ok(/prefers-reduced-transparency:reduce\)\{\n  :is\(\.room,\.room-stage\)\{--hud-fill:var\(--hud-solid\)/.test(css) && !/\.room-rpg-[^{]*\{[^}]*(rgba|blur\()/.test(css), 'Its glass comes from the HUD tokens alone, so it turns solid with them');
 assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-encounters.mjs && node scripts/check-rpg-fight.mjs'), 'This check runs with npm test, after the encounters');
 
-// Soft aim: a swing from a standstill turns to the nearest live bug in reach, so a bug behind the player is still hit.
+// The fight alone, on a clearing made for it: chunk 5,5 of a real World with its own bug slots and solids. The frame is the one of room.ts: the step, then the drawing.
+function arena(slots, solids, start) {
+  const world = new World(808, RADIUS);
+  world.update(5, 5);
+  Object.assign(world.chunks.get('5,5'), { solids, water: [], enemySlots: slots });
+  assert.equal(chunkSpawns(world, world.chunks.get('5,5')).length, slots.length, 'Every slot of the arena holds a bug');
+  const box = { save: { v: 1, worldGen: 1, seed: 808, bench: 'arrival', xp: 0, quests: {}, records: [], peaceful: false, ...start } };
+  const seen = { said: [], paid: [], gestures: [] }, spot = { x: 0, z: 0, routing: false, cancel() {}, leg: () => null, commit(x, z) { spot.x = x; spot.z = z; return true; } };
+  const fight = createFight(
+    { scene: new THREE.Scene(), accent: new THREE.Color('#7d97ec'), nav: spot, isLight: () => false, still: () => false, start() {}, gesture: (name) => seen.gestures.push(name), arrive() {}, hideCard() {}, clearInput() {} },
+    { world, active: true, warp: () => true, leave() {}, follow() {} },
+    { save: () => box.save, xp(amount) { seen.paid.push(amount); box.save = { ...box.save, xp: box.save.xp + amount }; }, open: () => true, say: (text) => seen.said.push(text), garden: BENCH_REST },
+  );
+  // The facing as the room holds it, in the scene: east to begin with.
+  const facing = { x: 1, y: 0 };
+  return {
+    fight, seen, facing, box,
+    /** Frames of one tick each, walking the World direction (wx, wz). */
+    run(count = 1, wx = 0, wz = 0) { for (let i = 0; i < count; i++) { fight.step(TICK, wx * PACE, -wz * PACE, PACE, facing); fight.frame(); } },
+    /** Puts the player on a World point as a crossing does, at rest and facing east, with the HP it had and every bug fresh. */
+    put(x, z) { spot.x = x; spot.z = -z; fight.zone(true); facing.x = 1; facing.y = 0; this.run(); },
+    bug: (slot) => fight.state.enemies.find(({ id }) => id.endsWith(':' + slot)),
+    get player() { return fight.state.player; },
+  };
+}
+const EAST = Math.PI / 2, turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+// Soft aim, through the presses and the tick of the fight. From (88, 88): a bug half a step north behind a wall, one a step south and one a step east, both in the open.
 {
-  const behind = createCombat({ x: 0, z: 0, facing: 0 }, [{ id: 'near', x: 0, z: -0.6, hp: 2 }, { id: 'far', x: 1.2, z: 0, hp: 2 }]);
-  assert.ok(Math.abs(Math.abs(softAim(behind, 0)) - Math.PI) < 1e-9, 'A swing turns to the nearest bug, even one behind');
-  const out = createCombat({ x: 0, z: 0, facing: 0 }, [{ id: 'out', x: 0, z: -(AIM_REACH + 0.1), hp: 2 }]);
-  assert.equal(softAim(out, 0.3), 0.3, 'A bug out of aim reach leaves the facing alone');
-  const world = { move: (x, z, dx, dz) => [x + dx, z + dz], losBlocked: () => false, rng: (s) => (s * 1664525 + 1013904223) >>> 0, peaceful: true };
-  const blind = combatTick(behind, { attack: true, facing: 0 }, world).events.filter((e) => e.type === 'hit').length;
-  let aimed = behind, hits = 0;
-  for (let i = 0; i < 4; i++) { const r = combatTick(aimed, { attack: i === 0, facing: softAim(aimed, 0) }, world); aimed = r.state; hits += r.events.filter((e) => e.type === 'hit').length; }
-  assert.deepEqual([blind, hits], [0, 1], 'Without aim the swing misses the bug behind; with aim it lands once');
+  const a = arena([{ x: 88, z: 87.5 }, { x: 88, z: 89 }, { x: 89, z: 88 }], [{ x0: 87, z0: 87.74, x1: 89, z1: 87.76 }], { peaceful: true });
+  const hps = () => [0, 1, 2].map((slot) => a.bug(slot).hp), full = (a.put(88, 88), hps());
+  // J and K together: the dodge wins, no swing begins, and nothing turns the dodge toward a bug
+  a.fight.press('attack');
+  a.fight.press('dodge');
+  a.run(7);
+  assert.ok(Math.abs(a.player.x - 88.8) < 1e-9 && Math.abs(a.player.z - 88) < 1e-9 && turn(a.player.facing, EAST) < 1e-9, `J with K dodges the way the character faced, got ${a.player.x}, ${a.player.z}`);
+  assert.deepEqual([a.player.swingId, a.seen.gestures, hps()], [0, [], full], 'and swings at nothing');
+  // J alone, from a standstill: the swing turns to the nearest bug it can hit. The wall hides the nearer one, and of the two as near the first stays.
+  a.put(88, 88);
+  a.fight.press('attack');
+  a.run();
+  assert.ok(turn(a.player.facing, 0) < 1e-9 && Math.abs(a.facing.x) < 1e-9 && Math.abs(a.facing.y + 1) < 1e-9, `The swing turns to the bug in the open to the south, not to the one behind the wall or the one to the east, got ${a.player.facing}`);
+  a.run(3);
+  assert.deepEqual([a.player.swingId, a.seen.gestures, hps()], [1, ['press'], [full[0], full[1] - 1, full[2]]], 'and it lands once, on that bug alone');
+  // A press that the cooldown turns down turns nothing
+  a.facing.x = 1;
+  a.facing.y = 0;
+  a.fight.press('attack');
+  a.run();
+  assert.ok(a.player.attackCooldown > 0 && a.player.swingId === 1 && turn(a.player.facing, EAST) < 1e-9, 'A J during the cooldown begins no swing and leaves the facing alone');
+  // The reach of the aim
+  a.put(88, 89 + AIM_REACH + 0.1);
+  a.fight.press('attack');
+  a.run();
+  assert.ok(a.player.swingId === 1 && turn(a.player.facing, EAST) < 1e-9, 'A bug out of aim reach leaves the facing alone');
+  a.put(88, 89 + AIM_REACH - 0.1);
+  a.fight.press('attack');
+  a.run();
+  assert.ok(a.player.swingId === 1 && turn(a.player.facing, Math.PI) < 1e-9, 'One just inside it turns the swing');
+  // A bug that dissolves is no aim. The swing after the lethal one begins in the last tick of the dissolve.
+  a.put(88, 89.75);
+  for (let swings = 0; a.bug(1).hp > 0; swings++) {
+    assert.ok(swings < 5, 'A few swings fell the bug');
+    if (swings) a.run(12);
+    a.fight.press('attack');
+    a.run();
+  }
+  while (a.player.attackCooldown > 1) a.run();
+  const felled = a.player.swingId;
+  assert.deepEqual([a.bug(1)?.hp, a.bug(1)?.phase], [0, 'dissolve'], 'The felled bug still dissolves when the next swing may begin');
+  a.facing.x = 1;
+  a.facing.y = 0;
+  a.fight.press('attack');
+  a.run();
+  assert.ok(a.player.swingId === felled + 1 && turn(a.player.facing, EAST) < 1e-9, 'A swing next to a dissolving bug keeps its facing');
+  assert.deepEqual([a.seen.paid, a.seen.said], [[2], []], 'The bug is paid for once, and a clearing with two bugs left is not cleared');
 }
 
-console.log('PASS check-rpg-fight: soft aim, fixed tick as the one writer, suspension on blur, hidden tab, help, journal and card, J/K and the two buttons, same-tick arrival, blocked route, knock-out to the last bench, peaceful mode, XP once with its level, rest refill, land loaded ahead of a long walk, crossing back mid-dodge, island journal pause, lazy chunk');
+// A kill and a knock-out in one tick. Two bugs of one clearing: the one at 88.5 wears the player down to 1 HP, the one at 87 is cut down to 1 HP. Then the last swing lands in the tick of the strike.
+{
+  const k = arena([{ x: 87, z: 88 }, { x: 88.5, z: 88 }], [], { xp: 38 });
+  k.put(90.75, 88);
+  for (let ticks = 0; k.player.hp > 1; ticks++) {
+    assert.ok(ticks < 1500, 'The bug in reach wears the player down');
+    k.run();
+  }
+  assert.deepEqual([k.bug(0).phase, k.seen.said, k.seen.paid], ['idle', ['Low HP · 2 of 6 left'], []], 'The bug more than three steps off sleeps through it');
+  // Peaceful sends the bug home. A new place keeps the HP and makes the bugs fresh.
+  k.box.save = { ...k.box.save, peaceful: true };
+  k.run(90);
+  k.put(87.5, 88);
+  assert.deepEqual([k.player.hp, k.player.maxHp, k.bug(0).phase, k.bug(1).phase], [1, 6, 'idle', 'idle'], 'Placed again, the player has the HP it had');
+  for (let swings = 0; k.bug(0).hp > 1; swings++) {
+    assert.ok(swings < 4, 'A few swings cut the bug down to 1 HP');
+    k.fight.press('attack');
+    k.run(13);
+  }
+  assert.ok(turn(k.player.facing, -EAST) < 1e-9 && k.bug(1).hp >= 3, 'The swings turned west, to the nearer bug, and left the other alone');
+  // Half a step east, between the two: the bug at 88.5 is the nearer one now, so it strikes first while the other comes within reach
+  k.run(10, 1, 0);
+  k.box.save = { ...k.box.save, peaceful: false };
+  for (let ticks = 0; !(k.bug(1).phase === 'telegraph' && k.bug(1).ticks === 1); ticks++) {
+    assert.ok(ticks < 60, 'The nearer bug winds up its strike');
+    k.run();
+  }
+  assert.deepEqual([k.player.hp, k.bug(0).hp, k.bug(0).phase, k.box.save.xp, k.seen.said.length], [1, 1, 'approach', 38, 1], 'One tick before the strike: 1 HP each, and 2 XP short of level 2');
+  // The swing goes west with a step, away from the bug that strikes: from a standstill it would turn to that one, the nearer
+  k.fight.press('attack');
+  k.run(1, -1, 0);
+  assert.deepEqual(k.seen.said.slice(1), ['Level 2 · max HP 7 · Knocked out · back at the Arrival bench · HP 7/7'], 'The kill and the knock-out of one tick: the clearing is not cleared while its other bug lives, and the level of the kill counts for the HP at the bench');
+  assert.deepEqual([k.seen.paid, k.box.save.xp, k.player.hp, k.player.maxHp, k.player.x, k.player.z, k.fight.state.enemies.length, k.fight.suspended], [[2], 40, 7, 7, arrival.bench.x, arrival.bench.z, 0, true], 'The XP is paid once, and the player stands at the saved bench with the full HP of the new level');
+}
+
+console.log('PASS check-rpg-fight: soft aim through J and K with line of sight, kill and knock-out in one tick, journal gate, full HP for a new visit, fixed tick as the one writer, suspension on blur, hidden tab, help, journal and card, J/K and the two buttons, same-tick arrival, blocked route, knock-out to the last bench, peaceful mode, XP once with its level, rest refill, land loaded ahead of a long walk, crossing back mid-dodge, island journal pause, lazy chunk');

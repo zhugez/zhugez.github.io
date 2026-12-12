@@ -125,10 +125,10 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
   let resident: Npc | null = null, model: THREE.Object3D | null = null, loading = false, queued = false;
   let pivots: Record<string, THREE.Object3D | undefined> = {};
   function dismiss() {
-    if (model) release(model);
+    // The pivots are those of the model: without one there is nothing to forget, and nothing is allocated.
+    if (model) { release(model); pivots = {}; }
     if (resident) resident.standIn.visible = true;
     model = resident = null;
-    pivots = {};
     queued = false;
   }
   /** Gives npc her model: one model and one request at most. A load that ends after its mascot was dismissed is thrown away, and only then is the next one asked for. */
@@ -230,9 +230,9 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
     frame({ now, animate }: Pick<FrameInfo, 'now' | 'animate'>) {
       const { x, z } = ctx.player.position, off = (at: THREE.Vector3, sign: number) => Math.hypot(at.x - x, at.z * sign - z);
       const near = npcs.find(({ spot }) => off(spot.position, 1) < RANGE);
-      // Out of every range nobody keeps a model, and one still on its way is thrown away when it arrives.
+      // Out of every range nobody keeps a model, and one still on its way is thrown away when it arrives. That is done once, on the way out of the range.
       if (near) attend(near);
-      else dismiss();
+      else if (resident || queued) dismiss();
       if (!animate) return false;
       const sweep = view.beacon.visible && off(view.beacon.position, -1) < SIGHT;
       if (sweep) view.beacon.rotation.y = now / 2400;

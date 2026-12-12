@@ -283,5 +283,8 @@ assert.ok(feature.includes("back: () => setJournal(false)") && feature.includes(
 assert.ok(!/addEventListener\('key/.test(feature), 'The RPG adds no key listener of its own: J stays free for the attack');
 assert.ok(/\.room-journal button\{min-width:var\(--hud-hit\);min-height:var\(--hud-hit\)/.test(css) && /forced-colors:active\)\{\n  \.room-journal\{background:Canvas/.test(css), 'The journal has 44 px targets and a forced-colours fallback');
 assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-mainland.mjs && node scripts/check-rpg-errands.mjs'), 'This check runs with npm test, after the mainland');
+// Out of every range a frame costs nothing: the dismissal runs once, on the way out, and only a model that goes takes its pivots with it
+const errands$ = source('components/rpg/errands.ts');
+assert.ok(errands$.includes('else if (resident || queued) dismiss();') && errands$.includes('if (model) { release(model); pivots = {}; }') && errands$.split('pivots = ').length === 3, 'A frame out of range dismisses nobody again and allocates nothing');
 
 console.log('PASS check-rpg-errands: old saves, mascots usable without a model, three errands through their targets, single writes and rewards across reloads, save round trip, journal data, one model and one request at a time, release on the way back and out of range, skeletons included');

@@ -555,8 +555,10 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 }
 /* RPG encounters, on the mainland only: the HP and the news of a fight under the navigation, the −1 of a hit over the canvas, attack and dodge at the right, and the peaceful setting in the journal. */
 .room-rpg-fight{grid-column:1/-1;justify-self:start;display:grid;justify-items:start;gap:4px;max-width:100%;margin:6px 0 0;padding:8px 12px;border:1px solid;border-color:var(--hud-rim);border-radius:var(--hud-radius);background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);color:var(--hud-muted);font:600 .8125rem/1.4 'Hanken Grotesk',sans-serif;text-shadow:var(--hud-text-shadow);}
-:is(.room-rpg-fight,.room-rpg-incoming,.room-rpg-actions,.room-rpg-hits,.room-rpg-hits span)[hidden],.room-rpg-say:empty{display:none;}
+:is(.room-rpg-fight,.room-rpg-incoming,.room-rpg-actions,.room-rpg-hits,.room-rpg-hits span)[hidden]{display:none;}
 .room-rpg-fight p{margin:0;}
+/* The status region stays in the page while it is empty, so its first message is announced. Only the gap of its empty row is taken back. */
+.room-rpg-fight .room-rpg-say:empty{margin-top:-4px;}
 .room-rpg-hp{display:flex;align-items:center;gap:10px;color:var(--hud-text);font-variant-numeric:tabular-nums;}
 .room-rpg-hp i{width:96px;height:8px;border:1px solid var(--hud-line);border-radius:999px;background:linear-gradient(var(--hud-accent),var(--hud-accent)) 0 0/calc(var(--hp,1)*100%) 100% no-repeat,var(--hud-chip);}
 .room-rpg-incoming{padding:1px 10px;border-radius:999px;background:var(--hud-pill);color:var(--hud-pill-ink);font-weight:700;letter-spacing:.06em;text-shadow:none;text-transform:uppercase;}

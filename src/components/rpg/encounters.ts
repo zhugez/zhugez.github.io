@@ -13,7 +13,8 @@ const arrival = LANDMARKS[0].entrance;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 type Bug = CombatState['enemies'][number];
-export type EncounterEvent = CombatEvent | { type: 'xp'; enemyId: string; xp: number };
+/** cleared: the bug was the last one alive of its clearing, the bugs of one chunk: an id without its slot number. */
+export type EncounterEvent = CombatEvent | { type: 'xp'; enemyId: string; xp: number; cleared: boolean };
 
 /** Only resident slots are used. The id preserves the original slot index, even when another slot cannot spawn. */
 export function chunkSpawns(world: World, chunk: ChunkDescriptor): BugSpawn[] {
@@ -108,7 +109,9 @@ export function createEncounters(world: World) {
       // Commit on the lethal hit: leaving the pool or a KO can interrupt the dissolve.
       if (event.type === 'hit' && event.hp === 0 && !cleared.has(event.enemyId)) {
         cleared.add(event.enemyId);
-        events.push({ type: 'xp', enemyId: event.enemyId, xp: 2 });
+        // Decided here, on the bugs of this tick: a knock-out in the same tick returns none of them.
+        const clearing = event.enemyId.slice(0, event.enemyId.lastIndexOf(':') + 1);
+        events.push({ type: 'xp', enemyId: event.enemyId, xp: 2, cleared: !result.state.enemies.some((bug) => bug.hp > 0 && bug.id.startsWith(clearing)) });
       }
     }
     if (result.state.player.hp <= 0) {

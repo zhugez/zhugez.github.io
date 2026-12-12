@@ -714,6 +714,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function use(target: Target) {
+    // Under an open panel of the RPG (its journal) nothing of the world is used: no rest and no crossing behind it.
+    if (rpg.modal()) return;
     const kind = target.kind;
     const move = kind !== 'seat' && kind !== 'piano' && kind !== 'computer' && !(skin && kind === 'laptop') ? gestureFor(target) : null;
     if (move) rig?.trigger(move);
@@ -954,7 +956,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function walkTo(target: Target | null, point?: [number, number]) {
-    if (!nav.ready) return;
+    if (!nav.ready || rpg.modal()) return;
     hideCard();
     if (seat) standUp();
     pinned = null;
@@ -1214,7 +1216,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       return;
     }
     let handled = true;
-    if (move) { held.add(move); start(); }
+    // A repeat holds nothing: a key that clearInput let go of stays let go of until it is pressed again.
+    if (move) { if (!event.repeat) held.add(move); start(); }
     else if (event.key === 'Escape') back();
     else if (event.code === 'Space' && !control && !seat && !near) { if (!event.repeat && rig?.trigger('jump')) start(); }
     else if (event.code === 'KeyQ' && !seat) { if (!event.repeat && rig?.trigger('wave')) start(); }

@@ -202,7 +202,7 @@ const fixture = (solids = []) => {
     state = frame.state;
     xp.push(...frame.events.filter((event) => event.type === 'xp'));
   }
-  assert.deepEqual(xp, [{ type: 'xp', enemyId: id, xp: 2 }]);
+  assert.deepEqual(xp, [{ type: 'xp', enemyId: id, xp: 2, cleared: true }], 'the only bug of a clearing clears it');
   assert.equal(state.enemies.find((bug) => bug.id === id).phase, 'dissolve');
   world.update(10, 10);
   state = encounters.sync(createCombat({ x: 168, z: 168 }));
@@ -248,7 +248,12 @@ const fixture = (solids = []) => {
   const revisit = encounters.tick(start, { attack: true }, true, 'garden');
   assert.ok(revisit.state.enemies.every((bug) => bug.id !== target.id), 'KO does not reopen the defeated slot');
   assert.deepEqual([...lethal.events, ...ko.events, ...revisit.events].filter((event) => event.type === 'xp'),
-    [{ type: 'xp', enemyId: target.id, xp: 2 }]);
+    [{ type: 'xp', enemyId: target.id, xp: 2, cleared: false }], 'a clearing with a live bug left is not cleared');
+
+  // The lethal hit and the knock-out in one tick: the clearing is judged on the bugs of that tick, before the knock-out returns none.
+  const both = createEncounters(world).tick({ ...ready, enemies: ready.enemies.map((bug) => bug.id === attacker.id ? { ...bug, ticks: 1 } : bug) }, { attack: true }, false, 'garden');
+  assert.deepEqual([both.respawnBench, both.state.enemies, both.events.filter((event) => event.type === 'xp' || event.type === 'ko')],
+    ['garden', [], [{ type: 'xp', enemyId: target.id, xp: 2, cleared: false }, { type: 'ko' }]], 'a kill in the tick of a knock-out does not clear a clearing whose other bug lives');
 }
 
 {

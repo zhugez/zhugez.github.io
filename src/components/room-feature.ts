@@ -108,9 +108,10 @@ export type FeatureFactory = (ctx: RoomContext) => RoomFeature;
  * step: once per drawn frame in play mode, before the room reads the position. (vx, vz) is the velocity the visitor asks for and speed the pace of a route; facing is read and written.
  * Null where the room moves the character itself; otherwise the feature has moved it, and the answer is whether it walks.
  * key: a key went down that the room has no use for; control: a button, link or field has the focus. True when the feature took the key. pause: input was let go of; nothing queued may act later.
+ * modal: a panel of the feature lies over the play. The room uses no target and starts no walk until it is closed; the controls of the panel and Esc work as ever.
  */
 export type PlayFeature = {
-  enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; back?(): boolean; dispose(): void;
+  enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; back?(): boolean; modal?(): boolean; dispose(): void;
   step?(dt: number, vx: number, vz: number, speed: number, facing: { x: number; y: number }): boolean | null;
   key?(code: string, repeat: boolean, control: boolean): boolean;
   pause?(): void;
@@ -132,6 +133,7 @@ export function lazyFeature<T extends PlayFeature>() {
     },
     frame: (info: FrameInfo) => feature?.frame?.(info) ?? false,
     back: () => feature?.back?.() ?? false,
+    modal: () => feature?.modal?.() ?? false,
     step: (...args: Parameters<NonNullable<PlayFeature['step']>>) => feature?.step?.(...args) ?? null,
     key: (...args: Parameters<NonNullable<PlayFeature['key']>>) => feature?.key?.(...args) ?? false,
     pause: () => feature?.pause?.(),
