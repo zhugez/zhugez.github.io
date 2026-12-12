@@ -47,6 +47,15 @@ try {
   assert.equal(evaluate(`[...document.body.children].every(e=>e.classList.contains('room-stage')||e.inert)`), true, 'page behind the game is inert');
   assert.equal(evaluate(`getComputedStyle(document.documentElement).overflow`), 'hidden');
 
+  // Aim down the open aisle before keyboard movement changes the camera position.
+  run('set', 'viewport', '1440', '960');
+  const beforeClick = position();
+  const point = [720, 860];
+  evaluate(`(()=>{const c=document.querySelector('body>.room-stage>canvas'),o={clientX:${point[0]},clientY:${point[1]},bubbles:true,pointerId:1,pointerType:'mouse',button:0};c.dispatchEvent(new PointerEvent('pointermove',o));c.dispatchEvent(new PointerEvent('pointerdown',o));c.dispatchEvent(new PointerEvent('pointerup',o));c.dispatchEvent(new MouseEvent('click',o));})()`);
+  until(() => Math.hypot(position()[0] - beforeClick[0], position()[1] - beforeClick[1]) > 0.2, 60, 'clicking the canvas floor walks the character there');
+
+  until(() => evaluate(`document.querySelector('[data-stop-route]').hidden`), 60, 'the click route ends before keyboard movement');
+
   const start = position();
   key('keydown', 'KeyW');
   until(() => Math.hypot(position()[0] - start[0], position()[1] - start[1]) > 0.15, 30, 'W must move the character');
@@ -66,13 +75,6 @@ try {
   key('keyup', 'KeyA');
   const [x, z] = position();
   assert.ok(Math.abs(x) < 3 && Math.abs(z) < 2, `character stays inside the room: ${x},${z}`);
-
-  // clicking the 3D floor on the canvas must walk the character there.
-  run('set', 'viewport', '1440', '960');
-  const beforeClick = position();
-  const point = [400, 860];
-  evaluate(`(()=>{const c=document.querySelector('body>.room-stage>canvas'),o={clientX:${point[0]},clientY:${point[1]},bubbles:true,pointerId:1,pointerType:'mouse',button:0};c.dispatchEvent(new PointerEvent('pointermove',o));c.dispatchEvent(new PointerEvent('pointerdown',o));c.dispatchEvent(new PointerEvent('pointerup',o));c.dispatchEvent(new MouseEvent('click',o));})()`);
-  until(() => Math.hypot(position()[0] - beforeClick[0], position()[1] - beforeClick[1]) > 0.2, 60, 'clicking the canvas floor walks the character there');
 
   const zoom = Number(room('roomZoom') || 2.4);
   run('click', '.room-hud-actions [data-zoom="1"]');
@@ -123,11 +125,16 @@ try {
   until(() => room('roomSeat') === 'Sofa' && room('roomActivity') === 'tv', 90, 'walking to the sofa sits down and frames the TV');
   assert.equal(room('roomTv'), 'on', 'sitting on the sofa turns the TV on');
   assert.equal(evaluate(`document.querySelector('.room-seat').hidden`), false, 'seat controls are shown');
+  const tvView = () => evaluate(`document.querySelector('.room-tv').dataset.view`);
+  assert.equal(tvView(), 'watch');
   run('press', 'Escape');
-  assert.equal(room('roomActivity'), '', 'first Escape leaves the TV view');
+  assert.equal(tvView(), 'home', 'Escape from a video returns to the TV home screen');
+  assert.equal(room('roomActivity'), 'tv');
+  run('press', 'Escape');
+  assert.equal(room('roomActivity'), '', 'Escape from TV home leaves the TV view');
   assert.equal(room('roomSeat'), 'Sofa', 'still seated after leaving the TV view');
   run('press', 'Escape');
-  assert.equal(room('roomSeat'), '', 'second Escape stands up');
+  assert.equal(room('roomSeat'), '', 'Escape from the seat stands up');
   assert.equal(room('roomMode'), 'play');
 
   goTo('LG 24GS60F-B');

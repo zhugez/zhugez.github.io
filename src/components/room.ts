@@ -1058,7 +1058,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const reachX = px + facing.x * 0.3, reachZ = pz + facing.y * 0.3;
       let bestScore = Infinity;
       for (const target of targets) {
-        if (!target.label || !here(target)) continue;
+        if (!target.label || !here(target) || !nav.canApproach(target.rect)) continue;
         const d = rectDistance(reachX, reachZ, target.rect);
         const score = d + 0.1 * Math.sqrt((target.rect.x1 - target.rect.x0) * (target.rect.z1 - target.rect.z0));
         if (d < REACH && score < bestScore) { bestScore = score; best = target; }

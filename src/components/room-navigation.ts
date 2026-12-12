@@ -71,6 +71,12 @@ export function createNavigation() {
     return moved;
   }
 
+  // A wall-mounted object can be closer from the lawn than from inside. Only the front is open.
+  function canApproach(rect: Rect, px = x, pz = z) {
+    return !!land || (px >= ROOM.x0 && px <= ROOM.x1 && pz >= ROOM.z0)
+      || !inside((rect.x0 + rect.x1) / 2, (rect.z0 + rect.z1) / 2, SLAB);
+  }
+
   /** Plans a route to the first goal with a way to it. False when there is none; the old route stays. */
   function routeTo(goals: Goal[], here: boolean) {
     for (const goal of goals) {
@@ -135,6 +141,7 @@ export function createNavigation() {
       return [(wx - x) / d, (wz - z) / d, Math.min(limit, d)];
     },
 
+    canApproach,
     /** seat: where to stand at the target. On the island a spot near it will do; on the mainland the walk ends on it, or without one on the middle of rect. */
     routeToTarget(rect: Rect, seat?: { x: number; z: number }) {
       if (land) {
@@ -144,7 +151,7 @@ export function createNavigation() {
       return routeTo([
         ...(seat ? [0.5, 0.65, 0.85].map((reach) => near(seat.x, seat.z, reach)) : []),
         ...[RADIUS + 0.14, REACH, REACH + 0.25, REACH + 0.65].map((reach): Goal => (cx, cz) => rectDistance(cx, cz, rect) < reach),
-      ], true);
+      ].map((goal) => (cx, cz) => canApproach(rect, cx, cz) && goal(cx, cz)), true);
     },
     routeToPoint(px: number, pz: number) {
       return land ? hop([px, pz], true) : routeTo([near(px, pz, 0.08), near(px, pz, 0.4)], false);

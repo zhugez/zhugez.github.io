@@ -37,10 +37,10 @@ const overlaps = `((a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bott
 try {
   run('open');
   run('network', 'route', '**/media/vinyl/lyrics/A1.lrc', '--body', fixture);
-  run('open', url);
   run('set', 'viewport', '1440', '960');
   run('set', 'media', 'dark');
   run('open', url);
+  until(() => room('roomState') === 'ready', 120, 'room loads');
   until(() => evaluate(`!document.querySelector('.boot')`), 30, 'page boots');
   evaluate(`(()=>{const audio=new Audio('/media/vinyl/adele-30-a.m4a');window.__nativeAutoplay='pending';audio.play().then(()=>{audio.pause();return 'played'},error=>error.name).then(result=>window.__nativeAutoplay=result)})()`);
   until(() => evaluate(`window.__nativeAutoplay`) !== 'pending', 10, 'native autoplay probe resolves');
@@ -50,7 +50,6 @@ try {
   assert.equal(evaluate(`document.querySelectorAll('audio[src*="soft-static"]').length`), 0, 'Soft Static audio is gone');
   assert.equal(evaluate(`!!document.querySelector('.room-play')`), false, 'Soft Static play button is gone');
   assert.equal(evaluate(`document.querySelector('.music-badge').hidden`), true, 'badge stays hidden until a record is on the deck');
-  until(() => room('roomState') === 'ready', 120, 'room loads');
   run('click', '.room-enter');
   until(() => room('roomMode') === 'play', 20, 'explore mode opens');
 
@@ -60,8 +59,20 @@ try {
   until(() => /No record on the platter/.test(evaluate(`document.querySelector('.room-card').textContent`)), 10, 'empty deck says there is no record');
   assert.equal(room('roomVinyl'), '');
 
+  evaluate(`(() => {
+    const studio = document.querySelector('.room');
+    const [startX, startZ] = studio.dataset.roomPlayer.split(',').map(Number);
+    window.lpWalk = 0;
+    window.lpObserver = new MutationObserver(() => {
+      const [x, z] = studio.dataset.roomPlayer.split(',').map(Number);
+      window.lpWalk = Math.max(window.lpWalk, Math.hypot(x - startX, z - startZ));
+    });
+    window.lpObserver.observe(studio, { attributeFilter: ['data-room-player'] });
+  })()`);
   goto('Adele · 30 · LP 1');
   until(() => room('roomVinyl') === 'A playing' || evaluate(`document.querySelector('.deck-hud-status')?.textContent`) === 'Tap Play to allow audio', 150, 'LP 1 reaches playback or an explicit autoplay prompt');
+  const lpWalk = evaluate('window.lpObserver.disconnect(); window.lpWalk');
+  assert.ok(Number.isFinite(lpWalk) && lpWalk < 1, `LP 1 pickup must stay within 1 m of the deck position, got ${lpWalk} m`);
   if (room('roomVinyl') !== 'A playing') {
     assert.equal(evaluate(`window.__lastPlayError`), 'NotAllowedError', 'only native autoplay denial permits an explicit retry in setup');
     run('click', '.deck-hud [data-deck="play"]');
@@ -112,7 +123,13 @@ try {
   until(() => room("roomVinyl") === "A playing", 30, "a new selection recovers after the old buffered request aborts");
   assert.notEqual(evaluate(`document.querySelector(".deck-hud-status").textContent`), "Tap Play to allow audio", "an old AbortError cannot block the new selection");
   assert.equal(evaluate(`[...document.querySelectorAll('.deck-hud button')].every(b=>(b.getAttribute('aria-label')||b.textContent).trim()&&(!b.querySelector('svg')||b.querySelector('svg').getAttribute('aria-hidden')==='true'))`), true, 'each HUD button has an accessible name and a drawn icon');
-  assert.equal(evaluate(`document.querySelector('.deck-hud-more').hidden`), true, 'the mechanical controls are closed by default');
+  const moreButton = 'button[data-deck="more"]';
+  const controlsOpen = open => evaluate(`document.querySelector('.deck-hud-more').hidden === ${!open} && document.querySelector('${moreButton}').getAttribute('aria-expanded') === '${open}'`);
+  assert.ok(controlsOpen(true), 'the player opens with all deck controls visible');
+  run('click', moreButton);
+  until(() => controlsOpen(false), 5, 'the More button collapses the deck controls');
+  run('click', moreButton);
+  until(() => controlsOpen(true), 5, 'the More button restores the deck controls');
   evaluate(`(h=>{h.dataset.probe='1';const b=h.querySelector('[data-deck="play"]');b.dataset.probe='1';b.focus();return 1})(document.querySelector('.deck-hud'))`);
   assert.equal(hudKept('Pause'), true, 'the play control of the HUD takes focus');
   let was = { runs: deck().runs, reaches: reaches() };

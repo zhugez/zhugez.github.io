@@ -646,6 +646,7 @@ const EAST = Math.PI / 2, turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), 
   a.fight.press('attack');
   a.run();
   assert.ok(a.player.swingId === 1 && turn(a.player.facing, Math.PI) < 1e-9, 'One just inside it turns the swing');
+  assert.deepEqual(a.seen.gestures, ['press', 'press', 'press'], 'The first swing after each crossing triggers its own gesture');
   // A bug that dissolves is no aim. The swing after the lethal one begins in the last tick of the dissolve.
   a.put(88, 89.75);
   for (let swings = 0; a.bug(1).hp > 0; swings++) {

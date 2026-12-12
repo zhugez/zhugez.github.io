@@ -44,7 +44,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
   let state: CombatState | null = null;
   // suspended: the play was paused and no frame has run since. That frame runs no tick either, so the time of a pause is never caught up.
   // closed: a frame found the play paused and let go of what was held. A key after that is a new one.
-  let acc = 0, attack = false, dodge = false, suspended = true, closed = false, walking = false, swing = 0, light: boolean | undefined;
+  let acc = 0, attack = false, dodge = false, suspended = true, closed = false, walking = false, light: boolean | undefined;
   /** The events of every tick since the last drawn frame, for the view. */
   const drawn: EncounterEvent[] = [];
 
@@ -108,11 +108,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     // The labels take the point of the hit now: a knock-out moves the player before the frame is drawn.
     view.tickHitLabels(player, result.events);
     drawn.push(...result.events);
-    // The rig follows the simulation: one gesture for each swing that began. A fresh combat state counts its swings from zero again.
-    if (player.swingId !== swing) {
-      swing = player.swingId;
-      if (swing) ctx.gesture('press');
-    }
+    if (player.swingId > was.swingId) ctx.gesture('press');
 
     const news: string[] = [];
     let xp = 0;

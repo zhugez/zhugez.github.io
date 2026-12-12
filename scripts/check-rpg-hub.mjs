@@ -216,6 +216,12 @@ assert.ok(!nav.routing && rectDistance(nav.x, nav.z, bench) < REACH && !blocked(
 assert.ok(nav.routeToTarget(bench) && !nav.routing, 'At the bench there is nothing left to walk');
 assert.equal(nav.routeToPoint(-3.15, 4.15), false, 'There is no route into the pond');
 
+const lp = { x0: 3.24, x1: 3.25, z0: 0.55, z1: 0.85 };
+assert.ok(nav.warp(3.66, 0.7) && rectDistance(nav.x, nav.z, lp) < REACH && !nav.canApproach(lp), 'The right wall blocks the LP prompt on the lawn');
+assert.ok(nav.routeToTarget(lp) && nav.routing, 'Picking the LP from outside requires a walk');
+walk();
+assert.ok(!nav.routing && nav.height() === FLOOR && nav.canApproach(lp) && rectDistance(nav.x, nav.z, lp) < REACH, 'The walk ends inside at the record ledge');
+
 const down = { x: 0, y: -1, z: 0 };
 assert.deepEqual(nav.pick({ x: 1, y: 5, z: 0 }, down), [1, 0], 'A click on the slab lands on the floor');
 assert.deepEqual(nav.pick({ x: 1, y: 5, z: 4 }, down), [1, 4], 'A click past the slab lands on the lawn');
