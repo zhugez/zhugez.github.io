@@ -107,6 +107,15 @@ export function createMainland(ctx: Context, opts: Options) {
     return true;
   }
 
+  /** Puts the character at a bench of the mainland it stands on already: where it comes to after a knock-out. A walk ends there. False, with the character where it was, when the bench will not take it. */
+  function warp(bench: LandmarkId) {
+    const spot = landmark(bench).bench, from = { ...at };
+    follow(spot.x, spot.z);
+    if (!active || !ctx.travel(surface, spot.x, -spot.z)) { follow(from.x, from.z); return false; }
+    view.sync(world.chunks, spot.x, spot.z, world.chunks.size);
+    return true;
+  }
+
   /** Back to the island at spot, or at the room spawn when spot is taken. Everything of the studio is as it was before the character stands there. */
   function leave(spot: readonly [number, number] = opts.island) {
     if (!active) return;
@@ -154,7 +163,10 @@ export function createMainland(ctx: Context, opts: Options) {
     /** For the checks: the surface, the generated land and what is drawn of it. */
     surface, world, view, targets,
     cross,
+    warp,
     leave,
+    /** The fixed tick (fight.ts) moves the character without surface.step: it reports each new position here, in World coordinates, so the window is loaded before the next tick. */
+    follow,
     /** Once per drawn frame. True while a chunk still waits to be drawn. */
     frame() {
       if (!active) return false;

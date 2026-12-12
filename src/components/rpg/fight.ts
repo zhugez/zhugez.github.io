@@ -1,0 +1,212 @@
+// The .ts extensions let node load this module for scripts/check-rpg-fight.mjs.
+import type { RoomContext } from '../room-feature.ts';
+import { TICK, createCombat, type CombatState } from './combat.ts';
+import { HIT_LABEL_LIFETIME, createCombatView } from './combat-view.ts';
+import { advance, createEncounters, type EncounterEvent } from './encounters.ts';
+import type { createMainland } from './mainland.ts';
+import { maxHp, type BenchId, type Save } from './progress.ts';
+import { levelOf } from './quests.ts';
+import { LANDMARKS } from './world.ts';
+
+/** How far a swing from a standstill looks for a bug to turn to: the reach of the swing plus about a step. */
+export const AIM_REACH = 1.4;
+/** Soft aim: the facing toward the nearest live bug within AIM_REACH, else the facing the player already has. */
+export function softAim(state: CombatState, facing: number) {
+  let best = AIM_REACH, aim = facing;
+  for (const bug of state.enemies) {
+    const d = bug.hp > 0 ? Math.hypot(bug.x - state.player.x, bug.z - state.player.z) : Infinity;
+    if (d < best && d > 1e-6) { best = d; aim = Math.atan2(bug.x - state.player.x, bug.z - state.player.z); }
+  }
+  return aim;
+}
+
+type Context = Pick<RoomContext, 'scene' | 'accent' | 'nav' | 'isLight' | 'still' | 'start' | 'gesture' | 'arrive' | 'hideCard' | 'clearInput'>;
+type Options = {
+  save(): Save;
+  /** Adds XP to the save: one transition, one write. */
+  xp(amount: number): void;
+  /** True while nothing stands between the visitor and the play: the stage has the focus, the tab is in sight, and no help, journal or card is open. */
+  open(): boolean;
+  /** For the live region: low HP, a cleared clearing, a new level and a knock-out. Never a single hit. */
+  say(text: string): void;
+  /** Where the character stands on the island after a knock-out while the garden bench is the saved one. */
+  garden: readonly [number, number];
+};
+
+/**
+ * The optional encounters of the mainland on the one clock of the play: ticks of 1/30 s, at most three per drawn frame.
+ * On the mainland a tick is the only thing that moves the character: it sweeps the walk, the leg of a route or the dodge through the encounter, commits the end point to the navigation, and has the room use the target of a route that ends.
+ * World counts z away from the camera and the scene toward it (mainland.ts), so every point and direction is mirrored here on its way in and out.
+ */
+export function createFight(ctx: Context, mainland: ReturnType<typeof createMainland>, opts: Options) {
+  const encounters = createEncounters(mainland.world), view = createCombatView(ctx.accent), { nav } = ctx;
+  // The session outlives a crossing back: HP and cleared clearings are as the visitor left them. Null before the first crossing.
+  let state: CombatState | null = null;
+  // suspended: the play was paused and no frame has run since. That frame runs no tick either, so the time of a pause is never caught up.
+  let acc = 0, attack = false, dodge = false, suspended = true, walking = false, swing = 0, light: boolean | undefined;
+  /** The events of every tick since the last drawn frame, for the view. */
+  const drawn: EncounterEvent[] = [];
+
+  function pause() {
+    acc = 0;
+    attack = dodge = walking = false;
+    suspended = true;
+  }
+
+  /** Puts the combat player on a World point, at rest and with the HP it had. */
+  function place(x: number, z: number) {
+    const max = maxHp(opts.save().xp), fresh = createCombat({ x, z, maxHp: max }, [], state?.seed ?? opts.save().seed);
+    state = encounters.sync({ ...fresh, player: { ...fresh.player, hp: Math.min(max, state?.player.hp ?? max) } });
+  }
+
+  /** After a knock-out: to the bench that was saved last, with the full HP the encounter gave back. It is no rest: nothing is saved and no clearing fills again. Returns the news of it. */
+  function respawn(bench: BenchId) {
+    pause();
+    const home = LANDMARKS.find(({ id }) => id === bench), there = !!home && mainland.warp(home.id);
+    if (there) place(home.bench.x, home.bench.z);
+    else mainland.leave(opts.garden);
+    const name = there ? bench[0].toUpperCase() + bench.slice(1) : 'Garden', { hp, maxHp: max } = state!.player;
+    return `Knocked out · back at the ${name} bench · HP ${hp}/${max}`;
+  }
+
+  function tick(vx: number, vz: number, speed: number, facing: { x: number; y: number }) {
+    const save = opts.save(), max = maxHp(save.xp), was = state!.player;
+    // A level gained raises the most HP before the next tick, not the HP the character has now.
+    if (was.maxHp !== max) state = { ...state!, player: { ...was, maxHp: max } };
+    let walk: { x: number; z: number } | undefined, arrived = false;
+    if (vx || vz) {
+      nav.cancel();
+      walk = { x: vx * TICK, z: -vz * TICK };
+    } else if (nav.routing) {
+      // The leg is asked for once per tick. Only the one that takes the last waypoint ends the route: a search that still runs and a waypoint on the way do not.
+      const leg = nav.leg(speed * TICK);
+      if (leg) walk = { x: leg[0] * leg[2], z: -leg[1] * leg[2] };
+      else arrived = !nav.routing;
+    }
+    const held = walk ? undefined : Math.atan2(facing.x, -facing.y), aim = attack && !walk ? softAim(state!, held!) : held;
+    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge }, save.peaceful, save.bench);
+    attack = dodge = false;
+    state = result.state;
+    const { player } = state;
+    // Every sweep the player tried is committed, also one that went nowhere: that is how a blocked route ends. An idle tick commits nothing.
+    if (walk || was.dodgeTicks > 0 || result.events.some((event) => event.type === 'dodge')) {
+      walking = nav.commit(player.x, -player.z);
+      mainland.follow(player.x, player.z);
+    } else walking = false;
+    facing.x = Math.sin(player.facing);
+    facing.y = -Math.cos(player.facing);
+    // The labels take the point of the hit now: a knock-out moves the player before the frame is drawn.
+    view.tickHitLabels(player, result.events);
+    drawn.push(...result.events);
+    // The rig follows the simulation: one gesture for each swing that began. A fresh combat state counts its swings from zero again.
+    if (player.swingId !== swing) {
+      swing = player.swingId;
+      if (swing) ctx.gesture('press');
+    }
+
+    const news: string[] = [];
+    let xp = 0;
+    for (const event of result.events) {
+      if (event.type === 'low-hp') news.push(`Low HP · ${event.hp} of ${max} left`);
+      if (event.type !== 'xp') continue;
+      xp += event.xp;
+      // A clearing is the bugs of one chunk: the id of a bug without its slot number. Its last bug is paid for at the hit that fells it, so that is when the clearing is cleared.
+      const clearing = event.enemyId.slice(0, event.enemyId.lastIndexOf(':') + 1);
+      if (!news.includes('Clearing cleared') && !state.enemies.some((bug) => bug.hp > 0 && bug.id.startsWith(clearing))) news.push('Clearing cleared');
+    }
+    if (xp) {
+      const level = levelOf(save.xp);
+      opts.xp(xp);
+      const after = opts.save().xp;
+      if (levelOf(after) > level) news.push(`Level ${levelOf(after)} · max HP ${maxHp(after)}`);
+    }
+    if (result.respawnBench) news.push(respawn(result.respawnBench));
+    if (news.length) opts.say(news.join(' · '));
+    // A knock-out comes before an arrival: the target of the route is not used from the bench.
+    if (arrived && !result.respawnBench) ctx.arrive();
+  }
+
+  /** One press of attack or dodge, from a key or a button. It acts once, on the next tick. A press while the play is paused is dropped by the frame it asks for: step() finds the pause and clears it. */
+  function press(action: 'attack' | 'dodge') {
+    if (!mainland.active) return;
+    ctx.hideCard();
+    if (action === 'attack') attack = true;
+    else dodge = true;
+    ctx.start();
+  }
+
+  return {
+    press, pause,
+    /** For the HUD: the combat on the mainland, null on the island. */
+    get state() { return mainland.active ? state : null; },
+    get suspended() { return suspended; },
+    /** For the checks. */
+    view,
+
+    /** The fight follows the crossing: it begins where the character lands, and its view leaves the scene on the way back. */
+    zone(on: boolean) {
+      pause();
+      drawn.length = 0;
+      view.clearHitLabels();
+      if (!on) { view.group.removeFromParent(); return; }
+      place(nav.x, -nav.z);
+      // Straight into the scene, next to the mirrored view of the land: the combat view mirrors its points itself.
+      ctx.scene.add(view.group);
+    },
+
+    /** A rest at a bench: full HP, and the cleared clearings fill again. */
+    rest() {
+      if (!state) return;
+      state = encounters.rest({ ...state, player: { ...state.player, maxHp: maxHp(opts.save().xp) } });
+      if (mainland.active) state = encounters.sync(state);
+    },
+
+    /** J attacks and K dodges, on the mainland and while no control has the focus. True when the key was taken; a repeat is taken and does nothing. */
+    key(code: string, repeat: boolean, control: boolean) {
+      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : null;
+      if (!action || control || !mainland.active) return false;
+      if (!repeat) press(action);
+      return true;
+    },
+
+    /**
+     * Once per drawn frame, before the room reads the position: the ticks of this frame. (vx, vz) is the velocity the visitor asks for and speed the pace of a route, in the scene; facing is read while the character stands and written.
+     * Null on the island, where the room moves the character itself. Otherwise whether the character walks.
+     */
+    step(dt: number, vx: number, vz: number, speed: number, facing: { x: number; y: number }) {
+      if (!mainland.active || !state) return null;
+      // Walking closes a card, as it does once the character has left its target: on the mainland an open card pauses the play.
+      if (vx || vz) ctx.hideCard();
+      if (!opts.open()) {
+        // Held keys go when the pause begins, and again at each key that comes in during it: its key-up may never arrive while a panel has the focus.
+        if (!suspended || vx || vz) ctx.clearInput();
+        pause();
+        return false;
+      }
+      const { acc: left, ticks } = suspended ? { acc: 0, ticks: 0 } : advance(acc, dt);
+      acc = left;
+      suspended = false;
+      for (let i = 0; i < ticks; i++) {
+        // The tick before may have ended in a knock-out or crossed back to the island, which both pause, or opened a card.
+        if (i && (suspended || !opts.open())) { pause(); break; }
+        tick(vx, vz, speed, facing);
+      }
+      return walking;
+    },
+
+    /** Once per drawn frame, after its ticks: draws the fight. True while something of it still moves or waits. */
+    frame() {
+      if (!mainland.active || !state) return false;
+      if (light !== ctx.isLight()) view.theme(light = ctx.isLight());
+      view.frame(state, drawn, ctx.still());
+      drawn.length = 0;
+      const { player, enemies } = state;
+      return !suspended && (attack || dodge || player.attackCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
+        || enemies.some((bug) => bug.phase !== 'idle') || view.hitLabels.some((label) => label.age < HIT_LABEL_LIFETIME));
+    },
+
+    dispose() {
+      view.dispose();
+    },
+  };
+}

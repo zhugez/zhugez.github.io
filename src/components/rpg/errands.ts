@@ -78,10 +78,12 @@ export function journalOf(state: QuestState) {
 }
 
 function release(object: THREE.Object3D) {
-  const textures = new Set<THREE.Texture>();
+  // A skeleton is shared by the skinned meshes of a mascot: its bone texture is released once.
+  const textures = new Set<THREE.Texture>(), skeletons = new Set<THREE.Skeleton>();
   object.removeFromParent();
   object.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
+    if (node instanceof THREE.SkinnedMesh) skeletons.add(node.skeleton);
     node.geometry.dispose();
     for (const material of [node.material].flat() as THREE.Material[]) {
       for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
@@ -89,6 +91,7 @@ function release(object: THREE.Object3D) {
     }
   });
   textures.forEach((texture) => texture.dispose());
+  skeletons.forEach((skeleton) => skeleton.dispose());
 }
 
 /**
@@ -118,18 +121,21 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
   type Npc = (typeof npcs)[number];
 
   // resident: the mascot whose model is here or on its way. loading: a request is out; no other starts before it ends.
-  let resident: Npc | null = null, model: THREE.Object3D | null = null, loading = false;
+  // queued: the nearest mascot waits for that request to end; the room is woken then, so hers starts without a frame from elsewhere.
+  let resident: Npc | null = null, model: THREE.Object3D | null = null, loading = false, queued = false;
   let pivots: Record<string, THREE.Object3D | undefined> = {};
   function dismiss() {
     if (model) release(model);
     if (resident) resident.standIn.visible = true;
     model = resident = null;
+    pivots = {};
+    queued = false;
   }
   /** Gives npc her model: one model and one request at most. A load that ends after its mascot was dismissed is thrown away, and only then is the next one asked for. */
   function attend(npc: Npc) {
     if (npc === resident) return;
     dismiss();
-    if (loading) return;
+    if (loading) { queued = true; return; }
     resident = npc;
     loading = true;
     opts.load(npc.quest.giver).then((object) => {
@@ -144,7 +150,10 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
       model = object;
       ctx.start();
       // A failed load is not asked for again while she stays the nearest: her stand-in serves.
-    }).catch(() => {}).finally(() => { loading = false; });
+    }).catch(() => {}).finally(() => {
+      loading = false;
+      if (queued) ctx.start();
+    });
   }
 
   /** Reports an objective, and returns the news of it for the card: empty unless a step was newly done, so each is said once. */
@@ -221,7 +230,9 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
     frame({ now, animate }: Pick<FrameInfo, 'now' | 'animate'>) {
       const { x, z } = ctx.player.position, off = (at: THREE.Vector3, sign: number) => Math.hypot(at.x - x, at.z * sign - z);
       const near = npcs.find(({ spot }) => off(spot.position, 1) < RANGE);
+      // Out of every range nobody keeps a model, and one still on its way is thrown away when it arrives.
       if (near) attend(near);
+      else dismiss();
       if (!animate) return false;
       const sweep = view.beacon.visible && off(view.beacon.position, -1) < SIGHT;
       if (sweep) view.beacon.rotation.y = now / 2400;

@@ -1,0 +1,506 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import * as THREE from 'three';
+import { BENCH_REST, SIGN_SPOT } from '../src/components/feature-garden.ts';
+import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
+import { TICK, createCombat, tick as combatTick } from '../src/components/rpg/combat.ts';
+import { AIM_REACH, softAim } from '../src/components/rpg/fight.ts';
+import { chunkSpawns } from '../src/components/rpg/encounters.ts';
+import { SAVE_KEY, decode } from '../src/components/rpg/progress.ts';
+import { LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
+
+// A document with just what the RPG layer touches: elements with children, classes, data, listeners and focus. Nothing is laid out or drawn.
+class El {
+  constructor(tag) {
+    Object.assign(this, { tag, children: [], parent: null, dataset: {}, listeners: {}, hidden: false, className: '', textContent: '' });
+    const on = new Set();
+    this.classList = { add: (name) => on.add(name), remove: (name) => on.delete(name), contains: (name) => on.has(name) };
+    this.style = { setProperty: (name, value) => { this.style[name] = value; } };
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (!(node instanceof El)) { this.textContent += node; continue; }
+      node.remove();
+      node.parent = this;
+      this.children.push(node);
+    }
+  }
+  before(node) {
+    node.remove();
+    node.parent = this.parent;
+    this.parent.children.splice(this.parent.children.indexOf(this), 0, node);
+  }
+  remove() {
+    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+  replaceChildren(...nodes) {
+    for (const child of [...this.children]) child.remove();
+    this.append(...nodes);
+  }
+  setAttribute(name, value) { this[name] = value; }
+  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] ?? []).filter((entry) => entry !== listener); }
+  contains(node) { for (; node; node = node.parent) if (node === this) return true; return false; }
+  is(part) { return part[0] === '.' ? this.className.split(' ').includes(part.slice(1)) : part[0] === '[' ? part.slice(6, -1) in this.dataset : part === this.tag; }
+  closest(part) { for (let node = this; node; node = node.parent) if (node.is(part)) return node; return null; }
+  all() { return [this, ...this.children.flatMap((child) => child.all())]; }
+  querySelector(selector) {
+    const [last, ...above] = selector.split(' ').reverse();
+    return this.all().slice(1).find((node) => node.is(last) && above.every((part) => node.parent?.closest(part))) ?? null;
+  }
+  focus() { page.active = this; }
+  /** An event that bubbles, as a click and a change do. */
+  fire(type) { for (let node = this; node; node = node.parent) for (const listener of node.listeners[type] ?? []) listener({ target: this }); }
+  /** Its words and those of everything in it. */
+  get text() { return this.children.map((child) => child.text).join(' ') + this.textContent; }
+}
+class Input extends El {}
+const page = { focus: true, hidden: false, active: null, listeners: {} };
+globalThis.HTMLInputElement = Input;
+globalThis.document = {
+  createElement: (tag) => tag === 'input' ? new Input(tag) : new El(tag),
+  createElementNS: (_, tag) => new El(tag),
+  hasFocus: () => page.focus,
+  get hidden() { return page.hidden; },
+  get activeElement() { return page.active; },
+};
+globalThis.window = { addEventListener: (type, listener) => { (page.listeners[type] ??= []).push(listener); }, removeEventListener: (type, listener) => { page.listeners[type] = page.listeners[type].filter((entry) => entry !== listener); } };
+// No model of a mascot is fetched here: her stand-in serves.
+globalThis.fetch = () => Promise.reject(new Error('offline'));
+const disk = { text: null, writes: 0, getItem: (key) => key === SAVE_KEY ? disk.text : null, setItem: (key, value) => { disk.writes++; if (key === SAVE_KEY) disk.text = value; } };
+globalThis.localStorage = disk;
+const { rpgFeature } = await import('../src/components/feature-rpg.ts');
+
+// The stage of room.ts, as far as the RPG looks into it
+const make = (tag, className, parent) => { const node = new El(tag); node.className = className; parent?.append(node); return node; };
+const stage = make('div', 'room-stage'), hudBar = make('div', 'room-hud', stage), navBar = make('div', 'room-nav', hudBar);
+const help = make('details', 'room-help', navBar), helpKeys = make('dl', 'room-help-keys', help);
+make('button', '', make('div', 'room-hud-actions', hudBar)).dataset.exit = '';
+const card = make('div', 'room-card', stage);
+help.open = false;
+page.active = stage;
+
+// A stand-in for the studio: the real navigation and the real RPG layer. The loop below is the one of room.ts: the step of the feature first, and the island walk when it answers null.
+const PACE = 1.5;
+const nav = createNavigation();
+assert.equal(nav.build([]), true);
+const scene = new THREE.Scene(), studio = new THREE.Group(), player = new THREE.Group(), sign = new THREE.Group();
+sign.name = 'garden_sign';
+scene.add(studio);
+studio.add(player, sign);
+const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 200);
+const log = { arrives: 0, gestures: [], cards: [], starts: 0, clears: 0, legs: 0 };
+const input = { x: 0, z: 0 }, facing = { x: 0, y: 1 };
+let targets = [], routeTarget = null, feature, surface = null, clock = 0;
+const leg = nav.leg;
+nav.leg = (limit) => { log.legs++; return leg(limit); };
+const ctx = {
+  stage, scene, world: studio, player, camera, nav,
+  renderer: { domElement: { clientWidth: 800, clientHeight: 600 } },
+  base: new URL('https://studio.test/'),
+  accent: new THREE.Color('#7d97ec'),
+  works: ['one.webp'],
+  links: [['Portfolio', 'https://shadowforge.vercel.app'], ['Email', 'mailto:hello@example.com']],
+  isLight: () => false,
+  still: () => false,
+  start: () => { log.starts++; },
+  gesture: (name) => { log.gestures.push(name); },
+  addTarget: (target) => targets.push(target),
+  removeTarget: (object) => { targets = targets.filter((target) => target.object !== object); },
+  travel: (land, x, z) => { if (!nav.travel(land, x, z)) return false; surface = land; return true; },
+  spawn: (x, z) => nav.warp(x, z),
+  home: () => nav.home,
+  arrive: () => { if (routeTarget) arrive(routeTarget); },
+  hideCard: () => card.classList.remove('on'),
+  showCard: (label, note) => { log.cards.push(`${label}: ${note}`); card.classList.add('on'); },
+  clearInput: () => { log.clears++; input.x = input.z = 0; feature.pause(); },
+};
+function arrive(target) {
+  routeTarget = null;
+  log.arrives++;
+  ctx.showCard(target.label, target.use() || '');
+}
+const find = (label) => targets.find((target) => target.label === label);
+function walkTo(label) {
+  const target = find(label), box = new THREE.Box3().setFromObject(target.object);
+  ctx.hideCard();
+  assert.ok(nav.routeToTarget({ x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, target.at), `There is a way to ${label}`);
+  routeTarget = target;
+  if (!nav.routing) arrive(target);
+}
+/** One drawn frame. The answer is the one of the step: null on the island, else whether the character walks. */
+function frame(dt = TICK) {
+  const fought = feature.step(dt, input.x * PACE, input.z * PACE, PACE, facing);
+  if (fought === null) {
+    if (input.x || input.z) { nav.cancel(); nav.move(input.x * PACE * dt, input.z * PACE * dt); }
+    else if (nav.routing) {
+      const next = nav.leg(PACE * dt);
+      if (next) nav.move(next[0] * next[2], next[1] * next[2]);
+      if (!nav.routing && routeTarget) arrive(routeTarget);
+    }
+  }
+  player.position.set(nav.x, 0, nav.z);
+  camera.position.set(nav.x, 8, nav.z + 8);
+  camera.lookAt(nav.x, 0, nav.z);
+  camera.updateMatrixWorld();
+  feature.frame({ now: clock += dt * 1000, dt, animate: true });
+  return fought;
+}
+const frames = (count, dt) => { for (let i = 0; i < count; i++) frame(dt); };
+/** Frames of one tick each until done() or the limit. The number of frames it took. */
+function until(done, limit, why) {
+  for (let i = 0; i < limit; i++) { if (done()) return i; frame(); }
+  assert.ok(done(), why);
+  return limit;
+}
+const at = () => [nav.x, nav.z];
+const off = (a, b = at()) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const byClass = (name) => stage.all().find((node) => node.className === name);
+const save = () => decode(disk.text).save;
+const scenePoint = (p) => [p.x, -p.z];
+const arrival = LANDMARKS[0];
+
+// A visit that resumes at the arrival bench, two XP short of level 2, with an errand under way
+const errand = { 'first-print': { status: 'accepted', seen: [] } };
+disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'arrival', xp: 38, quests: errand, records: [], peaceful: false });
+feature = rpgFeature(ctx);
+const hud = byClass('room-rpg-fight'), hp = () => byClass('room-rpg-hp').children[0].textContent, incoming = byClass('room-rpg-incoming'), said = byClass('room-rpg-say');
+const actions = byClass('room-rpg-actions'), [attackButton, dodgeButton] = actions.children, hits = byClass('room-rpg-hits');
+const journal = byClass('room-journal'), journalButton = stage.all().find((node) => 'journal' in node.dataset);
+assert.deepEqual(helpKeys.children.map((row) => row.text), ['Pulse attack J on the mainland', 'Dodge K on the mainland'], 'The help lists J and K');
+assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Pulse attack', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
+assert.ok(said.role === 'status' && !hits.contains(said) && hits['aria-hidden'] === 'true' && hits.children.length === 8, 'Only the news is a live region: the −1 labels are a pool for the eye, outside it');
+
+// On the island: no fight, no keys, no HUD
+frame();
+assert.deepEqual([frame(), feature.key('KeyJ', false, false), feature.key('KeyK', false, false), hud.hidden, actions.hidden, hits.hidden], [null, false, false, true, true, true], 'On the island the room moves the character, J and K are not taken, and nothing of the fight shows');
+attackButton.fire('click');
+frames(5);
+assert.deepEqual(log.gestures, [], 'A press on the island does nothing');
+
+// The crossing: the HUD comes with it
+feature.enter();
+assert.ok(nav.away && off(scenePoint(arrival.bench)) < 1e-9, 'The visit resumes at the arrival bench');
+const toward = scenePoint({ x: arrival.entrance.x - arrival.bench.x, z: arrival.entrance.z - arrival.bench.z }), span = Math.hypot(...toward);
+let from = at();
+[input.x, input.z] = [toward[0] / span, toward[1] / span];
+assert.deepEqual([frame(1), off(from)], [false, 0], 'The first frame of the play runs no tick: there is nothing to catch up');
+assert.deepEqual([hud.hidden, actions.hidden, hp(), incoming.hidden, said.textContent, byClass('room-rpg-hp').children[1].style['--hp']], [false, false, 'HP 6/6', true, '', '1'], 'On the mainland the HP shows as text and as a bar, and the buttons are there');
+assert.ok(scene.getObjectByName('rpg_combat'), 'The view of the fight is in the scene');
+
+// The fixed tick is the one writer of the position: 1/30 s, no tick for less, at most three for a long frame
+assert.equal(frame(TICK / 2), false, 'Half a tick of time is no tick');
+assert.equal(off(from), 0);
+assert.equal(frame(TICK / 2), true, 'and the second half makes one');
+assert.ok(Math.abs(off(from) - PACE * TICK) < 1e-9, 'One tick walks 1/30 s of the pace');
+frames(9);
+assert.ok(Math.abs(off(from) - 10 * PACE * TICK) < 1e-9 && Math.abs(facing.x - input.x) < 1e-9 && Math.abs(facing.y - input.z) < 1e-9, 'Ten ticks walk a third of a second, and the character faces the way it walks');
+from = at();
+frame(1);
+assert.ok(Math.abs(off(from) - 3 * PACE * TICK) < 1e-9, 'A frame that took a second is three ticks, not thirty');
+input.x = input.z = 0;
+from = at();
+frames(5);
+assert.deepEqual([off(from), frame()], [0, false], 'With no input the character stands');
+
+// Suspension: nothing ticks while the visitor is elsewhere, what was held or pressed is dropped, and no time is caught up
+walkTo('Gallery');
+until(() => off(from) > 0.5, 200, 'The walk to the gallery begins');
+const pauses = {
+  'the window loses the focus': (on) => { page.focus = !on; },
+  'the tab is hidden': (on) => { page.hidden = on; },
+  'the focus is outside the stage': (on) => { page.active = on ? null : stage; },
+  'the help is open': (on) => { help.open = on; },
+  'the journal is open': (on) => { if (on) journalButton.fire('click'); else assert.equal(feature.back(), true, 'Esc closes the journal'); },
+  'a card is open': (on) => { if (on) ctx.showCard('Card', 'text'); else ctx.hideCard(); },
+};
+for (const [name, set] of Object.entries(pauses)) {
+  // A card is closed by walking and by a press, so it pauses only a visitor who does neither.
+  const held = name === 'a card is open' ? 0 : 1;
+  frames(3);
+  from = at();
+  const before = { ...log, gestures: log.gestures.length };
+  input.x = held;
+  set(true);
+  assert.equal(frame(0.5), false, `While ${name} the character does not walk`);
+  if (held) assert.deepEqual([input.x, log.clears > before.clears], [0, true], `While ${name} what was held is let go of`);
+  if (held) attackButton.fire('click');
+  frames(5, 0.5);
+  input.x = held;
+  frame();
+  assert.deepEqual([off(from), nav.routing, input.x, log.legs, log.arrives], [0, true, 0, before.legs, before.arrives], `While ${name} no tick runs: the route waits, and a key that comes in is let go of again`);
+  set(false);
+  frame(2);
+  assert.equal(off(from), 0, `After ${name} the first frame catches nothing up`);
+  // Three frames: the tick that takes a waypoint walks nowhere.
+  frames(3);
+  assert.ok(off(from) > 0 && off(from) <= 3 * PACE * TICK + 1e-9 && log.legs === before.legs + 3, `After ${name} the walk goes on, one tick for one frame`);
+  frames(20);
+  assert.equal(log.gestures.length, before.gestures, `A press while ${name} is dropped, not kept for later`);
+}
+assert.ok(page.active === journalButton && stage.contains(journalButton), 'Closing the journal gives the focus back to its button');
+// A press closes a card and counts: the visitor asked for the fight, not for the card
+ctx.showCard('Card', 'text');
+frames(3);
+assert.equal(feature.key('KeyJ', false, false), true, 'J is taken on the mainland');
+assert.equal(card.classList.contains('on'), false, 'J closes the card');
+frames(3);
+assert.deepEqual(log.gestures, ['press'], 'and swings: the rig makes its gesture once');
+assert.equal(scene.getObjectByName('rpg_swing').visible, true, 'The pulse ring of the swing is drawn');
+frames(20);
+for (const [code, repeat, control, why] of [['KeyJ', true, false, 'A key that repeats is taken and does nothing'], ['KeyJ', false, true, 'With a control in focus J is left to it'], ['KeyK', false, true, 'and K too'], ['KeyL', false, false, 'Another key is not taken']]) {
+  from = at();
+  nav.cancel();
+  assert.equal(feature.key(code, repeat, control), repeat, why);
+  frames(20);
+  assert.deepEqual([log.gestures.length, off(from)], [1, 0], why);
+}
+// K dodges: the tick moves the character with no input, and the room hears that it walks
+from = at();
+assert.equal(feature.key('KeyK', false, false), true);
+frame();
+assert.equal(frame(), true, 'A dodge is a walk for the room');
+// Past the 0.8 s before the next dodge
+frames(30);
+assert.ok(off(from) > 0.3 && off(from) < 0.8 + 1e-9 && log.gestures.length === 1, `K dodges up to 0.8 the way the character faces, got ${off(from)}`);
+dodgeButton.fire('click');
+from = at();
+frames(30);
+assert.ok(off(from) > 0.3, 'The Dodge button does the same');
+
+// A route ends in the tick that takes its last waypoint, and the room uses its target in that tick, once
+log.arrives = log.legs = 0;
+log.cards.length = 0;
+disk.writes = 0;
+walkTo('Arrival bench');
+let walked = until(() => !nav.routing, 2000, 'The walk back to the bench ends');
+assert.deepEqual([log.arrives, log.legs, log.cards, disk.writes], [1, walked, ['Arrival bench: Rested · HP 6/6 · Progress saved'], 1], 'The bench is used in the tick that ends the route, the leg is asked for once per tick, and the first rest of the visit is written');
+assert.ok(off(scenePoint(arrival.bench)) < 0.05, 'The route ends on the spot of the bench');
+frames(30);
+assert.deepEqual([log.arrives, log.legs, disk.writes], [1, walked, 1], 'Nothing arrives twice');
+log.legs = 0;
+walkTo('Arrival bench');
+assert.deepEqual([log.arrives, disk.writes, log.cards.length], [2, 1, 2], 'A second rest at the same bench with full HP is no new write');
+// Three ticks in one frame ask for three legs
+walkTo('Gallery');
+frame();
+assert.equal(log.legs, 0, 'The frame after the card of the bench catches nothing up');
+frame(3 * TICK);
+assert.equal(log.legs, 3, 'Each tick of a long frame asks for its own leg');
+input.x = 1;
+frame();
+input.x = 0;
+assert.deepEqual([nav.routing, log.legs], [false, 3], 'Walking by hand ends the route');
+
+// A blocked route: every tick commits a sweep that goes nowhere, and the route ends without an arrival
+const post = scenePoint({ x: (arrival.footprint.x0 + arrival.footprint.x1) / 2, z: (arrival.footprint.z0 + arrival.footprint.z1) / 2 });
+const path = surface.path;
+surface.path = () => ({ route: [post] });
+assert.equal(nav.routeToPoint(...post), true);
+surface.path = path;
+routeTarget = find('Gallery');
+log.arrives = 0;
+walked = until(() => !nav.routing, 600, 'A route into the sign post ends');
+assert.ok(walked > 12 && log.arrives === 0 && off(post) > 0.3, `A route that stays blocked ends by itself, short of its end and with no arrival, after ${walked} ticks`);
+routeTarget = null;
+
+// The clearing nearest to the arrival has one bug of two HP
+const land = new World(808, RADIUS);
+land.update(...chunkOf(-5, 13));
+const [bug, ...others] = [...land.chunks.values()].flatMap((chunk) => chunkSpawns(land, chunk)).filter((spawn) => spawn.hp === 2);
+assert.ok(bug && !others.length && Math.hypot(bug.x - arrival.entrance.x, bug.z - arrival.entrance.z) < 20, 'The starter bug is where the check expects it');
+const bugs = () => scene.getObjectByName('rpg_bug').count;
+/** Walks to a spot next to the home of the bug. */
+function approach() {
+  const spots = Array.from({ length: 16 }, (_, i) => [bug.x + Math.cos(i * Math.PI / 8) * 0.7, -bug.z + Math.sin(i * Math.PI / 8) * 0.7])
+    .filter(([x, z]) => !land.blocked(x, -z, RADIUS)).sort((a, b) => off(a) - off(b));
+  ctx.hideCard();
+  routeTarget = null;
+  assert.ok(spots.some((spot) => nav.routeToPoint(...spot)), 'There is a way to the clearing');
+}
+/** Stands still until the bug has knocked the character out. What the HUD showed on the way. */
+function knockOut() {
+  const seen = { hp: [hp()], news: [], incoming: false, ring: false, label: false, writes: disk.writes };
+  until(() => {
+    if (hp() !== seen.hp.at(-1)) seen.hp.push(hp());
+    if (said.textContent && said.textContent !== seen.news.at(-1)) seen.news.push(said.textContent);
+    seen.incoming ||= !incoming.hidden;
+    seen.ring ||= scene.getObjectByName('rpg_incoming').visible;
+    seen.label ||= !hits.hidden && hits.children.some((node) => !node.hidden && /px .+px/.test(node.style.translate));
+    return !nav.routing && (!nav.away || log.cards.length > 0 || /Knocked out/.test(said.textContent));
+  }, 6000, 'The bug knocks out a character that stands still');
+  seen.writes = disk.writes - seen.writes;
+  return seen;
+}
+
+// A knock-out: back at the bench that was saved last, with full HP, and nothing is lost or written
+log.cards.length = 0;
+approach();
+let fight = knockOut();
+assert.deepEqual(fight.hp, ['HP 6/6', 'HP 5/6', 'HP 4/6', 'HP 3/6', 'HP 2/6', 'HP 1/6', 'HP 6/6'], 'Each strike takes one HP, and the knock-out gives all of it back');
+assert.deepEqual(fight.news, ['Low HP · 2 of 6 left', 'Knocked out · back at the Arrival bench · HP 6/6'], 'The live region speaks of low HP and of the knock-out, never of a single hit');
+assert.ok(fight.incoming && fight.ring && fight.label, 'A strike is announced by the Incoming cue and its ring, and a hit shows its −1 over the canvas');
+assert.ok(nav.away && off(scenePoint(arrival.bench)) < 1e-9 && !nav.routing, 'The character is back at the arrival bench');
+assert.deepEqual([fight.writes, save().xp, save().quests, save().bench], [0, 38, errand, 'arrival'], 'A knock-out is no rest: nothing is written, and XP and errands are as they were');
+frames(60);
+assert.deepEqual([hp(), incoming.hidden, bugs()], ['HP 6/6', true, 0], 'At the bench nothing is after the character');
+
+// Peaceful, set in the journal: the bug stays at home and never strikes
+journalButton.fire('click');
+assert.ok(!journal.hidden && journal.contains(page.active) && page.active.text === 'Close', 'The journal opens with the focus on its Close button');
+const box = journal.all().find((node) => node instanceof Input);
+assert.deepEqual([box.type, box.checked, box.parent.text], ['checkbox', false, 'Peaceful mode · the bugs leave you alone'], 'The journal has the peaceful setting, off in this save');
+box.checked = true;
+disk.writes = 0;
+box.fire('change');
+box.fire('change');
+assert.deepEqual([save().peaceful, disk.writes], [true, 1], 'Setting it is one write');
+page.active.fire('click');
+assert.equal(journal.hidden, true, 'Close closes the journal');
+approach();
+until(() => !nav.routing, 3000, 'The walk to the clearing ends');
+assert.ok(bugs() === 1 && off(scenePoint(bug)) < 0.75, 'The character stands next to the bug');
+let watched = 0;
+until(() => { assert.ok(incoming.hidden && !scene.getObjectByName('rpg_incoming').visible && hp() === 'HP 6/6', 'In peaceful mode no strike is announced or lands'); return ++watched > 400; }, 401);
+assert.equal(said.textContent, 'Knocked out · back at the Arrival bench · HP 6/6', 'and the live region has no news');
+
+// Two swings clear the bug: its XP reaches the save once, with the level it brings
+const aim = [bug.x - nav.x, -bug.z - nav.z], reach = Math.hypot(...aim);
+[input.x, input.z] = [aim[0] / reach, aim[1] / reach];
+frames(2);
+input.x = input.z = 0;
+log.gestures.length = 0;
+disk.writes = 0;
+feature.key('KeyJ', false, false);
+frames(8);
+assert.deepEqual([log.gestures, save().xp, disk.writes, said.textContent.includes('Knocked')], [['press'], 38, 0, true], 'The first swing hits and clears nothing yet');
+frames(8);
+attackButton.fire('click');
+frames(4);
+assert.deepEqual([log.gestures, save().xp, disk.writes, said.textContent], [['press', 'press'], 40, 1, 'Clearing cleared · Level 2 · max HP 7'], 'The second swing clears the clearing: 2 XP in one write, and the new level is said');
+assert.deepEqual([save().quests, save().bench, save().peaceful], [errand, 'arrival', true], 'The rest of the save is as it was');
+for (let i = 0; i < 4; i++) { feature.key('KeyJ', false, false); frames(15); }
+assert.deepEqual([save().xp, disk.writes, said.textContent, hp(), bugs()], [40, 1, 'Clearing cleared · Level 2 · max HP 7', 'HP 6/7', 0], 'Nothing pays twice or is said twice; the level raises the most HP, not the HP of now; the bug is gone');
+
+// A rest at a bench: full HP, the news is cleared, and the clearing fills again
+walkTo('Arrival bench');
+until(() => !nav.routing, 3000, 'The walk to the bench ends');
+assert.deepEqual([log.cards.at(-1), said.textContent, disk.writes], ['Arrival bench: Rested · HP 7/7 · Progress saved', '', 2], 'The rest fills the HP of the new level and is written');
+frame();
+input.x = 1;
+frames(2);
+input.x = 0;
+assert.deepEqual([hp(), card.classList.contains('on')], ['HP 7/7', false], 'Walking closes the card of the bench, and the play goes on');
+approach();
+until(() => !nav.routing, 3000, 'The walk to the clearing ends');
+assert.equal(bugs(), 1, 'After the rest the bug is back in its clearing');
+
+// A long walk: each tick reports its step to the mainland, so the land is loaded ahead of the character
+walkTo('Lighthouse bench');
+until(() => !nav.routing, 8000, 'The walk to the lighthouse ends');
+assert.deepEqual([log.cards.at(-1), save().bench], ['Lighthouse bench: Rested · HP 7/7 · Progress saved', 'lighthouse'], 'Two chunks on, the bench is reached and used');
+
+// Crossing back in the middle of a dodge: the tick that uses the sign is the last of its frame, and nothing of the mainland is written to the island
+const DODGE_STEP = 0.8 / Math.round(0.23 / TICK);
+const there = new World(808, RADIUS);
+there.update(...chunkOf(nav.x, -nav.z));
+const way = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)])
+  .find(([dx, dz]) => [1, 2, 3, 4, 5, 6, 7].every((k) => !there.blocked(nav.x + dx * DODGE_STEP * k, -nav.z - dz * DODGE_STEP * k, RADIUS)));
+assert.ok(way, 'There is room for a dodge by the bench');
+ctx.hideCard();
+frames(3);
+const waypoint = [nav.x + way[0] * 2 * DODGE_STEP, nav.z + way[1] * 2 * DODGE_STEP];
+surface.path = () => ({ route: [waypoint] });
+assert.equal(nav.routeToPoint(...waypoint), true);
+surface.path = path;
+routeTarget = find('Signpost · Island');
+feature.key('KeyK', false, false);
+frame();
+assert.ok(nav.away && nav.routing && Math.abs(off(waypoint) - DODGE_STEP) < 1e-9, 'The dodge begins along the route');
+// Three ticks: onto the waypoint, the arrival that crosses back, and one that must not run with the dodge still under way
+frame(3 * TICK);
+assert.deepEqual([nav.away, off(SIGN_SPOT), log.cards.at(-1)], [false, 0, 'Signpost · Island: Back on the island.'], 'The sign is used in the tick that ends the route, and the character stands by the island sign');
+
+// On the island the fight is gone, and an open journal pauses the island walk too
+frame();
+assert.deepEqual([hud.hidden, actions.hidden, hits.hidden, scene.getObjectByName('rpg_combat'), feature.key('KeyJ', false, false), frame()], [true, true, true, undefined, false, null], 'On the island the fight is out of sight and takes no key');
+assert.equal(nav.routeToPoint(...nav.home), true, 'A walk on the island');
+frames(10);
+from = at();
+frames(10);
+assert.ok(off(from) > 0.1 && nav.routing, `The island walk is the one of the room, got ${off(from)}`);
+input.x = 1;
+journalButton.fire('click');
+from = at();
+assert.deepEqual([frame(), input.x], [false, 0], 'Opening the journal in the middle of a walk lets go of the input and stops the character');
+frames(30);
+input.x = 1;
+frame();
+assert.deepEqual([off(from), nav.routing, input.x], [0, true, 0], 'While the journal is open nothing moves, and the route waits');
+assert.equal(feature.back(), true);
+assert.equal(frame(), null, 'With the journal closed the room moves the character again');
+frames(9);
+assert.ok(off(from) > 0.1, 'and the walk goes on');
+nav.cancel();
+
+// Disposal takes everything of the fight out of the stage and the scene
+feature.dispose();
+assert.ok([hud, actions, hits, journal, journalButton].every((node) => !node.parent) && helpKeys.children.length === 0 && !page.listeners.focus.length, 'Disposal removes the HUD, the buttons, the labels, the journal and the help rows');
+
+// A knock-out while the garden bench is the saved one ends on the island, and a card says so
+disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'garden', xp: 0, quests: {}, records: [], peaceful: false });
+disk.writes = 0;
+targets = [];
+page.active = stage;
+feature = rpgFeature(ctx);
+feature.enter();
+assert.ok(!nav.away && off(BENCH_REST) < 1e-9, 'The visit resumes at the garden bench');
+assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+frame();
+log.cards.length = 0;
+approach();
+fight = knockOut();
+assert.deepEqual([nav.away, off(BENCH_REST) < 1e-9, log.cards, byClass('room-rpg-fight').hidden, disk.writes], [false, true, ['Encounter: Knocked out · back at the Garden bench · HP 6/6'], true, 0], 'The character is back at the garden bench, a card says so, and nothing is written');
+assert.equal(frame(), null, 'The island walk is the one of the room again');
+feature.dispose();
+
+// The wiring in room.ts, the bundle and the styles
+const dir = new URL('../src/components/', import.meta.url);
+const read = (file) => readFileSync(new URL(file, dir), 'utf8');
+const room = read('room.ts'), keys = room.slice(room.indexOf('const onPlayKey ='), room.indexOf('const onStageClick ='));
+const order = ["closest?.('.room-screen,.room-tv')", "control?.matches('select, input, summary')", 'piano.key(event)', "event.type === 'keyup'", "event.code === 'KeyE'", 'else handled = rpg.key(event.code, event.repeat, !!control);'].map((text) => keys.indexOf(text));
+assert.ok(order.every((index, i) => index > (order[i - 1] ?? 0)), 'J and K are asked for last in onPlayKey: after the computer and the TV, the fields, the piano, the key-up and every key of the room');
+const loop = room.indexOf('rpg.step(dt, ');
+assert.ok(loop > 0 && loop < room.indexOf('updateExplore(dt / steps, animate, fought)') && room.split('rpg.step(').length === 2, 'The fixed tick runs once per drawn frame, before the room reads the position');
+const body = (name) => room.slice(room.indexOf(name), room.indexOf('\n  }\n', room.indexOf(name)));
+assert.ok(body('function clearInput()').includes('rpg.pause()') && body('function enterExplore()').includes("window.addEventListener('blur', clearInput)"), 'A blur lets go of the input and pauses the fight');
+assert.ok(body('function updateExplore(').includes('nav.routing && fought === null'), 'On the mainland the room asks for no leg of its own');
+const files = readdirSync(dir, { recursive: true }).filter((file) => /\.(ts|svelte)$/.test(file)).map((file) => file.replaceAll('\\', '/'));
+const imports = (file) => [...read(file).matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)].map((match) => match[1]);
+for (const file of files.filter((name) => name !== 'feature-rpg.ts' && !name.startsWith('rpg/'))) {
+  assert.deepEqual(imports(file).filter((path) => /fight|combat|encounters|feature-rpg/.test(path)), file === 'room.ts' ? ['./feature-rpg'] : [], `${file} imports nothing of the fight`);
+}
+assert.ok(room.split("import('./feature-rpg')").length === 2 && imports('feature-rpg.ts').includes('./rpg/fight.ts') && imports('rpg/fight.ts').includes('./encounters.ts'), 'The fight loads with the lazy RPG chunk and nowhere else');
+const feature$ = read('feature-rpg.ts');
+assert.ok(feature$.includes('document.hasFocus() && !document.hidden && ctx.stage.contains(document.activeElement) && journal.hidden && !help?.open && !card?.classList.contains(\'on\')'), 'The play is open only with the focus in the stage, the tab in sight, and no journal, help or card');
+const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
+assert.ok(/\.room-rpg-actions button\{min-width:var\(--hud-hit\);min-height:var\(--hud-hit\)/.test(css) && /--hud-hit:44px/.test(css.replaceAll(' ', '')), 'The two buttons are 44 px targets');
+assert.ok(/forced-colors:active\)\{\n  \.room-rpg-fight,[^}]+\{background:Canvas;color:CanvasText/.test(css) && css.includes('.room-rpg-actions button{background:ButtonFace;color:ButtonText'), 'The fight HUD has a forced-colours fallback');
+assert.ok(/prefers-reduced-transparency:reduce\)\{\n  :is\(\.room,\.room-stage\)\{--hud-fill:var\(--hud-solid\)/.test(css) && !/\.room-rpg-[^{]*\{[^}]*(rgba|blur\()/.test(css), 'Its glass comes from the HUD tokens alone, so it turns solid with them');
+assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-encounters.mjs && node scripts/check-rpg-fight.mjs'), 'This check runs with npm test, after the encounters');
+
+// Soft aim: a swing from a standstill turns to the nearest live bug in reach, so a bug behind the player is still hit.
+{
+  const behind = createCombat({ x: 0, z: 0, facing: 0 }, [{ id: 'near', x: 0, z: -0.6, hp: 2 }, { id: 'far', x: 1.2, z: 0, hp: 2 }]);
+  assert.ok(Math.abs(Math.abs(softAim(behind, 0)) - Math.PI) < 1e-9, 'A swing turns to the nearest bug, even one behind');
+  const out = createCombat({ x: 0, z: 0, facing: 0 }, [{ id: 'out', x: 0, z: -(AIM_REACH + 0.1), hp: 2 }]);
+  assert.equal(softAim(out, 0.3), 0.3, 'A bug out of aim reach leaves the facing alone');
+  const world = { move: (x, z, dx, dz) => [x + dx, z + dz], losBlocked: () => false, rng: (s) => (s * 1664525 + 1013904223) >>> 0, peaceful: true };
+  const blind = combatTick(behind, { attack: true, facing: 0 }, world).events.filter((e) => e.type === 'hit').length;
+  let aimed = behind, hits = 0;
+  for (let i = 0; i < 4; i++) { const r = combatTick(aimed, { attack: i === 0, facing: softAim(aimed, 0) }, world); aimed = r.state; hits += r.events.filter((e) => e.type === 'hit').length; }
+  assert.deepEqual([blind, hits], [0, 1], 'Without aim the swing misses the bug behind; with aim it lands once');
+}
+
+console.log('PASS check-rpg-fight: soft aim, fixed tick as the one writer, suspension on blur, hidden tab, help, journal and card, J/K and the two buttons, same-tick arrival, blocked route, knock-out to the last bench, peaceful mode, XP once with its level, rest refill, land loaded ahead of a long walk, crossing back mid-dodge, island journal pause, lazy chunk');

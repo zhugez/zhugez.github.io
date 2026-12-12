@@ -46,8 +46,18 @@ assert.deepEqual([store.resume, store.persistent, store.progress.hp, disk.writes
 store.dispatch({ type: 'rest', bench: 'garden' });
 assert.deepEqual(JSON.parse(disk.text), DEFAULTS, 'A rest writes the save');
 assert.equal(store.resume, true, 'The bench of this session is the place to come back to');
+let kept = store.progress;
+assert.ok(store.dispatch({ type: 'rest', bench: 'garden' }) === kept && store.progress === kept && disk.writes === 1, 'A second rest at the same bench with full HP changes nothing and writes nothing');
+store.dispatch({ type: 'rest', bench: 'arrival' });
+assert.deepEqual([JSON.parse(disk.text).bench, disk.writes], ['arrival', 2], 'A rest at another bench is written');
+store.dispatch({ type: 'rest', bench: 'garden' });
 store = openProgress(() => disk);
 assert.deepEqual([store.resume, store.persistent, store.progress.save.bench, store.progress.hp], [true, true, 'garden', maxHp(0)], 'The next visit resumes at the saved bench with full HP');
+kept = store.progress;
+store.dispatch({ type: 'rest', bench: 'garden' });
+assert.deepEqual([disk.writes, store.progress.save], [4, kept.save], 'The first rest of a visit is its checkpoint: it is written, also at the bench of the save');
+kept = store.progress;
+assert.ok(store.dispatch({ type: 'rest', bench: 'garden' }) === kept && disk.writes === 4, 'and the rest after it writes nothing');
 
 disk = memory('{"v":1,"bench":');
 store = openProgress(() => disk);

@@ -261,7 +261,7 @@ for (const file of files.filter((name) => !lazy.includes(name))) {
 }
 const room = readFileSync(new URL('room.ts', dir), 'utf8');
 assert.equal(room.split("import('./feature-rpg')").length, 2, 'room.ts reaches the RPG by one dynamic import');
-assert.ok(imports('feature-rpg.ts').includes('./rpg/mainland'), 'The mainland loads with the RPG, so the embedded preview never fetches it');
+assert.ok(imports('feature-rpg.ts').includes('./rpg/mainland.ts'), 'The mainland loads with the RPG, so the embedded preview never fetches it');
 assert.ok(!/mainland|world-view/.test(readFileSync(new URL('room-features.ts', dir), 'utf8')), 'The startup feature list has no mainland');
 const body = (name) => room.slice(room.indexOf(name), room.indexOf('\n  }\n', room.indexOf(name)));
 assert.ok(body('function pickAt(').includes('here(target)') && body('function updateExplore(').includes('!here(target)'), 'A click and the prompt consult the targets of the zone the character is in');

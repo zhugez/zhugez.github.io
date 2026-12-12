@@ -983,34 +983,40 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     return Math.PI / 2 + Math.asin(THREE.MathUtils.clamp((shin - height) / (hip - shin), -0.2, 0.6));
   }
 
-  function updateExplore(dt: number, animate: boolean) {
+  /** Where the stick and the held keys point across the ground, as the camera sees it: at most 1 long, and nothing inside the dead zone of the stick. */
+  function intent(): [number, number] {
     const fx = look.x - camera.position.x, fz = look.z - camera.position.z, fl = Math.hypot(fx, fz) || 1;
-    const ux = fx / fl, uz = fz / fl, rx = -uz, rz = ux;
+    const ux = fx / fl, uz = fz / fl;
     let ix = stick.x, iy = stick.y;
     if (held.has('right')) ix += 1;
     if (held.has('left')) ix -= 1;
     if (held.has('up')) iy += 1;
     if (held.has('down')) iy -= 1;
+    const amount = Math.hypot(ix, iy), k = amount > 0.08 ? Math.min(1, amount) / amount : 0;
+    return [(ux * iy - uz * ix) * k, (uz * iy + ux * ix) * k];
+  }
+
+  /** fought: on the mainland the fixed tick of the RPG has moved the character already (rpg/fight.ts) and says whether it walks. Null: the character is moved here. */
+  function updateExplore(dt: number, animate: boolean, fought: boolean | null = null) {
+    const [ax, az] = fought === null ? intent() : [0, 0], amount = Math.hypot(ax, az);
     const blend = (rate: number) => animate ? 1 - Math.exp(-dt * rate) : 1;
     let mx = 0, mz = 0, distance = SPEED * dt * (running ? 1.7 : 1);
-    const amount = Math.hypot(ix, iy);
-    if (amount > 0.08 && seat && sitGoal === 1) standUp();
+    if (amount && seat && sitGoal === 1) standUp();
     if (seat) {
       sitting += (sitGoal - sitting) * blend(7);
       if (Math.abs(sitGoal - sitting) < 0.01) sitting = sitGoal;
       if (sitting === 0 && sitGoal === 0) seat = null;
-    } else if (amount > 0.08) {
+    } else if (amount) {
       nav.cancel();
-      const k = Math.min(1, amount) / amount;
-      mx = (ux * iy + rx * ix) * k;
-      mz = (uz * iy + rz * ix) * k;
-      distance *= Math.hypot(mx, mz);
-    } else if (nav.routing) {
+      [mx, mz] = [ax, az];
+      distance *= amount;
+    } else if (nav.routing && fought === null) {
       const leg = nav.leg(distance);
       if (leg) [mx, mz, distance] = leg;
       if (!nav.routing && routeTarget) arrive(routeTarget);
     }
-    let moving = false;
+    let moving = !!fought;
+    if (moving) pinned = null;
     const length = Math.hypot(mx, mz);
     if (length > 1e-6 && distance > 0) {
       moving = nav.move(mx / length * distance, mz / length * distance);
@@ -1095,6 +1101,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     touches.clear();
     pianoPointers.clear();
     piano?.releaseAll();
+    rpg.pause();
   }
 
   function stopWalking() {
@@ -1112,7 +1119,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     else if (seat) standUp();
     else if (nav.routing) stopWalking();
     else if (focused) focus(null);
-    else if (carded) hideCard();
+    // On the mainland an open card pauses the play (rpg/fight.ts): the frame asked for here takes it up again.
+    else if (carded) { hideCard(); start(); }
     else exitExplore();
   }
 
@@ -1218,7 +1226,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     else if (event.key === '+' || event.key === '=') zoomBy(1.25);
     else if (event.key === '-' || event.key === '_') zoomBy(0.8);
-    else handled = false;
+    else handled = rpg.key(event.code, event.repeat, !!control);
     if (handled) event.preventDefault();
     if (handled || !control) event.stopImmediatePropagation();
   };
@@ -1401,8 +1409,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       }
     }
     if (exploring || (!entrance && roams())) {
+      // The fixed tick of the mainland runs once per drawn frame, outside the substeps, before updateExplore reads where the character stands.
+      const [ax, az] = intent(), pace = SPEED * (running ? 1.7 : 1);
+      const fought = exploring ? rpg.step(dt, ax * pace, az * pace, pace, facing) : null;
       const steps = Math.max(1, Math.ceil(dt / 0.05));
-      for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate)) busy = true;
+      for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate, fought)) busy = true;
     }
 
     const walking = exploring && nav.routing;
@@ -1924,6 +1935,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           return true;
         },
         home: () => nav.home,
+        nav, hideCard, clearInput,
+        arrive: () => { if (routeTarget) arrive(routeTarget); },
         spawn: (x, z) => {
           if (!exploring || seat || nav.routing || nav.x !== enteredAt[0] || nav.z !== enteredAt[1] || !nav.warp(x, z)) return false;
           standY = nav.height();

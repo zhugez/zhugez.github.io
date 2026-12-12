@@ -553,6 +553,27 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
   .room-rpg-sleeve::before{background:Canvas;border-color:CanvasText;}
   .room-rpg-mark{color:CanvasText;}
 }
+/* RPG encounters, on the mainland only: the HP and the news of a fight under the navigation, the −1 of a hit over the canvas, attack and dodge at the right, and the peaceful setting in the journal. */
+.room-rpg-fight{grid-column:1/-1;justify-self:start;display:grid;justify-items:start;gap:4px;max-width:100%;margin:6px 0 0;padding:8px 12px;border:1px solid;border-color:var(--hud-rim);border-radius:var(--hud-radius);background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);color:var(--hud-muted);font:600 .8125rem/1.4 'Hanken Grotesk',sans-serif;text-shadow:var(--hud-text-shadow);}
+:is(.room-rpg-fight,.room-rpg-incoming,.room-rpg-actions,.room-rpg-hits,.room-rpg-hits span)[hidden],.room-rpg-say:empty{display:none;}
+.room-rpg-fight p{margin:0;}
+.room-rpg-hp{display:flex;align-items:center;gap:10px;color:var(--hud-text);font-variant-numeric:tabular-nums;}
+.room-rpg-hp i{width:96px;height:8px;border:1px solid var(--hud-line);border-radius:999px;background:linear-gradient(var(--hud-accent),var(--hud-accent)) 0 0/calc(var(--hp,1)*100%) 100% no-repeat,var(--hud-chip);}
+.room-rpg-incoming{padding:1px 10px;border-radius:999px;background:var(--hud-pill);color:var(--hud-pill-ink);font-weight:700;letter-spacing:.06em;text-shadow:none;text-transform:uppercase;}
+.room-rpg-hits{position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none;}
+.room-rpg-hits span{position:absolute;left:0;top:0;transform:translate(-50%,-50%);color:var(--hud-text);font:800 1.125rem 'Hanken Grotesk',sans-serif;text-shadow:0 0 3px var(--hud-solid),0 0 3px var(--hud-solid),0 1px 6px var(--hud-solid);}
+.room-rpg-actions{position:absolute;z-index:1;right:max(16px,env(safe-area-inset-right));bottom:var(--hud-bottom);display:flex;gap:8px;}
+.room-rpg-actions button{min-width:var(--hud-hit);min-height:var(--hud-hit);padding:0 16px;border:1px solid;border-color:var(--hud-rim);border-radius:999px;background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);box-shadow:var(--hud-depth);color:var(--hud-text);font:700 .875rem 'Hanken Grotesk',sans-serif;text-shadow:var(--hud-text-shadow);touch-action:manipulation;cursor:pointer;}
+.room-rpg-actions button:is(:hover,:focus-visible){background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill-lift),var(--hud-fill-lift)) padding-box;}
+.room-rpg-actions button:active{border-color:var(--hud-accent);}
+.room-rpg-peaceful{display:flex;align-items:center;gap:10px;min-height:var(--hud-hit);color:var(--hud-text);font-weight:600;cursor:pointer;}
+.room-rpg-peaceful input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--hud-accent);}
+/* On touch the two buttons stand in a column above the line of the prompt and of the stick. */
+@media (hover:none),(pointer:coarse){.room-rpg-actions{bottom:calc(var(--hud-bottom) + 132px);flex-direction:column;}.room-rpg-actions button{min-height:52px;}}
+@media (forced-colors:active){
+  .room-rpg-fight,.room-rpg-incoming,.room-rpg-hits span{background:Canvas;color:CanvasText;border:1px solid CanvasText;text-shadow:none;}
+  .room-rpg-actions button{background:ButtonFace;color:ButtonText;border-color:ButtonText;}
+}
 :is(.room-enter,.room-prompt,.room-help summary):is(:hover,:focus-visible),.room-help[open] summary{--hud-pane:var(--hud-fill-lift);}
 :is(.room-enter,.room-prompt,.room-help summary):active{--hud-pane:var(--hud-fill-lift);}
 :is(.room-hud :is(button,select),.room-seat button,.room-recovery button,.deck-hud .vinyl-btn,.deck-hud-text):where(:not([aria-disabled=true])):is(:hover,:focus-visible){background-color:var(--hud-hover);}

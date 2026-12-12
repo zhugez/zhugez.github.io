@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { LedMode } from './room-lights';
 import type { Gesture } from './room-character';
-import type { Surface } from './room-navigation';
+import type { Navigation, Surface } from './room-navigation';
 
 /** where: album, side and track position. status: the state of the deck in one or two words. playing: the visitor asked for music, also while the deck still starts. */
 export type VinylState = { title: string; where: string; status: string; cur: number; dur: number; playing: boolean; muted: boolean; line?: string; words?: string[]; sung?: number; lyricKey?: string; lyricAt?: number; wordTimes?: number[]; lineEnd?: number };
@@ -81,6 +81,13 @@ export type RoomContext = {
   spawn(x: number, z: number): boolean;
   /** The open floor in the room where the character first spawned. */
   home(): readonly [number, number];
+  /** The position of the character and its route. Only the fixed tick of the mainland (rpg/fight.ts) moves the character through it; everything else reads. */
+  readonly nav: Pick<Navigation, 'x' | 'z' | 'routing' | 'leg' | 'commit' | 'cancel'>;
+  /** The route of a Go-to or a click ended on its target: the room turns the character to it and uses it. */
+  arrive(): void;
+  hideCard(): void;
+  /** Lets go of every held key, the stick and the touches, and pauses the play feature. */
+  clearInput(): void;
   keep(object: THREE.Object3D): void;
   showCard(label: string, note: string): void;
   reportVinyl(state: VinylState | null): void;
@@ -96,8 +103,18 @@ export type RoomFeature = {
 
 export type FeatureFactory = (ctx: RoomContext) => RoomFeature;
 
-/** exit: play mode ends; it runs before the embedded view comes back. frame: once per drawn frame in play mode; true asks for another frame. back: Esc was pressed; true when the feature closed a panel of its own. */
-export type PlayFeature = { enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; back?(): boolean; dispose(): void };
+/**
+ * exit: play mode ends; it runs before the embedded view comes back. frame: once per drawn frame in play mode; true asks for another frame. back: Esc was pressed; true when the feature closed a panel of its own.
+ * step: once per drawn frame in play mode, before the room reads the position. (vx, vz) is the velocity the visitor asks for and speed the pace of a route; facing is read and written.
+ * Null where the room moves the character itself; otherwise the feature has moved it, and the answer is whether it walks.
+ * key: a key went down that the room has no use for; control: a button, link or field has the focus. True when the feature took the key. pause: input was let go of; nothing queued may act later.
+ */
+export type PlayFeature = {
+  enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; back?(): boolean; dispose(): void;
+  step?(dt: number, vx: number, vz: number, speed: number, facing: { x: number; y: number }): boolean | null;
+  key?(code: string, repeat: boolean, control: boolean): boolean;
+  pause?(): void;
+};
 
 /** Holds a feature that loads when the visitor first enters play mode. A load that ends after an exit, a new entry or the disposal attaches nothing. */
 export function lazyFeature<T extends PlayFeature>() {
@@ -115,6 +132,9 @@ export function lazyFeature<T extends PlayFeature>() {
     },
     frame: (info: FrameInfo) => feature?.frame?.(info) ?? false,
     back: () => feature?.back?.() ?? false,
+    step: (...args: Parameters<NonNullable<PlayFeature['step']>>) => feature?.step?.(...args) ?? null,
+    key: (...args: Parameters<NonNullable<PlayFeature['key']>>) => feature?.key?.(...args) ?? false,
+    pause: () => feature?.pause?.(),
     dispose() {
       visit++;
       feature?.dispose();

@@ -7,7 +7,7 @@ export type QuestAction = { type: 'talk'; giver: GiverId; at: LandmarkId } | ({ 
 export type QuestPrompt = { quest: Quest; kind: 'accept' | 'claim' };
 export type JournalEntry = { quest: Quest; status: QuestStatus; objectives: (ObjectiveEvent & { done: boolean })[] };
 
-const MAX_XP = 1e6;
+export const MAX_XP = 1e6;
 export const knownQuestIds: readonly string[] = content.quests.map(({ id }) => id);
 export const knownRecordIds: readonly string[] = content.records.map(({ id }) => id);
 export const levelOf = (xp: number): number => content.levelStarts.reduce((level, start, index) => xp >= start ? index + 1 : level, 1);

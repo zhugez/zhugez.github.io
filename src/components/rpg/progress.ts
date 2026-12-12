@@ -1,5 +1,5 @@
 // The .ts extension lets node load this module for the checks.
-import { maxHpOf, questReduce, validateQuestState, type QuestAction, type QuestState } from './quests.ts';
+import { MAX_XP, maxHpOf, questReduce, validateQuestState, type QuestAction, type QuestState } from './quests.ts';
 
 export const SAVE_KEY = 'zhugez.rpg.save';
 // The garden bench on the island, then one bench at each landmark of the mainland (rpg/world.ts LANDMARKS).
@@ -8,7 +8,8 @@ const BENCHES = ['garden', 'arrival', 'gallery', 'workshop', 'lighthouse'] as co
 export type BenchId = (typeof BENCHES)[number];
 export type Save = { v: 1; worldGen: 1; seed: number; bench: BenchId; peaceful: boolean } & QuestState;
 export type Progress = { save: Save; hp: number };
-export type Action = { type: 'rest'; bench: BenchId } | QuestAction;
+/** xp: what a cleared bug is worth, a whole number above zero. peaceful: the setting in the journal. */
+export type Action = { type: 'rest'; bench: BenchId } | { type: 'xp'; amount: number } | { type: 'peaceful'; on: boolean } | QuestAction;
 export type Store = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
 export const defaultSave = (): Save => ({ v: 1, worldGen: 1, seed: 808, bench: 'garden', xp: 0, quests: {}, records: [], peaceful: false });
@@ -18,7 +19,18 @@ const whole = (value: unknown, max: number, fallback: number) => Number.isIntege
 
 /** An action that changes nothing returns the progress it was given, so the caller writes nothing. A claim is one transition: status, XP and record together. */
 export function reduce(progress: Progress, action: Action): Progress {
-  if (action.type === 'rest') return isBench(action.bench) ? { save: { ...progress.save, bench: action.bench }, hp: maxHp(progress.save.xp) } : progress;
+  if (action.type === 'rest') {
+    const hp = maxHp(progress.save.xp);
+    return !isBench(action.bench) || (action.bench === progress.save.bench && hp === progress.hp) ? progress : { save: { ...progress.save, bench: action.bench }, hp };
+  }
+  if (action.type === 'xp') {
+    const xp = Number.isSafeInteger(action.amount) && action.amount > 0 ? Math.min(MAX_XP, progress.save.xp + action.amount) : progress.save.xp;
+    return xp === progress.save.xp ? progress : { save: { ...progress.save, xp }, hp: progress.hp };
+  }
+  if (action.type === 'peaceful') {
+    const peaceful = action.on === true;
+    return peaceful === progress.save.peaceful ? progress : { save: { ...progress.save, peaceful }, hp: progress.hp };
+  }
   const quests = questReduce(progress.save, action);
   // A level gained raises the most HP, not the HP the character has now.
   return quests === progress.save ? progress : { save: { ...progress.save, ...quests }, hp: progress.hp };
@@ -49,7 +61,7 @@ export function openProgress(storage: () => Store) {
   try { text = storage().getItem(SAVE_KEY); } catch { persistent = false; }
   const loaded = decode(text);
   if (loaded.status === 'future') persistent = false;
-  let progress: Progress = { save: loaded.save, hp: maxHp(loaded.save.xp) }, resume = loaded.resume;
+  let progress: Progress = { save: loaded.save, hp: maxHp(loaded.save.xp) }, resume = loaded.resume, rested = false;
   return {
     get progress() { return progress; },
     get persistent() { return persistent; },
@@ -58,7 +70,9 @@ export function openProgress(storage: () => Store) {
     status: loaded.status,
     dispatch(action: Action) {
       const next = reduce(progress, action);
-      if (next === progress) return progress;
+      // The first rest of a session is its checkpoint: it is written even when it changes nothing. After it, a rest that changes nothing writes nothing.
+      if (next === progress && (rested || action.type !== 'rest' || !isBench(action.bench))) return progress;
+      if (action.type === 'rest') rested = true;
       progress = next;
       resume = true;
       // Another tab may have written a newer save since this one opened. Read before each write and leave a newer save alone.

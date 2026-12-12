@@ -28,6 +28,8 @@ export type Surface = {
   path(fromX: number, fromZ: number, toX: number, toZ: number): Plan | null;
 };
 
+export type Navigation = ReturnType<typeof createNavigation>;
+
 /** The walk surface under the character, the island or the mainland, and the one position of the character on it. Every move goes through here. */
 export function createNavigation() {
   const rects: Rect[] = [];
@@ -57,6 +59,16 @@ export function createNavigation() {
     route = [goal];
     far = null;
     return true;
+  }
+
+  /** Takes an end point that a sweep has found already. False when the character stays where it is. A route that stays blocked ends. */
+  function commit(nx: number, nz: number) {
+    const moved = Math.hypot(nx - x, nz - z) > 1e-4;
+    if (moved) stuck = 0;
+    else if (route.length && ++stuck > 12) { route = []; far = null; }
+    x = nx;
+    z = nz;
+    return moved;
   }
 
   /** Plans a route to the first goal with a way to it. False when there is none; the old route stays. */
@@ -100,14 +112,10 @@ export function createNavigation() {
 
     /** Moves by (dx, dz) and slides along what is in the way. False when the character stays where it is. A route that stays blocked ends. */
     move(dx: number, dz: number) {
-      const [nx, nz] = land ? land.step(x, z, dx, dz, RADIUS) : step(x, z, dx, dz, RADIUS, rects, WORLD, offLand);
-      const moved = Math.hypot(nx - x, nz - z) > 1e-4;
-      if (moved) stuck = 0;
-      else if (route.length && ++stuck > 12) { route = []; far = null; }
-      x = nx;
-      z = nz;
-      return moved;
+      return commit(...(land ? land.step(x, z, dx, dz, RADIUS) : step(x, z, dx, dz, RADIUS, rects, WORLD, offLand)));
     },
+    /** For the fixed tick of the mainland (rpg/fight.ts), which sweeps the character itself: the end point of one attempted move, also of one that went nowhere. An idle tick commits nothing. */
+    commit,
 
     /** The next leg of the route: its direction and its length, at most limit. Null at a waypoint and without a route. */
     leg(limit: number): [number, number, number] | null {

@@ -35,22 +35,32 @@ const ctx = {
   removeTarget: (object) => { state.targets = state.targets.filter((target) => target.object !== object); },
   travel: (surface, x, z) => nav.travel(surface, x, z),
   home: () => nav.home,
-  start: () => { state.starts++; },
+  // As in room.ts: a start draws a frame.
+  start: () => { state.starts++; tick(); },
 };
 const requests = [];
-let flying = 0, peak = 0, released = 0;
+let flying = 0, peak = 0, released = 0, boned = 0;
 const load = (giver) => {
   peak = Math.max(peak, ++flying);
   return new Promise((resolve, reject) => requests.push({ giver, resolve, reject })).finally(() => { flying--; });
 };
-// A model the size of Encore: 0.78 tall, feet on the ground, with a texture to release.
+// A model the size of Encore: 0.78 tall, feet on the ground, with a texture to release. Like hers it is skinned: two meshes on one skeleton, whose bone texture the renderer has made.
 function fakeModel() {
-  const root = new THREE.Group(), body = new THREE.Group();
+  const root = new THREE.Group(), body = new THREE.Group(), bone = new THREE.Bone(), skeleton = new THREE.Skeleton([bone]);
   body.name = 'body';
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.78, 0.2).translate(0, 0.39, 0), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
-  for (const thing of [mesh.geometry, mesh.material, mesh.material.map]) thing.addEventListener('dispose', () => { released++; });
+  const geometry = new THREE.BoxGeometry(0.3, 0.78, 0.2).translate(0, 0.39, 0), count = geometry.attributes.position.count;
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(count * 4), 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Float32Array.from({ length: count * 4 }, (_, i) => i % 4 ? 0 : 1), 4));
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+  const hair = new THREE.SkinnedMesh(geometry.clone(), new THREE.MeshStandardMaterial());
   root.add(body);
-  body.add(mesh);
+  body.add(bone, mesh, hair);
+  mesh.bind(skeleton);
+  hair.bind(skeleton);
+  skeleton.computeBoneTexture();
+  for (const thing of [mesh.geometry, mesh.material, mesh.material.map, skeleton.boneTexture]) thing.addEventListener('dispose', () => { released++; });
+  const dispose = skeleton.dispose.bind(skeleton);
+  skeleton.dispose = () => { boned++; dispose(); };
   return root;
 }
 const card = (shown) => { state.cards.push(shown); return shown; };
@@ -132,6 +142,8 @@ requests[0].resolve(fakeModel());
 await settle();
 const encore = errands.npcs[0];
 assert.ok(errands.model && errands.model.parent === encore.spot && !encore.standIn.visible && state.starts === 1, 'The model takes the place of the stand-in and wakes the room');
+// As the renderer does before it draws: a skinned mesh follows its bones only once the matrices of the scene are current.
+scene.updateMatrixWorld(true);
 const fitted = new THREE.Box3().setFromObject(errands.model);
 assert.ok(Math.abs(fitted.min.y) < 1e-6 && Math.abs(fitted.max.y - 1.2) < 1e-6, `The model stands on the ground, 1.2 tall, got ${fitted.min.y} to ${fitted.max.y}`);
 const body = errands.model.getObjectByName('body');
@@ -146,7 +158,7 @@ quiet('Gallery print', 'The print pays nothing after the claim');
 
 // The workshop: the model of Encore leaves before the one of Miku is asked for, and a failed load changes nothing for the player
 goTo('Miku · Workshop');
-assert.deepEqual([requests.map(({ giver }) => giver), errands.model, released, encore.standIn.visible], [['encore', 'miku'], null, 3, true], 'On the way the model of Encore is released, her stand-in is back, and Miku is asked for');
+assert.deepEqual([requests.map(({ giver }) => giver), errands.model, released, boned, encore.standIn.visible], [['encore', 'miku'], null, 4, 1, true], 'On the way the model of Encore is released, the bone texture of her skeleton with it and once, her stand-in is back, and Miku is asked for');
 requests[1].reject(new Error('offline'));
 await settle();
 for (let i = 0; i < 5; i++) tick(true);
@@ -213,10 +225,10 @@ assert.deepEqual(half, [{ title: 'Run a studio demo', status: 'accepted', from: 
 requests[2].resolve(fakeModel());
 await settle();
 const drawn = () => { let count = 0; mainland.view.group.getObjectByName('rpg_errands').traverseVisible((node) => { if (node.isMesh) count++; }); return count; };
-assert.ok(errands.model?.parent === errands.npcs[2].spot && drawn() === 3, 'By the lighthouse Encore has her model: two stand-ins and one model are drawn');
+assert.ok(errands.model?.parent === errands.npcs[2].spot && drawn() === 4, 'By the lighthouse Encore has her model: two stand-ins and the two meshes of one model are drawn');
 assert.ok(mainland.view.stats().draws <= 10, 'The view of the mainland draws as before');
 mainland.leave();
-assert.deepEqual([errands.model, released, labels(), errands.npcs.every(({ standIn }) => standIn.visible)], [null, 6, [], true], 'Crossing back releases the model and takes the errand targets away');
+assert.deepEqual([errands.model, released, labels(), errands.npcs.every(({ standIn }) => standIn.visible)], [null, 8, [], true], 'Crossing back releases the model and takes the errand targets away');
 assert.equal(mainland.cross('lighthouse'), true);
 tick();
 assert.equal(requests.length, 4, 'Back at the lighthouse she is asked for again');
@@ -226,13 +238,31 @@ tick();
 assert.deepEqual([requests.length, flying], [4, 1], 'Near Miku while the model of Encore is still on its way, no second request starts');
 requests[3].resolve(fakeModel());
 await settle();
-assert.deepEqual([errands.model, released, drawn()], [null, 9, 3], 'The model of the mascot that was left behind is released when it arrives, not attached');
-tick();
-assert.deepEqual([requests.length, requests[4].giver, flying], [5, 'miku', 1], 'and only then is Miku asked for');
+assert.deepEqual([errands.model, released, drawn()], [null, 12, 3], 'The model of the mascot that was left behind is released when it arrives, not attached');
+assert.deepEqual([requests.length, requests[4].giver, flying, state.starts], [5, 'miku', 1, 3], 'and only then is Miku asked for: the errands wake the room for it themselves');
 mainland.leave();
 requests[4].resolve(fakeModel());
 await settle();
-assert.deepEqual([errands.model, released, drawn()], [null, 12, 3], 'A model that arrives after the way back is released, not attached');
+assert.deepEqual([errands.model, released, drawn(), state.starts], [null, 16, 3, 3], 'A model that arrives after the way back is released, not attached, and wakes nobody');
+assert.equal(labels().length, 0);
+
+// Walking away with no crossing: out of every range a mascot keeps no model, whether it is still on its way or there already
+assert.equal(mainland.cross(), true);
+goTo('Encore · Gallery');
+assert.deepEqual([requests.length, flying, errands.model], [6, 1, null], 'Near Encore her model is asked for');
+goTo('Arrival bench');
+requests[5].resolve(fakeModel());
+await settle();
+for (let i = 0; i < 3; i++) tick(true);
+assert.deepEqual([errands.model, released, boned, drawn(), requests.length, state.starts], [null, 20, 5, 3, 6, 3], 'She was left before her model came: it is released when it arrives, not attached, and nothing is asked for at the arrival');
+goTo('Encore · Gallery');
+requests[6].resolve(fakeModel());
+await settle();
+assert.ok(errands.model?.parent === encore.spot && !encore.standIn.visible && drawn() === 4, 'Back with her the model is asked for again and attached');
+const left = errands.model;
+goTo('Arrival bench');
+assert.deepEqual([errands.model, left.parent, released, boned, drawn(), encore.standIn.visible, requests.length], [null, null, 24, 6, 3, true, 7], 'Walking back to the arrival releases her model, skeleton and all, and her stand-in is back');
+mainland.leave();
 assert.equal(peak, 1, 'Never more than one request for a model at a time');
 assert.equal(labels().length, 0);
 mainland.dispose();
@@ -254,4 +284,4 @@ assert.ok(!/addEventListener\('key/.test(feature), 'The RPG adds no key listener
 assert.ok(/\.room-journal button\{min-width:var\(--hud-hit\);min-height:var\(--hud-hit\)/.test(css) && /forced-colors:active\)\{\n  \.room-journal\{background:Canvas/.test(css), 'The journal has 44 px targets and a forced-colours fallback');
 assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-mainland.mjs && node scripts/check-rpg-errands.mjs'), 'This check runs with npm test, after the mainland');
 
-console.log('PASS check-rpg-errands: old saves, mascots usable without a model, three errands through their targets, single writes and rewards across reloads, save round trip, journal data, one model and one request at a time, release on the way back');
+console.log('PASS check-rpg-errands: old saves, mascots usable without a model, three errands through their targets, single writes and rewards across reloads, save round trip, journal data, one model and one request at a time, release on the way back and out of range, skeletons included');
