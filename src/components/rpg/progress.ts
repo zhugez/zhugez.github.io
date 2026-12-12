@@ -1,25 +1,27 @@
+// The .ts extension lets node load this module for the checks.
+import { maxHpOf, questReduce, validateQuestState, type QuestAction, type QuestState } from './quests.ts';
+
 export const SAVE_KEY = 'zhugez.rpg.save';
 // The garden bench on the island, then one bench at each landmark of the mainland (rpg/world.ts LANDMARKS).
 const BENCHES = ['garden', 'arrival', 'gallery', 'workshop', 'lighthouse'] as const;
-// ponytail: no quest or record is known before the errands slice, so both decode to empty. Fill these from rpg/content.json then.
-const QUESTS: string[] = [], RECORDS: string[] = [];
-const MAX_XP = 1e6, MAX_RECORDS = 64, BASE_HP = 6;
 
 export type BenchId = (typeof BENCHES)[number];
-export type Save = { v: 1; worldGen: 1; seed: number; bench: BenchId; xp: number; quests: Record<string, unknown>; records: string[]; peaceful: boolean };
+export type Save = { v: 1; worldGen: 1; seed: number; bench: BenchId; peaceful: boolean } & QuestState;
 export type Progress = { save: Save; hp: number };
-export type Action = { type: 'rest'; bench: BenchId };
+export type Action = { type: 'rest'; bench: BenchId } | QuestAction;
 export type Store = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
 export const defaultSave = (): Save => ({ v: 1, worldGen: 1, seed: 808, bench: 'garden', xp: 0, quests: {}, records: [], peaceful: false });
-// ponytail: every level has BASE_HP until the errands slice adds level thresholds.
-export const maxHp = (_xp: number) => BASE_HP;
+export const maxHp = maxHpOf;
 const isBench = (id: unknown): id is BenchId => BENCHES.includes(id as BenchId);
 const whole = (value: unknown, max: number, fallback: number) => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max ? value as number : fallback;
 
+/** An action that changes nothing returns the progress it was given, so the caller writes nothing. A claim is one transition: status, XP and record together. */
 export function reduce(progress: Progress, action: Action): Progress {
-  if (action.type !== 'rest' || !isBench(action.bench)) return progress;
-  return { save: { ...progress.save, bench: action.bench }, hp: maxHp(progress.save.xp) };
+  if (action.type === 'rest') return isBench(action.bench) ? { save: { ...progress.save, bench: action.bench }, hp: maxHp(progress.save.xp) } : progress;
+  const quests = questReduce(progress.save, action);
+  // A level gained raises the most HP, not the HP the character has now.
+  return quests === progress.save ? progress : { save: { ...progress.save, ...quests }, hp: progress.hp };
 }
 
 export const encode = (save: Save) => JSON.stringify(save);
@@ -35,10 +37,9 @@ export function decode(text: string | null): { save: Save; status: 'new' | 'save
   const resume = isBench(raw.bench);
   if (resume) save.bench = raw.bench as BenchId;
   save.seed = whole(raw.seed, 0xffffffff, save.seed);
-  save.xp = whole(raw.xp, MAX_XP, 0);
   save.peaceful = raw.peaceful === true;
-  if (typeof raw.quests === 'object' && raw.quests !== null) save.quests = Object.fromEntries(Object.entries(raw.quests).filter(([id]) => QUESTS.includes(id)));
-  if (Array.isArray(raw.records)) save.records = [...new Set(raw.records.slice(0, MAX_RECORDS))].filter((id) => RECORDS.includes(id));
+  // Quests, XP and records: known IDs only, and a claim that was paid stays paid (rpg/quests.ts).
+  Object.assign(save, validateQuestState(raw));
   return { save, status: 'saved', resume };
 }
 

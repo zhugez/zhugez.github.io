@@ -1103,6 +1103,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function back() {
+    if (rpg.back()) return;
     if (!help.open && tvApp?.back()) return;
     if (help.open) {
       help.open = false;

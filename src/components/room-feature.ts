@@ -96,8 +96,8 @@ export type RoomFeature = {
 
 export type FeatureFactory = (ctx: RoomContext) => RoomFeature;
 
-/** exit: play mode ends; it runs before the embedded view comes back. frame: once per drawn frame in play mode; true asks for another frame. */
-export type PlayFeature = { enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; dispose(): void };
+/** exit: play mode ends; it runs before the embedded view comes back. frame: once per drawn frame in play mode; true asks for another frame. back: Esc was pressed; true when the feature closed a panel of its own. */
+export type PlayFeature = { enter(): void; exit?(): void; frame?(info: FrameInfo): boolean; back?(): boolean; dispose(): void };
 
 /** Holds a feature that loads when the visitor first enters play mode. A load that ends after an exit, a new entry or the disposal attaches nothing. */
 export function lazyFeature<T extends PlayFeature>() {
@@ -114,6 +114,7 @@ export function lazyFeature<T extends PlayFeature>() {
       feature?.exit?.();
     },
     frame: (info: FrameInfo) => feature?.frame?.(info) ?? false,
+    back: () => feature?.back?.() ?? false,
     dispose() {
       visit++;
       feature?.dispose();

@@ -156,6 +156,16 @@ export function createWorldView(seed: number) {
     panes.push({ x, y, z, sx, sy, sz, color: '#ffffff' });
     pools.push({ x, y: lift, z: lift > 1 ? z : z - reach * 0.55, sx: reach, sy: 1, sz: reach, color: '#ffffff' });
   };
+  // The print in its frame by the gallery, once hang() has its picture. Both sides are drawn, so the mirror of mainland.ts shows it the right way round.
+  const picture = keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const print = new THREE.Mesh(keep(new THREE.PlaneGeometry(0.76, 1.1)), picture);
+  print.visible = false;
+  // The lit beacon of the lighthouse: a halo around the lamp and a beam through it. Hidden until the lamp is switched on.
+  const beacon = new THREE.Group(), shine = keep(new THREE.MeshBasicMaterial({ color: PALETTE.dark.bulb, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.4, depthWrite: false, fog: false, toneMapped: false }));
+  beacon.add(new THREE.Mesh(keep(new THREE.IcosahedronGeometry(1.2, 1)), shine), new THREE.Mesh(unit, shine));
+  beacon.children[1].scale.set(11, 0.3, 0.3);
+  beacon.visible = false;
+  group.add(print, beacon);
   /** Pick bounds of an interaction: never drawn, but a click and a walk can aim at them. */
   const marks: Record<string, THREE.Object3D> = {};
   function mark(id: string, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
@@ -166,6 +176,13 @@ export function createWorldView(seed: number) {
     mesh.visible = false;
     group.add(mesh);
     marks[id] = mesh;
+  }
+  /** Where the character stands at a mark of the errands. Each is on the trail or within 0.97 of an entrance, where no seed puts a trunk, a rock or water. */
+  const stands: Record<string, Point> = {};
+  /** Pick bounds and a spot for a prop of the errands at x, against a front wall at z. */
+  function prop(id: string, x: number, z: number) {
+    mark(id, x, 0.7, z - 0.2, 0.9, 1.4, 0.5);
+    stands[id] = { x: x + 0.25, z: z - 0.65 };
   }
   // A bench is drawn behind its rest spot. Its collider is benchSolid in world.ts: move the two together.
   function bench(id: string, spot: Point) {
@@ -183,9 +200,14 @@ export function createWorldView(seed: number) {
   }
   // Paving lies under the blob shadow of the character (0.006 over the ground in room.ts), or it would cover it.
   for (const line of TRAIL) box((line.x0 + line.x1) / 2, 0.002, (line.z0 + line.z1) / 2, line.x1 - line.x0 + TRAIL_WIDTH, 0.004, line.z1 - line.z0 + TRAIL_WIDTH, PATH);
-  for (const { id, footprint: f, bench: seat, interact } of LANDMARKS) {
+  for (const { id, footprint: f, bench: seat, entrance, interact } of LANDMARKS) {
     const x = (f.x0 + f.x1) / 2, z = (f.z0 + f.z1) / 2, w = f.x1 - f.x0, d = f.z1 - f.z0;
     bench(id, seat);
+    if (id !== 'arrival') {
+      // A mascot waits beside the trail, a step before the door. rpg/errands.ts draws her there.
+      mark('npc:' + id, entrance.x - 0.75, 0.6, entrance.z - 1.05, 0.5, 1.2, 0.5);
+      stands['npc:' + id] = { x: entrance.x - 0.25, z: entrance.z - 1.05 };
+    }
     if (id === 'arrival') {
       // The return sign: the twin of the one in the garden, on a slab that ends where the trail begins.
       box(x, 0.002, z, 2.2, 0.004, 1.2, STONE);
@@ -196,8 +218,11 @@ export function createWorldView(seed: number) {
     } else if (id === 'gallery') {
       box(x, 1.2, z, w, 2.4, d, '#e9e4d8');
       box(x, 2.49, z, w + 0.5, 0.18, d + 0.5, '#5b5f73');
-      box(x - 1.9, 1.45, f.z0 - 0.03, 1.4, 1, 0.08, PLANK);
-      box(x - 1.9, 1.45, f.z0 - 0.06, 1.2, 0.8, 0.06, '#7d97ec');
+      // The frame of the print. hang() puts the picture in it.
+      box(entrance.x - 1.1, 1.4, f.z0 - 0.03, 0.9, 1.25, 0.08, PLANK);
+      box(entrance.x - 1.1, 1.4, f.z0 - 0.06, 0.76, 1.1, 0.06, '#7d97ec');
+      print.position.set(entrance.x - 1.1, 1.4, f.z0 - 0.1);
+      prop('gallery:break', entrance.x - 1.1, f.z0);
       front(id, x, interact.x + 0.3, f.z0, '#f2c6d8');
       pane(x, 2.02, f.z0 - 0.03, 0.9, 0.36, 0.06, 1.7);
       pane(x + 2.55, 1.45, f.z0 - 0.03, 0.5, 0.8, 0.06, 1.1);
@@ -207,6 +232,11 @@ export function createWorldView(seed: number) {
       box(x + 1.6, 3, z + 1, 0.5, 1.2, 0.5, '#7b4a3f');
       front(id, x, interact.x + 0.3, f.z0, '#e6d7b0');
       pane(x - 1.8, 1.3, f.z0 - 0.03, 1.1, 0.8, 0.06, 1.6);
+      // The test console: a lit screen on a post.
+      box(entrance.x - 1, 0.45, f.z0 - 0.2, 0.08, 0.9, 0.08, DARK);
+      box(entrance.x - 1, 1, f.z0 - 0.2, 0.5, 0.36, 0.3, DARK);
+      pane(entrance.x - 1, 1, f.z0 - 0.36, 0.4, 0.26, 0.02, 0.6);
+      prop('workshop:test-console', entrance.x - 1, f.z0);
     } else {
       box(x, 0.3, z, w, 0.6, d, STONE);
       box(x, 1.7, z, 2, 2.2, 2, '#f1efe8');
@@ -221,6 +251,11 @@ export function createWorldView(seed: number) {
       pane(x, 4, z - 0.82, 0.4, 0.6, 0.06, 1.5);
       // The lamp, and its halo level with it: the play camera looks down on both.
       pane(x, 5.2, z, 1, 0.76, 1, 2.6, 5.2);
+      beacon.position.set(x, 5.2, z);
+      // The switch of the beacon, on a post before the steps.
+      box(entrance.x - 0.6, 0.4, f.z0 - 0.15, 0.08, 0.8, 0.08, DARK);
+      box(entrance.x - 0.6, 0.86, f.z0 - 0.15, 0.24, 0.24, 0.16, '#e8c15a');
+      prop('lighthouse:beacon', entrance.x - 0.6, f.z0);
     }
   }
   const fixed = (geometry: THREE.BufferGeometry, items: Item[], material: THREE.Material = matte) => {
@@ -245,6 +280,14 @@ export function createWorldView(seed: number) {
     group,
     fog,
     marks,
+    stands,
+    beacon,
+    /** Puts the picture in the frame by the gallery. The view owns the texture from here on. */
+    hang(texture: THREE.Texture) {
+      picture.map = keep(texture);
+      picture.needsUpdate = true;
+      print.visible = true;
+    },
     attached: attached as ReadonlySet<string>,
 
     /** Follows the resident window around the character at (x, z): a chunk that left it is released at once, a new one is attached nearest first, at most limit per call. Returns how many still wait. */
@@ -265,6 +308,8 @@ export function createWorldView(seed: number) {
       fog.color.set(palette.sky[1]);
       fog.near = light ? DAY_FOG : NIGHT.fog;
       glows.visible = !light;
+      // Lit by nothing, the print would glow in the dark.
+      picture.color.setScalar(light ? 1 : 0.5);
     },
 
     stats() {

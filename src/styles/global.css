@@ -525,6 +525,34 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 .room-rpg-link:is(:hover,:focus-visible){background:var(--hud-pill-hover);}
 .room-stage .room-rpg-link:focus-visible{outline:2px solid var(--hud-accent);outline-offset:2px;box-shadow:0 0 0 4px var(--hud-solid);}
 @media (forced-colors:active){.room-rpg-art{background:Canvas;}.room-rpg-link{background:Canvas;color:LinkText;border-color:LinkText;}}
+/* RPG errands: the steps of an errand and its record sleeve, on a card and in the journal; then the journal itself, a pane under the stage controls. */
+.room-rpg-errand{display:grid;gap:6px;margin-top:4px;padding-top:8px;border-top:1px solid var(--hud-line);font-size:.9375rem;}
+.room-rpg-steps{display:grid;gap:4px;margin:0;padding:0;list-style:none;color:var(--hud-muted);font-size:.875rem;line-height:1.45;}
+.room-rpg-steps li{display:flex;gap:8px;}
+.room-rpg-steps .room-rpg-mark{flex:none;width:1em;color:var(--hud-accent);font-weight:700;text-align:center;}
+.room-rpg-sleeve{display:flex;align-items:center;gap:10px;min-height:var(--hud-hit);margin:0;color:var(--hud-text);font-size:.875rem;font-weight:600;}
+.room-rpg-sleeve::before{content:'';flex:none;width:36px;height:36px;border:1px solid var(--hud-line);border-radius:4px;background:radial-gradient(circle at 78% 50%,var(--hud-solid) 0 3px,var(--hud-accent) 4px 6px,var(--hud-text) 7px 15px,transparent 16px),var(--hud-chip);}
+.room-hud-actions button[data-journal]{display:inline-flex;align-items:center;justify-content:center;padding-inline:12px;}
+.room-hud-actions button[data-journal] svg{display:none;width:20px;height:20px;}
+.room-journal{position:absolute;top:calc(100% + 6px);right:0;display:grid;gap:8px;width:min(22rem,100%);max-height:calc(100dvh - 9rem);overflow:auto;overscroll-behavior:contain;padding:14px 16px;border:1px solid;border-color:var(--hud-rim);border-radius:var(--hud-radius);background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);box-shadow:var(--hud-depth);color:var(--hud-muted);font-size:.875rem;line-height:1.45;text-shadow:var(--hud-text-shadow);pointer-events:auto;}
+.room-journal[hidden]{display:none;}
+.room-journal header{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.room-journal :is(h2,h3,h4,p){margin:0;}
+.room-journal h2{color:var(--hud-text);font-size:1.125rem;font-weight:600;letter-spacing:-.01em;}
+.room-journal h3{padding-top:8px;border-top:1px solid var(--hud-line);color:var(--hud-muted);font:500 .6875rem 'JetBrains Mono',monospace;letter-spacing:.1em;text-transform:uppercase;}
+.room-journal h4{color:var(--hud-text);font-size:.9375rem;font-weight:600;}
+.room-journal-stats{color:var(--hud-text);font-weight:600;}
+.room-journal button{min-width:var(--hud-hit);min-height:var(--hud-hit);padding:0 12px;border:0;border-radius:10px;background:var(--hud-chip);color:var(--hud-text);font:700 .8125rem 'Hanken Grotesk',sans-serif;cursor:pointer;}
+@media (max-width:560px){
+  .room-hud-actions button[data-journal]{padding-inline:0;}
+  .room-hud-actions button[data-journal] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .room-hud-actions button[data-journal] svg{display:block;}
+}
+@media (forced-colors:active){
+  .room-journal{background:Canvas;color:CanvasText;border-color:CanvasText;}
+  .room-rpg-sleeve::before{background:Canvas;border-color:CanvasText;}
+  .room-rpg-mark{color:CanvasText;}
+}
 :is(.room-enter,.room-prompt,.room-help summary):is(:hover,:focus-visible),.room-help[open] summary{--hud-pane:var(--hud-fill-lift);}
 :is(.room-enter,.room-prompt,.room-help summary):active{--hud-pane:var(--hud-fill-lift);}
 :is(.room-hud :is(button,select),.room-seat button,.room-recovery button,.deck-hud .vinyl-btn,.deck-hud-text):where(:not([aria-disabled=true])):is(:hover,:focus-visible){background-color:var(--hud-hover);}

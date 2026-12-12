@@ -16,6 +16,10 @@ type Options = {
   /** Rests at a bench and returns the words for its card. */
   rest(bench: LandmarkId): string;
   card(content: CardContent): Node | null;
+  /** A card of a landmark was read. The answer is the news of the errands for that card, or nothing. */
+  read?(id: string): string;
+  /** True after a crossing, false before the way back: what else lives on the mainland comes and goes with it. */
+  zone?(on: boolean): void;
 };
 
 /** Milliseconds of route and collision work per frame. A search or a new window that needs more goes on in the next frame. */
@@ -99,6 +103,7 @@ export function createMainland(ctx: Context, opts: Options) {
     ctx.scene.fog = view.fog;
     theme();
     for (const target of targets) ctx.addTarget(target);
+    opts.zone?.(true);
     return true;
   }
 
@@ -106,6 +111,7 @@ export function createMainland(ctx: Context, opts: Options) {
   function leave(spot: readonly [number, number] = opts.island) {
     if (!active) return;
     active = false;
+    opts.zone?.(false);
     for (const target of targets) ctx.removeTarget(target.object);
     view.group.removeFromParent();
     ctx.scene.fog = null;
@@ -133,12 +139,12 @@ export function createMainland(ctx: Context, opts: Options) {
     // Reading a card is the whole visit. Its link is an offer: nothing here opens a page or a mail by itself.
     target('workshop', 'Workshop', landmark('workshop').interact, {
       action: () => 'Look at the project',
-      use: () => forge ? 'ShadowForge is the project on this bench. The link opens it in a new tab.' : 'ShadowForge is the project on this bench.',
+      use: () => (forge ? 'ShadowForge is the project on this bench. The link opens it in a new tab.' : 'ShadowForge is the project on this bench.') + (opts.read?.('workshop:shadowforge') ?? ''),
       card: () => forge ? opts.card({ link: ['Open ShadowForge', forge[1]] }) : null,
     }),
     target('lighthouse', 'Lighthouse', landmark('lighthouse').interact, {
       action: () => 'Read the contact card',
-      use: () => mail ? `Say hello: ${mail[1].slice(7).split('?')[0]}` : 'The lamp is lit. The contact links are on the page.',
+      use: () => (mail ? `Say hello: ${mail[1].slice(7).split('?')[0]}` : 'The lamp is lit. The contact links are on the page.') + (opts.read?.('lighthouse:contact-card') ?? ''),
       card: () => mail ? opts.card({ link: ['Write an email', mail[1]] }) : null,
     }),
   ];
