@@ -122,7 +122,8 @@ export function createMainland(ctx: Context, opts: Options) {
     active = false;
     opts.zone?.(false);
     for (const target of targets) ctx.removeTarget(target.object);
-    view.group.removeFromParent();
+    // Out of the scene, and out of the memory of the renderer: the next crossing is a loading point again.
+    view.dispose();
     ctx.scene.fog = null;
     showStudio(true);
     if (!ctx.travel(null, spot[0], spot[1])) ctx.travel(null, ...ctx.home());

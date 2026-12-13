@@ -8,7 +8,7 @@ import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import { lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
+import { bufferRatio, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { toonify } from './toon';
@@ -317,6 +317,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const blobTexture = new THREE.CanvasTexture(blob);
 
   const motion = matchMedia('(prefers-reduced-motion:reduce)');
+  // A phone or a small window: on the mainland it draws at a pixel ratio of 1 at most (bufferRatio).
+  const handheld = matchMedia('(pointer:coarse),(max-width:700px)');
   // Its own manager, so dispose() can abort the requests of the studio and of nothing else.
   const loader = new GLTFLoader(new THREE.LoadingManager()).setMeshoptDecoder(MeshoptDecoder);
   const targets: Target[] = [];
@@ -559,8 +561,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function renderFrame() {
     const { x: width, y: height } = frameSize;
     if (!width || !height || graphicsPaused || renderer.getContext().isContextLost()) return false;
-    const maxRatio = Math.min(devicePixelRatio || 1, 1.5);
-    const ratio = slow ? Math.min(maxRatio, 1, 320 / Math.max(width, height)) : maxRatio;
+    const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);
     renderer.getSize(bufferSize);
     try {
       // Resizing clears the canvas. Present a new frame in the same callback.
@@ -1403,7 +1404,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function render(now: number) {
     frame = 0;
     if (!(visible || exploring) || document.hidden || disposed || !loaded || graphicsPaused) return;
-    const cap = dragging || exploring ? 0 : slow ? 100 : 33;
+    const cap = frameGap(exploring, nav.away, dragging, slow);
     if (now - drawn < cap) { schedule(); return; }
     const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
     lastTime = now;

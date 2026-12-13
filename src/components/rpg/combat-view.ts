@@ -115,16 +115,21 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
     }
   }
 
+  /** Frees what the renderer holds of the view. Nothing here is lost: drawn again, three uploads it again. */
+  function release() {
+    bugs.dispose();
+    for (const mesh of [bugs, incoming, pulse]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+  }
+
   return {
-    group, frame, theme, hitLabels: hitLabels as readonly HitLabel[], tickHitLabels, clearHitLabels,
+    group, frame, theme, hitLabels: hitLabels as readonly HitLabel[], tickHitLabels, clearHitLabels, release,
     dispose() {
       clearHitLabels();
       group.removeFromParent();
-      bugs.dispose();
-      for (const mesh of [bugs, incoming, pulse]) {
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-      }
+      release();
       group.clear();
     },
   };

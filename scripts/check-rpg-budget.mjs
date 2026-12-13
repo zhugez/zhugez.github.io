@@ -1,0 +1,351 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { BENCH_REST } from '../src/components/feature-garden.ts';
+import { bufferRatio, frameGap } from '../src/components/room-feature.ts';
+import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
+import { TICK } from '../src/components/rpg/combat.ts';
+import { chunkSpawns } from '../src/components/rpg/encounters.ts';
+import { SAVE_KEY } from '../src/components/rpg/progress.ts';
+import { CHUNK, LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
+import { El, page } from './rpg-dom.mjs';
+
+// Node counts what is drawn and what is held. It does not certify the frame time of a phone: that is measured on one.
+
+// The model of a mascot, as small as a binary glTF can be: one triangle.
+function glb() {
+  const json = JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: 'body' }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36 }] });
+  const text = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4)), points = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer), words = (...values) => Buffer.from(new Uint32Array(values).buffer);
+  const file = Buffer.concat([words(0x46546c67, 2, 28 + text.length + points.length), words(text.length, 0x4e4f534a), text, words(points.length, 0x004e4942), points]);
+  return file.buffer.slice(file.byteOffset, file.byteOffset + file.length);
+}
+const requests = [];
+globalThis.fetch = async (request) => { requests.push(request.url); return { status: 200, arrayBuffer: async () => glb() }; };
+// The print of the gallery is an image: the check hands it over itself, as the load event of a browser does.
+const images = [], createElementNS = document.createElementNS;
+document.createElementNS = (space, tag) => { const node = createElementNS(space, tag); if (tag === 'img') images.push(node); return node; };
+const disk = { text: null, getItem: (key) => key === SAVE_KEY ? disk.text : null, setItem: (key, value) => { if (key === SAVE_KEY) disk.text = value; } };
+globalThis.localStorage = disk;
+const { rpgFeature } = await import('../src/components/feature-rpg.ts');
+
+// The stage of room.ts, as far as the RPG looks into it
+const make = (tag, className, parent) => { const node = new El(tag); node.className = className; parent?.append(node); return node; };
+const stage = make('div', 'room-stage'), hudBar = make('div', 'room-hud', stage), navBar = make('div', 'room-nav', hudBar);
+const help = make('details', 'room-help', navBar), helpKeys = make('dl', 'room-help-keys', help);
+make('button', '', make('div', 'room-hud-actions', hudBar)).dataset.exit = '';
+const card = make('div', 'room-card', stage);
+help.open = false;
+page.active = stage;
+
+// A stand-in for the studio: the real navigation and the real RPG layer, a studio of one lit box to hide, and the loop of room.ts.
+// The pace is that of a run, so that twenty trips stay short: a tick still sweeps less than the footprint of the character.
+const PACE = 1.5 * 1.7;
+assert.ok(PACE * TICK < RADIUS);
+const nav = createNavigation();
+assert.equal(nav.build([]), true);
+const scene = new THREE.Scene(), studio = new THREE.Group(), player = new THREE.Group(), sign = new THREE.Group(), bench = new THREE.Group();
+const room = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+sign.name = 'garden_sign';
+bench.name = 'garden_bench';
+scene.add(studio, new THREE.HemisphereLight(), new THREE.DirectionalLight());
+studio.add(player, sign, bench, room);
+const input = { x: 0, z: 0 }, facing = { x: 0, y: 1 };
+let targets = [], routeTarget = null, clock = 1000, lastTime = 0, drawn = 0;
+const count = { frames: 0, ticks: 0 };
+const commit = nav.commit;
+// Only the fixed tick of the mainland commits a position (rpg/fight.ts), once per tick that moves.
+nav.commit = (x, z) => { count.ticks++; return commit(x, z); };
+const ctx = {
+  stage, scene, world: studio, player, nav,
+  get camera() { return cameras[1]; },
+  renderer: { domElement: { clientWidth: 390, clientHeight: 844 } },
+  base: new URL('https://studio.test/'),
+  accent: new THREE.Color('#7d97ec'),
+  works: ['one.webp'],
+  links: [['Portfolio', 'https://shadowforge.vercel.app'], ['Email', 'mailto:hello@example.com']],
+  isLight: () => false,
+  still: () => false,
+  start() {},
+  gesture() {},
+  addTarget: (target) => targets.push(target),
+  removeTarget: (object) => { targets = targets.filter((target) => target.object !== object); },
+  travel: (land, x, z) => nav.travel(land, x, z),
+  spawn: (x, z) => nav.warp(x, z),
+  home: () => nav.home,
+  arrive: () => { if (routeTarget) arrive(routeTarget); },
+  hideCard: () => card.classList.remove('on'),
+  showCard: () => card.classList.add('on'),
+  clearInput: () => { input.x = input.z = 0; feature.pause(); },
+};
+function arrive(target) {
+  routeTarget = null;
+  target.use();
+  ctx.showCard();
+}
+const find = (label) => targets.find((target) => target.label === label);
+function walkTo(label) {
+  const target = find(label), box = new THREE.Box3().setFromObject(target.object);
+  ctx.hideCard();
+  assert.ok(nav.routeToTarget({ x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, target.at), `There is a way to ${label}`);
+  routeTarget = target;
+  if (!nav.routing) arrive(target);
+}
+
+// The play camera of room.ts, as far out as it ever goes: the ground it shows ends nav.reach from the character (zoomFloor), and on the mainland that is one chunk. In a wide stage and in an upright one.
+const OFFSET = new THREE.Vector3(-1.8, 6.1, 9), slant = OFFSET.length() / OFFSET.y;
+const cameras = [16 / 9, 390 / 844].map((aspect) => {
+  const top = CHUNK / Math.hypot(aspect, slant);
+  return new THREE.OrthographicCamera(-top * aspect, top * aspect, top, -top, 0.01, 100);
+});
+const frusta = cameras.map(() => new THREE.Frustum()), projection = new THREE.Matrix4();
+
+// The renderer of the check. It holds what three holds for the GPU: a thing from the frame that first draws it until its dispose event, as WebGLRenderer.info.memory counts.
+const held = { geometries: new Set(), materials: new Set(), textures: new Set(), pools: new Set() };
+function hold(kind, thing) {
+  if (held[kind].has(thing)) return;
+  held[kind].add(thing);
+  const drop = () => { held[kind].delete(thing); thing.removeEventListener('dispose', drop); };
+  thing.addEventListener('dispose', drop);
+}
+const holds = () => Object.values(held).map((set) => set.size);
+/** Where a material keeps a texture: map, normalMap, envMap and the like. */
+const MAPS = Object.keys(new THREE.MeshStandardMaterial()).filter((slot) => /map$/i.test(slot));
+/** Draws the scene as far as counting goes: the draw calls of the view that shows the most, and the instances of every pool. */
+function render() {
+  const seen = cameras.map(() => 0);
+  let instances = 0;
+  cameras.forEach((view, i) => {
+    view.position.copy(OFFSET).add(player.position);
+    view.lookAt(player.position);
+    view.updateMatrixWorld();
+    frusta[i].setFromProjectionMatrix(projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+  });
+  scene.updateMatrixWorld();
+  scene.traverseVisible((node) => {
+    if (!node.isMesh) return;
+    // three uploads what is visible and in view, also a pool that draws no instance yet. The check holds it in view or not: it is to be let go of either way.
+    hold('geometries', node.geometry);
+    for (const material of [node.material].flat()) {
+      hold('materials', material);
+      for (const slot of MAPS) if (material[slot]) hold('textures', material[slot]);
+    }
+    if (node.isInstancedMesh) {
+      hold('pools', node);
+      instances += node.count;
+      if (!node.count) return;
+    }
+    frusta.forEach((frustum, i) => { if (!node.frustumCulled || frustum.intersectsObject(node)) seen[i]++; });
+  });
+  return { calls: Math.max(...seen), views: seen, instances };
+}
+const most = { views: cameras.map(() => 0), bugs: 0, labels: 0 };
+let last = { calls: 0, instances: 0 }, pool;
+/** One frame of the display at time now, as render() of room.ts takes it: skipped while the last drawn one is too new, else the step of the feature, the island walk when that answers null, and the drawing. paced: false draws the mainland as often as the island. */
+function raf(now, paced = true) {
+  if (now - drawn < frameGap(true, paced && nav.away, false, false)) return false;
+  const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
+  lastTime = now;
+  const fought = feature.step(dt, input.x * PACE, input.z * PACE, PACE, facing);
+  if (fought === null) {
+    if (input.x || input.z) { nav.cancel(); nav.move(input.x * PACE * dt, input.z * PACE * dt); }
+    else if (nav.routing) {
+      const next = nav.leg(PACE * dt);
+      if (next) nav.move(next[0] * next[2], next[1] * next[2]);
+      if (!nav.routing && routeTarget) arrive(routeTarget);
+    }
+  }
+  player.position.set(nav.x, 0, nav.z);
+  feature.frame({ now, dt, animate: true });
+  last = render();
+  drawn = now;
+  count.frames++;
+  if (nav.away) {
+    most.views = most.views.map((calls, i) => Math.max(calls, last.views[i]));
+    most.bugs = Math.max(most.bugs, (pool ??= scene.getObjectByName('rpg_bug')).count);
+  }
+  most.labels = Math.max(most.labels, hits.children.length);
+  return true;
+}
+/** One drawn frame, a tick of time after the last. */
+const frame = () => raf(clock += TICK * 1000);
+const frames = (n) => { for (let i = 0; i < n; i++) frame(); };
+function until(done, limit, why) {
+  for (let i = 0; i < limit; i++) { if (done()) return i; frame(); }
+  assert.ok(done(), why);
+  return limit;
+}
+/** Lets the requests that are out come in. */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+const byClass = (name) => stage.all().find((node) => node.className === name);
+
+// The two helpers of the render loop of room.ts
+assert.deepEqual([frameGap(false, false, false, false), frameGap(false, false, false, true), frameGap(false, false, true, true)], [33, 100, 0], 'The embedded studio draws as before: 30 frames a second, 10 on a slow device, and every frame under a drag');
+assert.deepEqual([frameGap(true, false, false, false), frameGap(true, false, false, true), frameGap(true, true, false, false), frameGap(true, true, true, true)], [0, 0, 30, 30], 'Play mode draws every frame on the island and holds 30 ms between two on the mainland, whatever else goes on');
+assert.deepEqual([bufferRatio(3, 390, 844, false, false), bufferRatio(3, 390, 844, false, true), bufferRatio(1, 390, 844, false, true), bufferRatio(0.75, 390, 844, false, true), bufferRatio(undefined, 390, 844, false, false)], [1.5, 1, 1, 0.75, 1], 'A handheld on the mainland draws at a pixel ratio of 1 at most; elsewhere the cap stays 1.5');
+assert.deepEqual([bufferRatio(2, 800, 600, true, false), bufferRatio(2, 800, 600, true, true), bufferRatio(2, 200, 100, true, false)], [0.4, 0.4, 1], 'The slow path is as it was: 320 px along the long side');
+
+const bare = stage.all().length;
+disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'garden', xp: 0, quests: {}, records: [], peaceful: false });
+const feature = rpgFeature(ctx);
+const hits = byClass('room-rpg-hits');
+const land = new World(808, RADIUS);
+land.update(...chunkOf(-5, 13));
+const bug = [...land.chunks.values()].flatMap((chunk) => chunkSpawns(land, chunk)).find((spawn) => spawn.hp === 2);
+assert.ok(bug, 'The starter bug is where the check expects it');
+const bugs = () => scene.getObjectByName('rpg_bug')?.count ?? 0;
+/** What the scene, the stage and the renderer hold now. */
+const census = () => {
+  let nodes = 0;
+  scene.traverse(() => nodes++);
+  return { calls: last.calls, instances: last.instances, fog: !!scene.fog, children: scene.children.length, nodes, holds: holds(), targets: targets.length, stage: stage.all().length };
+};
+
+/** One trip: over, along the trail to the three landmarks, a fight with the starter bug, back, a rest in the garden, and out of play mode and in again. What was counted on the way. */
+async function trip() {
+  const seen = { models: 0, requests: requests.length };
+  assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+  frames(3);
+  seen.arrival = census();
+  for (const place of ['Gallery', 'Lighthouse', 'Workshop']) {
+    walkTo(place);
+    until(() => !nav.routing, 4000, `The walk to the ${place} ends`);
+    ctx.hideCard();
+    // The walk passed a mascot whose model was still on its way: that request ends first, and the one for the mascot here after it.
+    for (let i = 0; i < 2; i++) { await settle(); frames(3); }
+    if (scene.getObjectByName('body')) seen.models++;
+    seen[place] = census();
+  }
+  // Back to the arrival, and from there to the clearing of the starter bug
+  walkTo('Arrival bench');
+  until(() => !nav.routing, 6000, 'The walk back to the arrival ends');
+  ctx.hideCard();
+  const spots = Array.from({ length: 16 }, (_, i) => [bug.x + Math.cos(i * Math.PI / 8) * 0.7, -bug.z + Math.sin(i * Math.PI / 8) * 0.7])
+    .filter(([x, z]) => !land.blocked(x, -z, RADIUS)).sort((a, b) => Math.hypot(a[0] - nav.x, a[1] - nav.z) - Math.hypot(b[0] - nav.x, b[1] - nav.z));
+  assert.ok(spots.some((spot) => nav.routeToPoint(...spot)), 'There is a way to the clearing');
+  until(() => !nav.routing, 3000, 'The walk to the clearing ends');
+  assert.equal(bugs(), 1, 'The bug is in its clearing');
+  seen.fight = 0;
+  for (let swing = 0; swing < 6 && bugs(); swing++) {
+    feature.key('KeyJ', false, false);
+    for (let i = 0; i < 14; i++) { frame(); seen.fight = Math.max(seen.fight, last.calls); }
+  }
+  frames(20);
+  assert.equal(bugs(), 0, 'A few swings clear the bug');
+  walkTo('Signpost · Island');
+  until(() => !nav.away, 4000, 'The walk to the sign crosses back');
+  frames(3);
+  seen.island = census();
+  // The rest fills the clearing again for the next trip.
+  find('Garden bench').use();
+  feature.exit();
+  feature.enter();
+  frames(2);
+  seen.requests = requests.length - seen.requests;
+  return seen;
+}
+
+// Before the first crossing: nothing of the mainland is asked for, drawn or held
+frames(2);
+const baseline = census();
+assert.deepEqual([baseline.calls, baseline.instances, baseline.holds, requests, images], [1, 0, [1, 1, 0, 0], [], []], 'On the island the renderer holds the studio alone, and nothing of the mainland was fetched');
+feature.enter();
+assert.ok(!nav.away && Math.hypot(nav.x - BENCH_REST[0], nav.z - BENCH_REST[1]) < 1e-9, 'The visit begins at the garden bench');
+
+// Twenty trips
+const TRIPS = 20, trips = [];
+// The measured worst case: the wide 16:9 view on the trail between the gallery and the workshop. The cap catches growth per chunk and per crossing; it is not a target.
+const DRAWS = 13;
+for (let i = 0; i < TRIPS; i++) {
+  trips.push(await trip());
+  // The print of the gallery arrives after the first trip.
+  if (!i) images.forEach((image) => image.listeners.load.forEach((listener) => listener.call(image)));
+}
+const [first, second] = trips, final = trips.at(-1);
+assert.deepEqual([images.length, first.arrival.holds[2], second.arrival.holds[2]], [1, 0, 1], 'The print is fetched once, at the first crossing, and held as one texture from the crossing after it arrives');
+assert.deepEqual(final, second, 'The twentieth trip counts what the second did: draw calls, instances, scene nodes, targets, stage nodes, requests, and what the renderer holds, at the arrival, at each landmark and back on the island');
+for (const [i, seen] of trips.entries()) {
+  assert.deepEqual(seen.island, baseline, `Back on the island after trip ${i + 1} the scene, the stage and the renderer hold what they held before the first crossing`);
+  assert.equal(seen.models, 3, `On trip ${i + 1} each mascot got her model`);
+}
+assert.ok(second.arrival.holds.every((held, i) => held > baseline.holds[i]) && second.arrival.instances > 1000, `On the mainland the renderer holds the land: ${second.arrival.holds}, ${second.arrival.instances} instances`);
+assert.ok(most.bugs >= 1 && most.bugs <= 6 && pool.instanceMatrix.count === 6, `Never more than 6 bugs are active, and their pool holds no more: got ${most.bugs} of ${pool.instanceMatrix.count}`);
+assert.deepEqual([most.labels, hits.children.length], [8, 8], 'The −1 labels are a pool of eight nodes, on every frame');
+const places = ['arrival', 'Gallery', 'Lighthouse', 'Workshop'].map((place) => `${place.toLowerCase()} ${final[place].calls}`).join(', ');
+const draws = `wide view ${most.views[0]}, upright view ${most.views[1]}, ${places}, fight ${final.fight}`;
+assert.ok(most.views.every((calls) => calls > 0 && calls <= DRAWS), `The mainland and the fight take at most ${DRAWS} draw calls in either view, got ${draws}`);
+
+// Pacing. A display of 60 Hz hands over 120 frames in two seconds: on the island each is drawn, on the mainland every other one, and the fight ticks 30 times a second either way
+/** Frames of a display with the walk key held: for two seconds, or with ticks given until that many ticks ran. How many frames it handed over, how many were drawn, how many ticks ran, and where the character ended. */
+function display(hz, paced, ticks) {
+  const before = { ...count };
+  let shown = 0;
+  [input.x, input.z] = heading;
+  for (; ticks === undefined ? shown < 2 * hz : count.ticks - before.ticks < ticks; shown++) raf(clock += 1000 / hz, paced);
+  input.x = input.z = 0;
+  return { shown, drawn: count.frames - before.frames, ticks: count.ticks - before.ticks, at: [nav.x, nav.z] };
+}
+const arrival = LANDMARKS[0], span = Math.hypot(arrival.entrance.x - arrival.bench.x, arrival.entrance.z - arrival.bench.z);
+// From the bench of the arrival to its entrance and on: in the scene, where z is mirrored.
+const heading = [(arrival.entrance.x - arrival.bench.x) / span, -(arrival.entrance.z - arrival.bench.z) / span];
+assert.equal(nav.away, false);
+const island = display(60, true);
+assert.deepEqual([island.drawn, island.ticks], [120, 0], 'On the island every frame of the display is drawn, and the fight ticks nothing');
+/** The same walk from the head of the trail, on a display of its own. */
+function walk(hz, paced, ticks) {
+  assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+  // The first frame of a crossing runs no tick. Then the time begins.
+  frames(2);
+  const from = [nav.x, nav.z], run = display(hz, paced, ticks);
+  find('Signpost · Island').use();
+  frames(2);
+  return { ...run, walked: Math.hypot(run.at[0] - from[0], run.at[1] - from[1]) };
+}
+const paced = walk(60, true), fast = walk(120, true), unpaced = walk(60, false, paced.ticks);
+assert.deepEqual([paced.drawn, fast.drawn, unpaced.drawn], [60, 60, unpaced.shown], 'On the mainland a 60 Hz display draws 30 frames a second, and so does one of 120 Hz');
+// Each tick with the key held commits its sweep, so the commits are the ticks: sixty in two seconds, give or take the one that the time left over from the frame before decides.
+assert.ok(Math.abs(paced.ticks - 60) <= 1 && Math.abs(fast.ticks - 60) <= 1 && Math.abs(unpaced.shown - 2 * unpaced.ticks) <= 2 && paced.walked > 1, `The fight ticks 30 times a second however many frames are drawn, got ${paced.ticks} and ${fast.ticks} ticks in two seconds, and ${unpaced.ticks} in ${unpaced.shown} frames that were all drawn`);
+assert.deepEqual(unpaced.at, paced.at, 'The pacing is no part of the simulation: after as many ticks the character stands on the same spot, to the last bit, drawn 30 or 60 times a second');
+
+// Leaving play mode on the mainland, next to a mascot who has her model, lets go of all of it as the crossing back does
+/** Over, and to the gallery, where Encore gets her model. */
+async function toGallery() {
+  assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+  walkTo('Gallery');
+  until(() => !nav.routing, 4000, 'The walk to the gallery ends');
+  ctx.hideCard();
+  for (let i = 0; i < 2; i++) { await settle(); frames(3); }
+  assert.ok(scene.getObjectByName('body') && census().holds.every((held, i) => held > baseline.holds[i]), 'A mascot has her model, and the renderer holds the land');
+}
+await toGallery();
+feature.exit();
+frames(3);
+assert.deepEqual([nav.away, census()], [false, baseline], 'Out of play mode from the mainland: the character is on the island, and the scene and the renderer hold what they held before the first crossing');
+
+// Disposal on the mainland, with the model of a mascot in the scene and the request for the next one out
+feature.enter();
+await toGallery();
+const asked = requests.length;
+walkTo('Workshop');
+until(() => requests.length > asked, 4000, 'The walk to the workshop asks for the next model');
+feature.dispose();
+await settle();
+player.position.set(nav.x, 0, nav.z);
+last = render();
+assert.deepEqual([nav.away, census(), page.listeners.focus, help.listeners.toggle, helpKeys.children.length], [false, { ...baseline, stage: bare }, [], [], 0], 'Disposal lets go of everything: the scene and the renderer hold the studio alone, also once the model that was on its way has come in, and no node or listener of the RPG is left in the stage');
+room.geometry.dispose();
+room.material.dispose();
+assert.deepEqual(holds(), [0, 0, 0, 0], 'With the studio released too the renderer holds nothing');
+
+// The wiring in room.ts, where no node check can run the loop itself
+const source = readFileSync(new URL('../src/components/room.ts', import.meta.url), 'utf8');
+const loop = source.slice(source.indexOf('function render(now: number) {'), source.indexOf('const pollState ='));
+const order = ['const cap = frameGap(exploring, nav.away, dragging, slow);', 'if (now - drawn < cap) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;'].map((text) => loop.indexOf(text));
+assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of room.ts skips a frame that comes too soon before it takes any time for the tick: the time between two drawn frames reaches the fight whole');
+assert.ok(source.includes('const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);') && source.includes('Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach'), 'The play camera is the one this check counts with');
+assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);') && source.includes('ratio !== renderer.getPixelRatio()'), 'A phone or a small window draws the mainland at a pixel ratio of 1 at most, and each frame sets the ratio of where the character is: it comes back with the island');
+assert.ok(source.includes('key.castShadow = recordKey.castShadow = !surface && !slow;'), 'No light casts a shadow on the mainland');
+const rpg = ['room-feature.ts', 'feature-rpg.ts', 'rpg/mainland.ts', 'rpg/world-view.ts', 'rpg/combat-view.ts', 'rpg/fight.ts', 'rpg/errands.ts'].map((file) => readFileSync(new URL('../src/components/' + file, import.meta.url), 'utf8')).join('\n');
+assert.ok(source.split('requestAnimationFrame(').length === 2 && !/requestAnimationFrame|setTimeout|setInterval/.test(rpg) && !/postprocessing|EffectComposer/.test(source + rpg), 'One frame loop, no timer for the pacing, and no postprocessing');
+assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-fight.mjs && node scripts/check-rpg-budget.mjs'), 'This check runs with npm test, after the fight');
+
+console.log(`PASS check-rpg-budget: ${TRIPS} trips over the trail with a fight plateau (draw calls: ${draws}; cap ${DRAWS}; ${Math.max(...trips.map((seen) => Math.max(seen.arrival.instances, seen.Gallery.instances, seen.Lighthouse.instances, seen.Workshop.instances)))} instances, ${most.bugs} of 6 bugs, 8 hit labels), the renderer holds the studio alone after each way back, after an exit and after disposal, 30 drawn frames and 30 ticks a second on the mainland at 60 and 120 Hz, every frame on the island, pixel ratio 1 for a handheld on the mainland`);

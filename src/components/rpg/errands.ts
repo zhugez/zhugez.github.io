@@ -131,6 +131,11 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
     model = resident = null;
     queued = false;
   }
+  /** Frees what the renderer holds of the stand-ins. Nothing here is lost: drawn again, three uploads them again. */
+  function free() {
+    figure.dispose();
+    Object.values(paint).forEach((material) => material.dispose());
+  }
   /** Gives npc her model: one model and one request at most. A load that ends after its mascot was dismissed is thrown away, and only then is the next one asked for. */
   function attend(npc: Npc) {
     if (npc === resident) return;
@@ -224,7 +229,7 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
         if (on) ctx.addTarget(entry);
         else ctx.removeTarget(entry.object);
       }
-      if (!on) dismiss();
+      if (!on) { dismiss(); free(); }
     },
     /** Once per drawn frame on the mainland. True while something of the errands moves. */
     frame({ now, animate }: Pick<FrameInfo, 'now' | 'animate'>) {
@@ -249,8 +254,7 @@ export function createErrands(ctx: Context, view: ReturnType<typeof createWorldV
     dispose() {
       dismiss();
       group.removeFromParent();
-      figure.dispose();
-      Object.values(paint).forEach((material) => material.dispose());
+      free();
     },
   };
 }

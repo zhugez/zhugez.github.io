@@ -9,64 +9,8 @@ import { AIM_REACH, createFight } from '../src/components/rpg/fight.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
 import { SAVE_KEY, decode } from '../src/components/rpg/progress.ts';
 import { LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
+import { El, Input, page } from './rpg-dom.mjs';
 
-// A document with just what the RPG layer touches: elements with children, classes, data, listeners and focus. Nothing is laid out or drawn.
-class El {
-  constructor(tag) {
-    Object.assign(this, { tag, children: [], parent: null, dataset: {}, listeners: {}, hidden: false, className: '', textContent: '' });
-    const on = new Set();
-    this.classList = { add: (name) => on.add(name), remove: (name) => on.delete(name), contains: (name) => on.has(name) };
-    this.style = { setProperty: (name, value) => { this.style[name] = value; } };
-  }
-  append(...nodes) {
-    for (const node of nodes) {
-      if (!(node instanceof El)) { this.textContent += node; continue; }
-      node.remove();
-      node.parent = this;
-      this.children.push(node);
-    }
-  }
-  before(node) {
-    node.remove();
-    node.parent = this.parent;
-    this.parent.children.splice(this.parent.children.indexOf(this), 0, node);
-  }
-  remove() {
-    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
-    this.parent = null;
-  }
-  replaceChildren(...nodes) {
-    for (const child of [...this.children]) child.remove();
-    this.append(...nodes);
-  }
-  setAttribute(name, value) { this[name] = value; }
-  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
-  removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] ?? []).filter((entry) => entry !== listener); }
-  contains(node) { for (; node; node = node.parent) if (node === this) return true; return false; }
-  is(part) { return part[0] === '.' ? this.className.split(' ').includes(part.slice(1)) : part[0] === '[' ? part.slice(6, -1) in this.dataset : part === this.tag; }
-  closest(part) { for (let node = this; node; node = node.parent) if (node.is(part)) return node; return null; }
-  all() { return [this, ...this.children.flatMap((child) => child.all())]; }
-  querySelector(selector) {
-    const [last, ...above] = selector.split(' ').reverse();
-    return this.all().slice(1).find((node) => node.is(last) && above.every((part) => node.parent?.closest(part))) ?? null;
-  }
-  focus() { page.active = this; }
-  /** An event that bubbles, as a click and a change do. */
-  fire(type) { for (let node = this; node; node = node.parent) for (const listener of node.listeners[type] ?? []) listener({ target: this }); }
-  /** Its words and those of everything in it. */
-  get text() { return this.children.map((child) => child.text).join(' ') + this.textContent; }
-}
-class Input extends El {}
-const page = { focus: true, hidden: false, active: null, listeners: {} };
-globalThis.HTMLInputElement = Input;
-globalThis.document = {
-  createElement: (tag) => tag === 'input' ? new Input(tag) : new El(tag),
-  createElementNS: (_, tag) => new El(tag),
-  hasFocus: () => page.focus,
-  get hidden() { return page.hidden; },
-  get activeElement() { return page.active; },
-};
-globalThis.window = { addEventListener: (type, listener) => { (page.listeners[type] ??= []).push(listener); }, removeEventListener: (type, listener) => { page.listeners[type] = page.listeners[type].filter((entry) => entry !== listener); } };
 // No model of a mascot is fetched here: her stand-in serves.
 globalThis.fetch = () => Promise.reject(new Error('offline'));
 const disk = { text: null, writes: 0, getItem: (key) => key === SAVE_KEY ? disk.text : null, setItem: (key, value) => { disk.writes++; if (key === SAVE_KEY) disk.text = value; } };
@@ -583,6 +527,17 @@ const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), '
 assert.ok(!/\.room-rpg-say[^{,]*[{,][^}]*(display:none|visibility:hidden)/.test(css) && !/said\.hidden/.test(feature$), 'The live region is never taken out of the page: empty, it is still in the accessibility tree');
 assert.ok(/\.room-rpg-fight\{[^}]*gap:4px/.test(css) && css.includes('.room-rpg-fight .room-rpg-say:empty{margin-top:-4px;}'), 'Empty, it gives back the gap of its row and nothing else');
 assert.ok(/\.room-rpg-actions button\{min-width:var\(--hud-hit\);min-height:var\(--hud-hit\)/.test(css) && /--hud-hit:44px/.test(css.replaceAll(' ', '')), 'The two buttons are 44 px targets');
+// A narrow stage, 390 px wide: the two buttons stand in a row in the bottom band, and while they show the prompt and the card stand above that row. The HP stays on one line.
+{
+  const narrow = css.slice(css.indexOf('@media (max-width:700px){\n  .room-rpg-actions{'));
+  const rules = narrow.slice(0, narrow.indexOf('\n}\n')), touch = css.indexOf('@media (hover:none),(pointer:coarse){.room-rpg-actions{');
+  assert.ok(touch > 0 && css.indexOf(rules) > touch, 'The rules for a narrow stage come after the column of the buttons on touch, so they win over it');
+  assert.ok(rules.includes('.room-rpg-actions{bottom:var(--hud-bottom);flex-direction:row;}') && !/\.room-rpg-actions button\{[^}]*(min-(width|height)|font-size)/.test(rules), 'Narrow, the buttons are a row at the bottom, as high and as wide as ever: 44 px, and 52 px on touch');
+  const above = '.room-stage:has(.room-rpg-actions:not([hidden])) ';
+  assert.ok(rules.includes(above + '.room-prompt{bottom:calc(var(--hud-bottom) + 60px);}') && rules.includes(above + '.room-card{bottom:calc(var(--hud-bottom) + 132px);}'), 'While the buttons show, the prompt stands 8 px above a 52 px button and the card above the prompt: nothing lies over the buttons');
+  assert.ok(/\.room-stick\{[^}]*left:max\(20px,env\(safe-area-inset-left\)\);bottom:var\(--hud-bottom\);width:116px/.test(css) && /\.room-rpg-actions\{[^}]*right:max\(16px,env\(safe-area-inset-right\)\)/.test(css), 'The stick keeps the left 136 px of that band and the buttons stand at its right end');
+  assert.ok(/\.room-rpg-hp\{[^}]*white-space:nowrap;\}/.test(css) && /\.room-rpg-hp i\{flex:0 1 96px;min-width:24px;/.test(css) && !/\.room-rpg-hp i\{[^}]*[^-]width:96px/.test(css), 'The HP and its number stay on one line, and in a narrow row the bar gives way');
+}
 assert.ok(/forced-colors:active\)\{\n  \.room-rpg-fight,[^}]+\{background:Canvas;color:CanvasText/.test(css) && css.includes('.room-rpg-actions button{background:ButtonFace;color:ButtonText'), 'The fight HUD has a forced-colours fallback');
 assert.ok(/prefers-reduced-transparency:reduce\)\{\n  :is\(\.room,\.room-stage\)\{--hud-fill:var\(--hud-solid\)/.test(css) && !/\.room-rpg-[^{]*\{[^}]*(rgba|blur\()/.test(css), 'Its glass comes from the HUD tokens alone, so it turns solid with them');
 assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-encounters.mjs && node scripts/check-rpg-fight.mjs'), 'This check runs with npm test, after the encounters');

@@ -323,6 +323,7 @@ export function createWorldView(seed: number) {
       };
     },
 
+    /** Takes the view out of its scene and frees what the renderer holds of it: buffers, programs and the print. Nothing here is lost: drawn again, three uploads it again. */
     dispose() {
       group.removeFromParent();
       for (const node of group.children) if (node instanceof THREE.InstancedMesh) node.dispose();

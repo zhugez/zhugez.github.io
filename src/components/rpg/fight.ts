@@ -155,7 +155,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       closed = false;
       drawn.length = 0;
       view.clearHitLabels();
-      if (!on) { view.group.removeFromParent(); return; }
+      if (!on) { view.group.removeFromParent(); view.release(); return; }
       place(nav.x, -nav.z);
       // Straight into the scene, next to the mirrored view of the land: the combat view mirrors its points itself.
       ctx.scene.add(view.group);
