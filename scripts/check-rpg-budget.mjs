@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { BENCH_REST } from '../src/components/feature-garden.ts';
-import { bufferRatio, frameGap } from '../src/components/room-feature.ts';
+import { EARLY, FRAME, bufferRatio, frameDue, frameGap } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
@@ -50,7 +50,7 @@ bench.name = 'garden_bench';
 scene.add(studio, new THREE.HemisphereLight(), new THREE.DirectionalLight());
 studio.add(player, sign, bench, room);
 const input = { x: 0, z: 0 }, facing = { x: 0, y: 1 };
-let targets = [], routeTarget = null, clock = 1000, lastTime = 0, drawn = 0;
+let targets = [], routeTarget = null, clock = 1000, lastTime = 0, drawn = 0, due = 0;
 const count = { frames: 0, ticks: 0 };
 const commit = nav.commit;
 // Only the fixed tick of the mainland commits a position (rpg/fight.ts), once per tick that moves.
@@ -140,9 +140,10 @@ function render() {
 }
 const most = { views: cameras.map(() => 0), bugs: 0, labels: 0 };
 let last = { calls: 0, instances: 0 }, pool;
-/** One frame of the display at time now, as render() of room.ts takes it: skipped while the last drawn one is too new, else the step of the feature, the island walk when that answers null, and the drawing. paced: false draws the mainland as often as the island. */
-function raf(now, paced = true) {
-  if (now - drawn < frameGap(true, paced && nav.away, false, false)) return false;
+/** One frame of the display at time now, as render() of room.ts takes it: skipped on the mainland until one is due and elsewhere while the last drawn one is too new, else the step of the feature, the island walk when that answers null, and the drawing. pace: false draws the mainland as often as the island. */
+function raf(now, pace = true) {
+  const paced = pace && nav.away;
+  if (paced ? now < due - EARLY : now - drawn < frameGap(true, false, false)) return false;
   const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
   lastTime = now;
   const fought = feature.step(dt, input.x * PACE, input.z * PACE, PACE, facing);
@@ -158,6 +159,7 @@ function raf(now, paced = true) {
   feature.frame({ now, dt, animate: true });
   last = render();
   drawn = now;
+  if (paced) due = frameDue(due, now);
   count.frames++;
   if (nav.away) {
     most.views = most.views.map((calls, i) => Math.max(calls, last.views[i]));
@@ -178,9 +180,12 @@ function until(done, limit, why) {
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 const byClass = (name) => stage.all().find((node) => node.className === name);
 
-// The two helpers of the render loop of room.ts
-assert.deepEqual([frameGap(false, false, false, false), frameGap(false, false, false, true), frameGap(false, false, true, true)], [33, 100, 0], 'The embedded studio draws as before: 30 frames a second, 10 on a slow device, and every frame under a drag');
-assert.deepEqual([frameGap(true, false, false, false), frameGap(true, false, false, true), frameGap(true, true, false, false), frameGap(true, true, true, true)], [0, 0, 30, 30], 'Play mode draws every frame on the island and holds 30 ms between two on the mainland, whatever else goes on');
+// The helpers of the render loop of room.ts
+assert.deepEqual([frameGap(false, false, false), frameGap(false, false, true), frameGap(false, true, true)], [33, 100, 0], 'The embedded studio draws as before: 30 frames a second, 10 on a slow device, and every frame under a drag');
+assert.deepEqual([frameGap(true, false, false), frameGap(true, false, true), frameGap(true, true, true)], [0, 0, 0], 'Play mode draws every frame on the island, whatever else goes on');
+assert.deepEqual([frameDue(1000, 1000), frameDue(1000, 998), frameDue(1000, 1025), frameDue(1000, 1000 + FRAME)], [1000 + FRAME, 1000 + FRAME, 1000 + FRAME, 1000 + FRAME], 'On the mainland the next frame is due a thirtieth of a second after this one was, also when this one came a little early or up to a frame late: the lateness is not lost');
+assert.deepEqual([frameDue(1000, 1001 + FRAME), frameDue(0, 5000)], [1001 + FRAME + FRAME, 5000 + FRAME], 'After a stall the next frame is due a thirtieth of a second from now: no backlog');
+assert.ok(EARLY > 0 && EARLY < 1000 / 240, 'A frame may come a little early, by less than a frame of the fastest display');
 assert.deepEqual([bufferRatio(3, 390, 844, false, false), bufferRatio(3, 390, 844, false, true), bufferRatio(1, 390, 844, false, true), bufferRatio(0.75, 390, 844, false, true), bufferRatio(undefined, 390, 844, false, false)], [1.5, 1, 1, 0.75, 1], 'A handheld on the mainland draws at a pixel ratio of 1 at most; elsewhere the cap stays 1.5');
 assert.deepEqual([bufferRatio(2, 800, 600, true, false), bufferRatio(2, 800, 600, true, true), bufferRatio(2, 200, 100, true, false)], [0.4, 0.4, 1], 'The slow path is as it was: 320 px along the long side');
 
@@ -275,14 +280,19 @@ const draws = `wide view ${most.views[0]}, upright view ${most.views[1]}, ${plac
 assert.ok(most.views.every((calls) => calls > 0 && calls <= DRAWS), `The mainland and the fight take at most ${DRAWS} draw calls in either view, got ${draws}`);
 
 // Pacing. A display of 60 Hz hands over 120 frames in two seconds: on the island each is drawn, on the mainland every other one, and the fight ticks 30 times a second either way
-/** Frames of a display with the walk key held: for two seconds, or with ticks given until that many ticks ran. How many frames it handed over, how many were drawn, how many ticks ran, and where the character ended. */
-function display(hz, paced, ticks) {
-  const before = { ...count };
-  let shown = 0;
+/** Frames of a display with the walk key held: for two seconds, or with ticks given until that many ticks ran. How many frames it handed over, how many were drawn, how many ticks ran, the longest time between two drawn ones, and where the character ended. */
+function display(hz, pace, ticks) {
+  const before = { ...count }, ran = () => count.ticks - before.ticks;
+  // A tick that never comes fails the check after eight frames for each: it does not hang it.
+  const limit = ticks === undefined ? 2 * hz : ticks * 8 + 10;
+  let shown = 0, gap = 0;
   [input.x, input.z] = heading;
-  for (; ticks === undefined ? shown < 2 * hz : count.ticks - before.ticks < ticks; shown++) raf(clock += 1000 / hz, paced);
+  for (let at = drawn; shown < limit && (ticks === undefined || ran() < ticks); shown++) {
+    if (raf(clock += 1000 / hz, pace)) { if (shown) gap = Math.max(gap, clock - at); at = clock; }
+  }
   input.x = input.z = 0;
-  return { shown, drawn: count.frames - before.frames, ticks: count.ticks - before.ticks, at: [nav.x, nav.z] };
+  if (ticks !== undefined) assert.equal(ran(), ticks, `${ticks} ticks run within ${limit} frames of a ${hz} Hz display`);
+  return { shown, drawn: count.frames - before.frames, ticks: ran(), gap, at: [nav.x, nav.z] };
 }
 const arrival = LANDMARKS[0], span = Math.hypot(arrival.entrance.x - arrival.bench.x, arrival.entrance.z - arrival.bench.z);
 // From the bench of the arrival to its entrance and on: in the scene, where z is mirrored.
@@ -291,19 +301,21 @@ assert.equal(nav.away, false);
 const island = display(60, true);
 assert.deepEqual([island.drawn, island.ticks], [120, 0], 'On the island every frame of the display is drawn, and the fight ticks nothing');
 /** The same walk from the head of the trail, on a display of its own. */
-function walk(hz, paced, ticks) {
+function walk(hz, pace, ticks) {
   assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
   // The first frame of a crossing runs no tick. Then the time begins.
   frames(2);
-  const from = [nav.x, nav.z], run = display(hz, paced, ticks);
+  const from = [nav.x, nav.z], run = display(hz, pace, ticks);
   find('Signpost · Island').use();
   frames(2);
   return { ...run, walked: Math.hypot(run.at[0] - from[0], run.at[1] - from[1]) };
 }
-const paced = walk(60, true), fast = walk(120, true), unpaced = walk(60, false, paced.ticks);
-assert.deepEqual([paced.drawn, fast.drawn, unpaced.drawn], [60, 60, unpaced.shown], 'On the mainland a 60 Hz display draws 30 frames a second, and so does one of 120 Hz');
+const paced = walk(60, true), fast = walk(120, true), odd = walk(40, true), unpaced = walk(60, false, paced.ticks);
+const rates = `${odd.drawn} of ${odd.shown} frames at 40 Hz, ${paced.drawn} of ${paced.shown} at 60 Hz, ${fast.drawn} of ${fast.shown} at 120 Hz`;
+assert.deepEqual([paced.drawn, fast.drawn, odd.drawn, unpaced.drawn], [60, 60, 60, unpaced.shown], `On the mainland a 60 Hz display draws 30 frames a second, and so do one of 120 Hz and one of 40 Hz, where no whole number of frames makes a thirtieth of a second: got ${rates}`);
+assert.ok(Math.abs(paced.gap - FRAME) < 1e-6 && Math.abs(fast.gap - FRAME) < 1e-6 && Math.abs(odd.gap - 50) < 1e-6, `At 60 and at 120 Hz the drawn frames are a thirtieth of a second apart, and at 40 Hz never more than two frames of the display: got ${paced.gap}, ${fast.gap} and ${odd.gap} ms`);
 // Each tick with the key held commits its sweep, so the commits are the ticks: sixty in two seconds, give or take the one that the time left over from the frame before decides.
-assert.ok(Math.abs(paced.ticks - 60) <= 1 && Math.abs(fast.ticks - 60) <= 1 && Math.abs(unpaced.shown - 2 * unpaced.ticks) <= 2 && paced.walked > 1, `The fight ticks 30 times a second however many frames are drawn, got ${paced.ticks} and ${fast.ticks} ticks in two seconds, and ${unpaced.ticks} in ${unpaced.shown} frames that were all drawn`);
+assert.ok([paced, fast, odd].every((run) => Math.abs(run.ticks - 60) <= 1) && Math.abs(unpaced.shown - 2 * unpaced.ticks) <= 2 && paced.walked > 1, `The fight ticks 30 times a second however many frames are drawn, got ${paced.ticks}, ${fast.ticks} and ${odd.ticks} ticks in two seconds, and ${unpaced.ticks} in ${unpaced.shown} frames that were all drawn`);
 assert.deepEqual(unpaced.at, paced.at, 'The pacing is no part of the simulation: after as many ticks the character stands on the same spot, to the last bit, drawn 30 or 60 times a second');
 
 // Leaving play mode on the mainland, next to a mascot who has her model, lets go of all of it as the crossing back does
@@ -339,8 +351,8 @@ assert.deepEqual(holds(), [0, 0, 0, 0], 'With the studio released too the render
 // The wiring in room.ts, where no node check can run the loop itself
 const source = readFileSync(new URL('../src/components/room.ts', import.meta.url), 'utf8');
 const loop = source.slice(source.indexOf('function render(now: number) {'), source.indexOf('const pollState ='));
-const order = ['const cap = frameGap(exploring, nav.away, dragging, slow);', 'if (now - drawn < cap) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;'].map((text) => loop.indexOf(text));
-assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of room.ts skips a frame that comes too soon before it takes any time for the tick: the time between two drawn frames reaches the fight whole');
+const order = ['const paced = exploring && nav.away;', 'if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;', 'if (paced) due = frameDue(due, now);'].map((text) => loop.indexOf(text));
+assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of room.ts skips a frame that comes too soon before it takes any time for the tick: the time between two drawn frames reaches the fight whole. On the mainland the frame that is drawn sets when the next one is due');
 assert.ok(source.includes('const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);') && source.includes('Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach'), 'The play camera is the one this check counts with');
 assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);') && source.includes('ratio !== renderer.getPixelRatio()'), 'A phone or a small window draws the mainland at a pixel ratio of 1 at most, and each frame sets the ratio of where the character is: it comes back with the island');
 assert.ok(source.includes('key.castShadow = recordKey.castShadow = !surface && !slow;'), 'No light casts a shadow on the mainland');
@@ -348,4 +360,4 @@ const rpg = ['room-feature.ts', 'feature-rpg.ts', 'rpg/mainland.ts', 'rpg/world-
 assert.ok(source.split('requestAnimationFrame(').length === 2 && !/requestAnimationFrame|setTimeout|setInterval/.test(rpg) && !/postprocessing|EffectComposer/.test(source + rpg), 'One frame loop, no timer for the pacing, and no postprocessing');
 assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-fight.mjs && node scripts/check-rpg-budget.mjs'), 'This check runs with npm test, after the fight');
 
-console.log(`PASS check-rpg-budget: ${TRIPS} trips over the trail with a fight plateau (draw calls: ${draws}; cap ${DRAWS}; ${Math.max(...trips.map((seen) => Math.max(seen.arrival.instances, seen.Gallery.instances, seen.Lighthouse.instances, seen.Workshop.instances)))} instances, ${most.bugs} of 6 bugs, 8 hit labels), the renderer holds the studio alone after each way back, after an exit and after disposal, 30 drawn frames and 30 ticks a second on the mainland at 60 and 120 Hz, every frame on the island, pixel ratio 1 for a handheld on the mainland`);
+console.log(`PASS check-rpg-budget: ${TRIPS} trips over the trail with a fight plateau (draw calls: ${draws}; cap ${DRAWS}; ${Math.max(...trips.map((seen) => Math.max(seen.arrival.instances, seen.Gallery.instances, seen.Lighthouse.instances, seen.Workshop.instances)))} instances, ${most.bugs} of 6 bugs, 8 hit labels), the renderer holds the studio alone after each way back, after an exit and after disposal, 30 drawn frames and 30 ticks a second on the mainland (${rates}), every frame on the island, pixel ratio 1 for a handheld on the mainland`);

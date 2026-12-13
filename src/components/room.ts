@@ -8,7 +8,7 @@ import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import { bufferRatio, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
+import { EARLY, bufferRatio, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { toonify } from './toon';
@@ -332,7 +332,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
   const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
   let disposed = false, loaded = false, visible = false, slow = lowQuality, graphicsPaused = false;
-  let frame = 0, drawn = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
+  let frame = 0, drawn = 0, due = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
   const frameSize = new THREE.Vector2(), bufferSize = new THREE.Vector2();
   let exposure = 1, pendantBase = 0, deskKeyBase = 0, camZone = -1, roamTimer = 0, roamUntil = 0, shadowAt = -Infinity;
   // seen: half of the studio has been in the viewport. The entrance waits for that, so it does not play below the fold.
@@ -1404,8 +1404,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function render(now: number) {
     frame = 0;
     if (!(visible || exploring) || document.hidden || disposed || !loaded || graphicsPaused) return;
-    const cap = frameGap(exploring, nav.away, dragging, slow);
-    if (now - drawn < cap) { schedule(); return; }
+    const paced = exploring && nav.away;
+    if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }
     const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
     lastTime = now;
     const { active, cam = -1 } = opts.get();
@@ -1545,6 +1545,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (!renderFrame()) return;
     drawn = now;
+    if (paced) due = frameDue(due, now);
     lastPlaying = playing;
     lastActive = active;
     host.dataset.roomDrawCalls = String(renderer.info.render.calls);

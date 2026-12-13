@@ -581,10 +581,11 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 .room-rpg-peaceful input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--hud-accent);}
 /* On touch the two buttons stand in a column above the line of the prompt and of the stick. */
 @media (hover:none),(pointer:coarse){.room-rpg-actions{bottom:calc(var(--hud-bottom) + 132px);flex-direction:column;}.room-rpg-actions button{min-height:52px;}}
-/* A narrow stage has no free column beside the card. The two buttons stand in a row at the bottom right, clear of the stick, and while they show the prompt and the card stand above them. */
+/* A narrow stage has no free column beside the card. The two buttons stand in a row at the bottom right, and while they show the prompt and the card stand above them.
+   The row begins 8 px right of the stick (its inset and its 116 px): where the two labels do not fit on a line each, as at 320 px, a column gives way down to its longest word and the label wraps. */
 @media (max-width:700px){
-  .room-rpg-actions{bottom:var(--hud-bottom);flex-direction:row;}
-  .room-rpg-actions button{padding:0 12px;}
+  .room-rpg-actions{left:calc(max(20px,env(safe-area-inset-left)) + 124px);bottom:var(--hud-bottom);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min-content,max-content);justify-content:end;}
+  .room-rpg-actions button{padding:0 12px;white-space:normal;}
   .room-stage:has(.room-rpg-actions:not([hidden])) .room-prompt{bottom:calc(var(--hud-bottom) + 60px);}
   .room-stage:has(.room-rpg-actions:not([hidden])) .room-card{bottom:calc(var(--hud-bottom) + 132px);}
 }

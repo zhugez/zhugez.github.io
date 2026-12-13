@@ -118,11 +118,21 @@ export type PlayFeature = {
 };
 
 /**
- * The least milliseconds between two drawn frames. Play mode draws every frame of the display on the island and about 30 a second on the mainland; the embedded studio draws 30 a second, and 10 on a slow device.
- * The fixed tick of the mainland (rpg/encounters.ts advance) takes the time between drawn frames, so it runs 30 times a second whatever this draws.
- * 30 ms, not 33: the second frame of a 60 Hz display must pass also when it comes a little early.
+ * The least milliseconds between two drawn frames off the mainland. Play mode draws every frame of the display on the island; the embedded studio draws 30 a second, and 10 on a slow device.
  */
-export const frameGap = (exploring: boolean, away: boolean, dragging: boolean, slow: boolean) => exploring && away ? 30 : dragging || exploring ? 0 : slow ? 100 : 33;
+export const frameGap = (exploring: boolean, dragging: boolean, slow: boolean) => dragging || exploring ? 0 : slow ? 100 : 33;
+
+/**
+ * The mainland draws 30 frames a second on any display: one is due every FRAME ms, and render() of room.ts draws the first frame of the display that comes no more than EARLY ms before it is due.
+ * The fixed tick of the mainland (rpg/encounters.ts advance) takes the time between drawn frames, so it runs 30 times a second whatever is drawn.
+ * EARLY: the second frame of a 60 Hz display must pass also when it comes a little early.
+ */
+export const FRAME = 1000 / 30, EARLY = 3;
+/**
+ * When the frame after the one drawn at now is due. A frame that came late leaves the next one due on time, so a display of 40 Hz draws three frames in four and not every other one.
+ * After a stall the count begins anew: no backlog is drawn in a burst.
+ */
+export const frameDue = (due: number, now: number) => now - due > FRAME ? now + FRAME : due + FRAME;
 
 /** The pixel ratio of the drawing buffer: that of the device up to 1.5, up to 1 where lean (a handheld on the mainland), and on a slow device no more than 320 px along the long side. */
 export function bufferRatio(device: number, width: number, height: number, slow: boolean, lean: boolean) {
