@@ -1,23 +1,26 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { FURNITURE, PARTITIONS, WINGS, wingAt } from './house-layout';
+import { POND, GROUND } from './feature-garden';
 import { FLOOR } from './room-layout';
 import type { RoomContext } from './room-feature';
-import { surface } from './room-harbor';
+import { paintSkyline, surface } from './room-harbor';
 
-const oak = 0xb96b3f, cedar = 0x713827, walnut = 0x422338, cream = 0xffedce, gold = 0xe59a42;
-const jade = 0x20756e, mint = 0x9ed6bd, rose = 0xd9574e, ink = 0x172438, white = 0xfff9e8;
+const oak = 0x986345, cedar = 0x583932, walnut = 0x35212a, cream = 0xffedce, gold = 0xe59a42;
+const jade = 0x384947, mint = 0xb8b49d, rose = 0xb45139, ink = 0x172438, white = 0xfff9e8;
 const half = Math.PI / 2;
 
-export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
+export function buildHouse(ctx: RoomContext, glass: THREE.Material, villa: THREE.Group) {
   const home = new THREE.Group();
   ctx.world.add(home);
+  home.add(villa);
+  villa.visible = true;
   const group = () => {
     const child = new THREE.Group();
     home.add(child);
     return child;
   };
-  const rear = group(), west = group(), east = group(), divider = group(), facade = group();
+  const rear = group(), west = group(), east = group(), divider = group();
   const shade = surface(64, 64);
   const gradient = shade.g.createRadialGradient(32, 32, 0, 32, 32, 32);
   gradient.addColorStop(0, '#15081ded');
@@ -73,7 +76,7 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
     put(cedar, (x0 + x1) / 2, -.11, (z0 + z1) / 2, x1 - x0, .18, z1 - z0);
     const n = Math.ceil((x1 - x0) / .18), dx = (x1 - x0) / n;
     for (let i = 0; i < n; i++) {
-      put([0xe8a664, 0xe0a368, 0xd69259, 0xe5a467][i % 4], x0 + dx * (i + .5), -.01, (z0 + z1) / 2, dx - .006, .02, z1 - z0);
+      put([0xbb8561, 0xb2784e, 0xa97550, 0xb58157][i % 4], x0 + dx * (i + .5), -.01, (z0 + z1) / 2, dx - .006, .02, z1 - z0);
     }
     put(oak, (x0 + x1) / 2, -.07, z1, x1 - x0, .14, .06);
     lit(0xffad51, (x0 + x1) / 2, -.15, z1, x1 - x0, .018, .04);
@@ -85,16 +88,9 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
     parent = [rear, rear, west, east, divider][i] ?? home;
     const x = (x0 + x1) / 2, z = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
     const h = i >= 5 ? .23 : 2.76;
-    put([0x904546, jade, 0x317778, 0x257574, 0xf6ca8c][i] ?? cedar, x, h / 2, z, w, h, d);
+    put([0x734737, jade, 0x485959, 0x65675c, 0xccaf89][i] ?? cedar, x, h / 2, z, w, h, d);
     put(oak, x, h, z, w + .026, .07, d + .026);
     put(cedar, x, .08, z, w + .024, .16, d + .024);
-    if (i >= 5) {
-      parent = facade;
-      put(0x65312b, x, 1.38, z, w, 2.48, d);
-      lit(0xffc36e, x, 1.46, z + .08, w - .12, 1.64, .03);
-      for (let a = x0 + .04; a < x1; a += .22) put(walnut, a, 1.48, z + .11, .034, 1.76, .05);
-      for (const y of [.62, 1.03, 1.87, 2.28]) put(cedar, x, y, z + .12, w, .053, .06);
-    }
   });
   parent = rear;
   const window = (x: number, y: number, w: number, h: number) => {
@@ -146,7 +142,7 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
   for (let i = 0; i < 22; i++) put(white, -9.22 + .22 * Math.cos(i * 2.35), .64, -1.71 + .34 * Math.sin(i * 2), .16, .07 + .09 * Math.sin(i) ** 2, .15, 'ball');
 
   parent = home;
-  put(0xad3b42, -5.42, .01, -.3, 2.95, .02, 3.6);
+  put(0x834537, -5.42, .01, -.3, 2.95, .02, 3.6);
   for (let i = 0; i < 13; i++) {
     put(0xf5af74, -6.76 + .225 * i, .021, 1.28, .14, .004, .14, 'box', 0, .785);
   }
@@ -158,7 +154,7 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
     put(white, x, .79, -1.78, .9, .28, .54, 'soft', .24);
     put(gold, x, .82, -1.49, .59, .38, .23, 'soft', -.24);
   }
-  put(0x297a79, -5.4, .67, -.5, 2.12, .19, 1.55, 'soft');
+  put(0x54634e, -5.4, .67, -.5, 2.12, .19, 1.55, 'soft');
   put(mint, -5.4, .78, -1.17, 2.1, .11, .24, 'soft');
   put(0xec7d48, -5.4, .77, -.04, 2.16, .09, .47, 'soft');
   for (let i = 0; i < 15; i++) put(cream, -6.39 + .14 * i, .817, -.04, .027, .007, .42);
@@ -272,47 +268,6 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
     put(cedar, x, 2.32, .74, .46, .21, .46, 'ball');
   }
 
-  parent = facade;
-  for (const [x, width, rise] of [[-6.89, 6.48, 0], [-.1, 7.25, .54], [6.69, 6.48, 0]]) {
-    put(cedar, x, 2.69 + rise / 2, 2.56, width, .39 + rise, .18);
-    for (const side of [-1, 1]) {
-      const angle = side * .315;
-      put(0x1d3442, x, 3.4 + rise, .06 + side * 1.56, width, .16, 3.32, 'box', angle);
-      for (let i = 0; i < 26; i++) put(0x385364, x - width / 2 + width * i / 26, 3.49 + rise, .06 + side * 1.56, .037, .05, 3.32, 'box', angle);
-      put(cedar, x, 2.84 + rise, .06 + side * 3.12, width, .17, .14);
-      lit(0xffaf5a, x, 2.73 + rise, .06 + side * 3.12, width, .025, .08);
-    }
-    put(0x486778, x, 3.96 + rise, .06, width, .2, .2);
-  }
-  put(cedar, 8.26, 3.96, -.82, .59, 1.52, .68);
-  put(ink, 8.26, 4.74, -.82, .7, .13, .8);
-  put(0x294854, -.1, 2.59, 3.17, 20.03, .12, 1.4, 'box', .16);
-  put(cedar, -.1, 2.45, 3.86, 20.06, .15, .09);
-  for (let i = 0; i < 85; i++) put(oak, -10 + i * .235, 2.45, 3.24, .07, .095, 1.26, 'box', .16);
-  for (const x of [-9.81, -7.22, -3.6, 3.4, 6.98, 9.6]) {
-    put(cedar, x, 1.25, 3.46, .13, 2.5, .13);
-    put(ink, x, .14, 3.46, .18, .28, .18);
-    lit(0xffac43, x, 2.07, 3.58, .26, .42, .26, 'ball');
-  }
-  for (const x of [-3.15, -2.29, -1.43, -.57, 2.21, 3.07]) {
-    put(cedar, x, 1.24, 2.53, .86, 2.48, .1);
-    lit(0xffd591, x, 1.37, 2.59, .79, 1.97, .04);
-    for (const y of [.79, 1.27, 1.75]) put(oak, x, y, 2.635, .84, .036, .05);
-    put(oak, x, 1.37, 2.635, .039, 2, .05);
-  }
-  for (const [x, w] of [[-8.43, 1.24], [-5.36, 1.28], [5.35, 1.48], [8.55, 1.32]]) {
-    put(cedar, x, 1.24, 2.56, w, 2.48, .14);
-    for (let i = -5; i <= 5; i++) put(oak, x + i * w / 12, 1.25, 2.64, .039, 2.44, .03);
-    put(walnut, x + w * .33, 1.12, 2.69, .076, .4, .056);
-    put(gold, x + w * .33, 1.12, 2.73, .034, .28, .04);
-  }
-  for (const x of [-8.98, -6.83, -4.05, 3.01, 6.5, 9.02]) plant(x, 0, 3.15, 1.02);
-  for (let i = 0; i < 5; i++) {
-    const x = .12 + .42 * i;
-    put(0x28335b, x, 2.08, 2.63, .405, .86, .05);
-    put(cream, x, 1.71, 2.67, .405, .023, .025);
-    put(0xffaf53, x, 2.05, 2.68, .185, .035, .185, 'drum', half);
-  }
   for (const [section, list] of batches) for (const { parts, geometry, material } of list.values()) {
     const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
     const color = new THREE.Color();
@@ -334,11 +289,131 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material) {
   toggle(oven, 'Oven', heat, 'Turn on the oven', 'Turn off the oven', ['Heating', 'Off']);
   toggle(table, 'Dining table', dinner, 'Serve dinner', 'Clear the table', ['Dinner is ready', 'Table cleared']);
 
+  const city = surface(1920, 1080);
+  let daylight: boolean | undefined;
+  const skyline = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: city.map, toneMapped: false }));
+  home.add(skyline);
+  const amber = surface(128, 128);
+  const rays = amber.g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  rays.addColorStop(0, '#fff4d4');
+  rays.addColorStop(.34, '#ffc87682');
+  rays.addColorStop(1, '#ff873500');
+  amber.g.fillStyle = rays;
+  amber.g.fillRect(0, 0, 128, 128);
+  const haze = new THREE.MeshBasicMaterial({ map: amber.map, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, color: 0xffb368, opacity: .52 });
+  const halo = new THREE.PlaneGeometry(1, 1);
+  const pools = new THREE.Group();
+  const wash = new THREE.InstancedMesh(halo, haze, 8);
+  for (const [i, [x, y, z, w, d]] of [
+    [-5.3, .06, 3.17, 4.6, .97], [4.89, .06, 3.1, 3, 1.05], [6.29, 3.3, -.15, 5.88, 4.1],
+    [5.5, -.124, 8.82, 3, 1.51], [-6.9, -.119, 6.25, 4.05, 4], [7.69, -.117, 8.19, 2.35, 2.44],
+    [-5.4, -.117, 4.2, 2.36, 1.69], [-6.3, 3.293, 1.1, 4.6, 2.1],
+  ].entries()) {
+    part.position.set(x, y, z);
+    part.rotation.set(-half, 0, 0);
+    part.scale.set(w, d, 1);
+    part.updateMatrix();
+    wash.setMatrixAt(i, part.matrix);
+  }
+  pools.add(wash);
+  home.add(pools);
+  for (const [x, y, z, w, h] of [
+    [-6.87, 4.94, -2, 4, 3.5], [-1, 5.46, .14, 4, 2], [6.23, 5.26, .16, 3, 2],
+    [6.22, 4.06, .53, 3, 1.68], [-5.6, 1.26, 2.94, 5, 3.5], [5.26, 1.23, 3, 4, 3.6],
+    [-6.88, .63, 3.42, 1.94, 1.94], [-3.48, .6, 3.42, 1.93, 1.93], [7.95, .6, 3.4, 1.93, 1.93],
+    [7.8, .26, 8.54, 2.16, 2.13], [-5.35, .23, 4.96, 1.8, 1.8], [-6.83, 2.04, 7.28, 2.86, 3.1],
+  ]) {
+    const panel = new THREE.Mesh(halo, haze);
+    panel.position.set(x, y, z);
+    panel.scale.set(w, h, 1);
+    pools.add(panel);
+  }
+  const leaves = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), materials.solid, 2100);
+  const autumn = [0xef5618, 0xec9718, 0xbc3011, 0xe64012, 0xcb380e];
+  const tint = new THREE.Color();
+  for (let i = 0; i < leaves.count; i++) {
+    const j = i % 10, a = j * 2.4, radius = 1.04 + j * .103, angle = i * .75487;
+    const k = 1.42 * Math.sqrt((i * .618034) % 1);
+    part.position.set(-7.1 + radius * Math.sin(a) + k * Math.sin(angle), 5.23 - j * .245 - .34 * k + .18 * Math.sin(i), 6.34 + radius * Math.cos(a) + k * Math.cos(angle));
+    part.rotation.set(.55 * Math.sin(i * .4), angle, Math.sin(angle * 3) * .32);
+    part.scale.set(.13 + .081 * Math.cos(i), .035, .13);
+    part.updateMatrix();
+    leaves.setMatrixAt(i, part.matrix);
+    leaves.setColorAt(i, tint.setHex(autumn[Math.floor(i / 11) % autumn.length]));
+  }
+  home.add(leaves);
+  const scales = new THREE.MeshBasicMaterial({ color: 0xffeed4 });
+  const vermilion = new THREE.MeshBasicMaterial({ color: 0xff7026 });
+  const koi = Array.from({ length: 6 }, (_, i) => {
+    const fish = new THREE.Group();
+    for (const [x, z, w, d, tone] of [[0, 0, .48, .148, i % 2], [.126, 0, .159, .137, 1], [-.01, .026, .14, .104, 1], [-.236, .041, .157, .085, 0], [-.236, -.041, .157, .085, 0]]) {
+      const patch = new THREE.Mesh(shapes.ball, tone ? vermilion : scales);
+      patch.position.set(x, tone ? .016 : 0, z);
+      patch.scale.set(w, .059, d);
+      fish.add(patch);
+    }
+    home.add(fish);
+    return fish;
+  });
+  const shells = villa.children.map(object => ({ object, section: object.name.split('_')[0] }));
+  villa.traverse(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    node.receiveShadow = true;
+    if (node.material.name === 'Glass') node.material.depthWrite = false;
+  });
+  const warm = new THREE.PointLight(0xffb765, 9, 6);
+  warm.position.set(-1.4, 5.14, .05);
+  const fire = new THREE.PointLight(0xff842f, 5, 4);
+  fire.position.set(6.22, 4.6, -.14);
+  const spot = new THREE.PointLight(0xff943b, 10, 6);
+  spot.position.set(-6.88, 1.26, 7.02);
+  home.add(warm, fire, spot);
   return {
     home,
-    show(overview: boolean, roof: boolean, eye: THREE.Vector3) {
+    frame(now: number, animate: boolean) {
+      const close = pools.visible || Math.hypot(ctx.nav.x - POND.x, ctx.nav.z - POND.z) < 7;
+      if (!close && koi[0].position.y !== 0) return false;
+      koi.forEach((fish, i) => {
+        const a = i * 2.4 + (animate ? now * (.00034 + i * .000021) : 0);
+        const r = .59 + i * .182;
+        fish.position.set(POND.x + Math.sin(a) * r, GROUND + .043, POND.z + Math.cos(a) * r * .85);
+        fish.rotation.y = a;
+      });
+      return close && animate;
+    },
+    show(mode: string, upstairs: boolean, eye: THREE.Vector3) {
+      const overview = !!mode, exterior = mode === 'roof';
+      const high = mode === 'upper' || (!overview && upstairs);
       const { x, z } = ctx.nav;
-      facade.visible = roof;
+      skyline.visible = exterior || high;
+      if (skyline.visible) {
+        if (daylight !== ctx.isLight()) {
+          daylight = ctx.isLight();
+          paintSkyline(city.g, daylight);
+          city.map.needsUpdate = true;
+        }
+        const camera = ctx.camera;
+        const perspective = camera instanceof THREE.PerspectiveCamera;
+        const height = perspective ? 128 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : (camera.top - camera.bottom) / camera.zoom;
+        const aspect = perspective ? camera.aspect : camera.right / camera.top;
+        const size = Math.max(height, height * aspect * 9 / 16);
+        skyline.position.set(0, perspective ? (camera.view?.enabled ? -.09 * height : 0) : .265 * height, -64).applyQuaternion(camera.quaternion).add(eye);
+        skyline.quaternion.copy(camera.quaternion);
+        skyline.scale.set(size * 16 / 9, size, 1);
+      }
+      pools.visible = exterior;
+      haze.opacity = ctx.isLight() ? .18 : .74;
+      const outside = !overview && !upstairs && z > 5.2;
+      for (const { object, section } of shells) {
+        if (section === 'Penthouse') object.visible = exterior || outside;
+        else if (section === 'Gallery') object.visible = exterior || outside || high;
+        else if (section === 'Terrace' || section === 'Salon') object.visible = exterior || high || outside;
+        else if (section === 'Maple') leaves.visible = object.visible = exterior || high || (!overview && (x > -4 || z > 7.5));
+        else if (section === 'Steps') object.visible = overview || upstairs || x < 3.8 || x > 6.8 || z > 3.62;
+      }
+      warm.visible = fire.visible = exterior || high || outside;
       rear.visible = overview || z > -2.44;
       west.visible = overview || x > -9.8 && eye.x >= -9.8;
       east.visible = overview || x < 9.6 && eye.x <= 9.6;

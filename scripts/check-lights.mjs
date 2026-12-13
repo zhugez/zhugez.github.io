@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Box3, Color, Group, Raycaster, SRGBColorSpace, Vector3 } from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { STAIR, UPPER, UPSTAIRS } from '../src/components/house-layout.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createStudioFinishes, shellSign } from '../src/components/room-acoustic-shell.ts';
 import { FLOOR, ROOM } from '../src/components/room-layout.ts';
@@ -98,6 +100,22 @@ for (let i = 0; i < 1000; i++) {
   const c = ledColor(u, s);
   assert.ok(Number.isFinite(ledHue(u, s)));
   for (const v of c) assert.ok(Number.isFinite(v) && v >= 0 && v <= 1.4, `bad ${v}`);
+}
+
+const house = readFileSync(new URL('../public/models/courtyard.glb', import.meta.url));
+assert.ok(house.byteLength < 800 * 1024, 'The courtyard ships as a compressed GLB');
+const { scene: villa } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  .parseAsync(house.buffer.slice(house.byteOffset, house.byteOffset + house.byteLength), '');
+villa.updateMatrixWorld(true);
+const underfoot = (mesh, x, z) => new Raycaster(new Vector3(x, 4, z), new Vector3(0, -1, 0))
+  .intersectObject(villa.getObjectByName(mesh))[0]?.point.y;
+for (const [x, z] of Object.values(UPSTAIRS)) {
+  assert.ok(Math.abs(underfoot('Terrace_Matte', x, z) - UPPER) < .01, 'Upper destinations match the deck mesh');
+}
+for (let i = 0; i < 19; i++) {
+  const z = STAIR.z1 - (i + .5) * (STAIR.z1 - STAIR.z0) / 19;
+  const step = underfoot('Steps_Matte', (STAIR.x0 + STAIR.x1) / 2, z);
+  assert.ok(Math.abs(step - (UPPER - (18 - i) * .18)) < .01, 'Riser ' + i + ' meets the route');
 }
 
 assert.equal(shellSign(new Group()), undefined);

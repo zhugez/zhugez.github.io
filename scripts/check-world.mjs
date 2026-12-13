@@ -1,4 +1,4 @@
-import { PARTITIONS, FURNITURE } from '../src/components/house-layout.ts';
+import { COURT, PARTITIONS, FURNITURE } from '../src/components/house-layout.ts';
 import assert from 'node:assert/strict';
 import { Grid, hits, step } from '../src/components/collide.ts';
 import { ROOM, SLAB, WALL_RECTS } from '../src/components/room-layout.ts';
@@ -7,7 +7,7 @@ import { POND, WORLD, gardenLayout, gardenSolids, inPond, offLand, onIsland } fr
 // The footprint radius and the grid cell of the character in room-navigation.ts. The spawn is the open floor the character starts on.
 const RADIUS = 0.17, CELL = 0.08, SPAWN = [1.4, -0.6];
 const layout = gardenLayout();
-const rects = [...WALL_RECTS, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids(layout)];
+const rects = [...WALL_RECTS, ...COURT, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids(layout)];
 const grid = new Grid(WORLD, CELL, RADIUS, rects, offLand);
 const near = (x, z, reach) => (cx, cz) => Math.hypot(cx - x, cz - z) < reach;
 const walk = (x, z, dx, dz) => step(x, z, dx, dz, RADIUS, rects, WORLD, offLand);

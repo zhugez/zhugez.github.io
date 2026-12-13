@@ -1,6 +1,6 @@
 // The .ts extensions let node load this module for scripts/check-rpg-hub.mjs.
 import { Grid, hits, rectDistance, step, type Rect } from './collide.ts';
-import { WINGS, FURNITURE, PARTITIONS, wingAt } from './house-layout.ts';
+import { HOUSE, COURT, STAIR, UPPER, UPPER_WALLS, WINGS, FURNITURE, PARTITIONS, wingAt } from './house-layout.ts';
 import { FLOOR, ROOM, SLAB, WALL_RECTS } from './room-layout.ts';
 import { GROUND, WORLD, gardenSolids, offLand } from './feature-garden.ts';
 
@@ -34,6 +34,10 @@ export type Navigation = ReturnType<typeof createNavigation>;
 /** The walk surface under the character, the island or the mainland, and the one position of the character on it. Every move goes through here. */
 export function createNavigation() {
   const rects: Rect[] = [];
+  const roof = { ...HOUSE, z1: STAIR.z1 + .72 };
+  const foot: Point = [(STAIR.x0 + STAIR.x1) / 2, STAIR.z1 + .13];
+  const inFlight = (px: number, pz: number) => pz <= STAIR.z1 && pz > STAIR.z0 && px >= STAIR.x0 + RADIUS && px <= STAIR.x1 - RADIUS;
+  let upper = false, ascending = false, deck: Grid | undefined;
   let grid: Grid | undefined, x = 0, z = 0, route: Point[] = [], stuck = 0, ready = false, home: Point = [0, 0];
   // land: the mainland while the character is on it. far: the end of a mainland walk that the route does not reach yet.
   let land: Surface | null = null, far: Point | null = null;
@@ -82,11 +86,16 @@ export function createNavigation() {
   }
 
   /** Plans a route to the first goal with a way to it. False when there is none; the old route stays. */
-  function routeTo(goals: Goal[], here: boolean) {
+  function routeTo(goals: Goal[], here: boolean, upstairs = false) {
+    const across = upper !== upstairs;
+    const start: Point = across ? foot : [x, z];
+    const approach = across ? (upper ? deck : grid)?.path(x, z, near(...foot, .065)) : [];
+    if (!approach) return false;
     for (const goal of goals) {
-      const path = here && goal(x, z) ? [] : grid?.path(x, z, goal);
+      const path = !across && here && goal(x, z) ? [] : (upstairs ? deck : grid)?.path(...start, goal);
       if (!path) continue;
-      route = path;
+      ascending = upstairs;
+      route = approach.concat(path);
       stuck = 0;
       return true;
     }
@@ -102,11 +111,13 @@ export function createNavigation() {
     /** True on the mainland. */
     get away() { return !!land; },
     get reach() { return land?.reach ?? Infinity; },
-    height: () => land ? land.height : groundAt(x, z),
+    get upstairs() { return upper; },
+    height: () => land ? land.height : upper ? UPPER - (UPPER - GROUND) * Math.max(0, z - STAIR.z0) / (STAIR.z1 - STAIR.z0) : groundAt(x, z),
 
     /** Spawns the character on the most open floor near the middle of the room. False when the room has no free floor. */
     build(furniture: Rect[]) {
-      rects.push(...furniture, ...WALL_RECTS, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids());
+      rects.push(...furniture, ...WALL_RECTS, ...COURT, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids());
+      deck = new Grid(roof, CELL, RADIUS, UPPER_WALLS);
       grid = new Grid(WORLD, CELL, RADIUS, rects, offLand);
       let open = -Infinity;
       for (let i = 0; i < grid.free.length; i++) {
@@ -122,7 +133,12 @@ export function createNavigation() {
 
     /** Moves by (dx, dz) and slides along what is in the way. False when the character stays where it is. A route that stays blocked ends. */
     move(dx: number, dz: number) {
-      return commit(...(land ? land.step(x, z, dx, dz, RADIUS) : step(x, z, dx, dz, RADIUS, rects, WORLD, offLand)));
+      if (land) return commit(...land.step(x, z, dx, dz, RADIUS));
+      const next = upper ? step(x, z, dx, dz, RADIUS, UPPER_WALLS, roof)
+        : step(x, z, dx, dz, RADIUS, rects, WORLD, offLand);
+      if (upper && next[1] > STAIR.z1) upper = false;
+      else if (!upper && (!route.length || ascending) && inFlight(...next)) upper = true;
+      return commit(...next);
     },
     /** For the fixed tick of the mainland (rpg/fight.ts), which sweeps the character itself: the end point of one attempted move, also of one that went nowhere. An idle tick commits nothing. */
     commit,
@@ -145,7 +161,7 @@ export function createNavigation() {
       return [(wx - x) / d, (wz - z) / d, Math.min(limit, d)];
     },
 
-    canApproach,
+    canApproach: (rect: Rect, px = x, pz = z) => !upper && canApproach(rect, px, pz),
     /** seat: where to stand at the target. On the island a spot near it will do; on the mainland the walk ends on it, or without one on the middle of rect. */
     routeToTarget(rect: Rect, seat?: { x: number; z: number }) {
       if (land) {
@@ -157,14 +173,15 @@ export function createNavigation() {
         ...[RADIUS + 0.14, REACH, REACH + 0.25, REACH + 0.65].map((reach): Goal => (cx, cz) => rectDistance(cx, cz, rect) < reach),
       ].map((goal) => (cx, cz) => canApproach(rect, cx, cz) && goal(cx, cz)), true);
     },
-    routeToPoint(px: number, pz: number) {
-      return land ? hop([px, pz], true) : routeTo([near(px, pz, 0.08), near(px, pz, 0.4)], false);
+    routeToPoint(px: number, pz: number, upstairs = upper && pz <= STAIR.z0) {
+      return land ? hop([px, pz], true) : routeTo([near(px, pz, 0.08), near(px, pz, 0.4)], false, upstairs || inFlight(px, pz));
     },
     cancel() { halt(); },
 
     /** Puts the character at (x, z) when its footprint fits there. A route stays as it is. */
     warp(px: number, pz: number) {
       if (land ? land.blocked(px, pz, RADIUS) : hits(px, pz, RADIUS, rects, WORLD, offLand)) return false;
+      upper = false;
       x = px;
       z = pz;
       return true;
@@ -173,6 +190,7 @@ export function createNavigation() {
     /** Moves the character onto another surface at (x, z); null is the island. False, with nothing changed, when its footprint does not fit there. Ground that is not loaded is solid, so a crossing happens only once the far side is ready. */
     travel(surface: Surface | null, px: number, pz: number) {
       if (surface ? surface.blocked(px, pz, RADIUS) : hits(px, pz, RADIUS, rects, WORLD, offLand)) return false;
+      upper = false;
       land = surface;
       x = px;
       z = pz;
@@ -181,7 +199,7 @@ export function createNavigation() {
     },
 
     /** Where a ray meets the ground: the slab, or past it the lawn, which lies lower. Null off the land. */
-    pick(origin: Vec, direction: Vec): Point | null {
+    pick(origin: Vec, direction: Vec, upstairs = upper): Point | null {
       const at = (y: number): Point | null => {
         const t = (y - origin.y) / direction.y;
         return t >= 0 && Number.isFinite(t) ? [origin.x + direction.x * t, origin.z + direction.z * t] : null;
@@ -190,6 +208,14 @@ export function createNavigation() {
         const spot = at(land.height);
         return spot && !land.blocked(spot[0], spot[1], RADIUS) ? spot : null;
       }
+      if (upstairs) {
+        const top = at(UPPER);
+        if (top && inside(...top, HOUSE)) return top;
+      }
+      const slope = (UPPER - GROUND) / (STAIR.z1 - STAIR.z0);
+      const t = (UPPER - origin.y - slope * (origin.z - STAIR.z0)) / (direction.y + slope * direction.z);
+      const stair: Point = [origin.x + direction.x * t, origin.z + direction.z * t];
+      if (t >= 0 && inFlight(...stair)) return stair;
       let hit = at(FLOOR);
       if (hit && groundAt(...hit) !== FLOOR) hit = at(GROUND);
       return hit && !offLand(hit[0], hit[1], 0) ? hit : null;

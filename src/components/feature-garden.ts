@@ -10,8 +10,8 @@ export const CLEAR = { x0: -10.4, x1: 10.2, z0: -3.15, z1: 3.0 };
 /** Trees grow only behind this line, so the camera always sees the room over the front lawn. */
 export const TREE_LINE = 1.2;
 /** The floating island the studio stands on: an ellipse with a wavy rim. */
-export const ISLAND = { x: -0.1, z: 0.05, rx: 14, rz: 6 };
-export const POND = { x: -3.15, z: 4.15, rx: 0.95, rz: 0.62 };
+export const ISLAND = { x: -0.1, z: 2.9, rx: 15.1, rz: 10.5 };
+export const POND = { x: -3.67, z: 5.85, rx: 2.1, rz: 1.98 };
 /** A bench on the front lawn: between two bushes by a lantern, 1.5 from the stepping stones. Its back is toward the room. w runs along x, d along z. */
 export const BENCH = { x: -0.65, z: 4.05, w: 1, d: 0.4 };
 /** Where the character stands after a rest: on the lawn just in front of the seat. */
@@ -42,7 +42,7 @@ export function gardenLayout(seed = 808) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const out: Record<Kind, GardenItem[]> = { pine: [], round: [], bush: [], tuft: [], flower: [], stone: [], lamp: [], rock: [], pad: [] };
-  const clear = (x: number, z: number, pad: number) => x > CLEAR.x0 - pad && x < CLEAR.x1 + pad && z > CLEAR.z0 - pad && z < 3.7 + pad;
+  const clear = (x: number, z: number, pad: number) => x > CLEAR.x0 - pad && x < CLEAR.x1 + pad && z > CLEAR.z0 - pad && z < 9.72 + pad;
   const onPath = (x: number, z: number) => z > CLEAR.z1 - 0.3 && Math.abs(x - pathX(z)) < 0.7;
   const scatter = (kind: Kind, count: number, margin: number, size: [number, number], pad: number, ok = (_x: number, _z: number) => true) => {
     for (let tries = 0; out[kind].length < count && tries < count * 60; tries++) {
@@ -51,7 +51,7 @@ export function gardenLayout(seed = 808) {
       out[kind].push({ x, z, s: size[0] + rand() * (size[1] - size[0]), turn: rand() * Math.PI * 2, tone: rand() });
     }
   };
-  const behind = (_x: number, z: number) => z < TREE_LINE;
+  const behind = (x: number, z: number) => z < TREE_LINE && (Math.abs(x) > 10 || z < -4.6);
   const apart = (list: GardenItem[], gap: number) => (x: number, z: number) => list.every((t) => Math.hypot(t.x - x, t.z - z) > gap);
   scatter('round', 9, 0.1, [0.6, 0.9], 0.5, (x, z) => behind(x, z) && apart(out.round, 2.5)(x, z));
   scatter('pine', 29, 0.07, [1.4, 2.8], 0.5, (x, z) => behind(x, z) && apart([...out.round, ...out.pine], 0.8)(x, z));
@@ -62,13 +62,13 @@ export function gardenLayout(seed = 808) {
     const angle = (i / 26) * Math.PI * 2 + rand() * 0.2, r = edge(angle) - 0.03;
     out.rock.push({ x: ISLAND.x + Math.cos(angle) * r * ISLAND.rx, z: ISLAND.z + Math.sin(angle) * r * ISLAND.rz, s: 0.14 + rand() * 0.2, turn: rand() * 3, tone: rand() });
   }
-  for (let i = 0; i < 14; i++) {
-    const angle = (i / 14) * Math.PI * 2;
-    out.rock.push({ x: POND.x + Math.cos(angle) * (POND.rx + 0.08), z: POND.z + Math.sin(angle) * (POND.rz + 0.08), s: 0.08 + rand() * 0.07, turn: rand() * 3, tone: rand() });
+  for (let i = 0; i < 25; i++) {
+    const angle = (i / 25) * Math.PI * 2;
+    out.rock.push({ x: POND.x + Math.cos(angle) * (POND.rx + 0.08), z: POND.z + Math.sin(angle) * (POND.rz + 0.08), s: 0.13 + rand() * 0.17, turn: rand() * 3, tone: rand() });
   }
-  for (const [dx, dz] of [[-0.35, -0.1], [0.3, 0.15], [0.05, 0.3]]) out.pad.push({ x: POND.x + dx, z: POND.z + dz, s: 0.8 + rand() * 0.4, turn: rand() * 6, tone: rand() });
+  for (const [dx, dz] of [[-1.18, -.81], [-1.44, -.68], [-1.22, -.5], [.82, 1.18], [.99, 1.04], [.69, 1.41]]) out.pad.push({ x: POND.x + dx, z: POND.z + dz, s: 0.8 + rand() * 0.4, turn: rand() * 6, tone: rand() });
   for (let z = 3.2; z <= SIGN.z; z += 0.55) out.stone.push({ x: pathX(z) + (rand() - 0.5) * 0.12, z, s: 0.85 + rand() * 0.3, turn: rand() * 3, tone: rand() });
-  for (const [x, z] of [[-0.35, 4.6], [2.15, 4.3], [9.6, 4.1], [-9.8, 4.1]]) out.lamp.push({ x, z, s: 1, turn: 0, tone: 0 });
+  for (const [x, z] of [[-0.35, 4.6], [2.15, 4.3], [3.51, 8.35], [-5.95, 8.25]]) out.lamp.push({ x, z, s: 1, turn: 0, tone: 0 });
   return out;
 }
 
@@ -221,7 +221,25 @@ export const gardenFeature: FeatureFactory = (ctx) => {
   const rock = keep(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }));
   const soil = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
   const lawn = keep(new THREE.MeshStandardMaterial({ map: keep(grassTexture()), roughness: 1 }));
-  const water = keep(new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.3, envMapIntensity: 2.2 }));
+  const ripples = keep(canvasTexture(512, 512, (c) => {
+    const deep = c.createRadialGradient(266, 220, 12, 256, 256, 264);
+    deep.addColorStop(0, '#32969d');
+    deep.addColorStop(.76, '#135974');
+    deep.addColorStop(1, '#12263d');
+    c.fillStyle = deep;
+    c.fillRect(0, 0, 512, 512);
+    for (let i = 1; i < 285; i++) {
+      c.fillStyle = i % 6 ? '#92dcf23d' : '#ffdda6b2';
+      c.fillRect(260 + 224 * Math.sin(i * 7.3), (i * 67) % 512, 3 + 27 * Math.sin(i) ** 2, 1.6);
+    }
+    for (const [x, y] of [[156, 157], [326, 371]]) for (let i = 1; i < 4; i++) {
+      c.beginPath();
+      c.arc(x, y, i * 19, 0, Math.PI * 2);
+      c.strokeStyle = '#bbf3f380';
+      c.stroke();
+    }
+  }));
+  const water = keep(new THREE.MeshStandardMaterial({ roughness: .19, metalness: .22, envMapIntensity: 1.7, map: ripples, emissiveMap: ripples, emissive: 0xffffff }));
   const tinted = [foliage, rock, soil, lawn];
 
   function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, items: { x: number; y: number; z: number; sx: number; sy: number; sz: number; turn: number; color?: THREE.ColorRepresentation }[], shadow = true) {
@@ -339,6 +357,7 @@ export const gardenFeature: FeatureFactory = (ctx) => {
     cover();
     for (const material of tinted) material.color.set(palette.tint);
     water.color.set(palette.water);
+    water.emissiveIntensity = mode === 'dark' ? .45 : .72;
     bulb.color.set(palette.bulb);
     for (const node of [fireflies, ...glows]) node.visible = mode === 'dark';
     shade.material.opacity = mode === 'dark' ? 1 : 0.7;

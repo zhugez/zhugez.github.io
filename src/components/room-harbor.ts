@@ -10,6 +10,70 @@ export function surface(width: number, height: number) {
   return { g: canvas.getContext('2d')!, map };
 }
 
+export function paintSkyline(g: CanvasRenderingContext2D, day: boolean) {
+  const { width, height } = g.canvas;
+  let seed = 71;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const sky = g.createLinearGradient(0, 0, 0, height);
+  for (const [i, tone] of (day ? ['#4286b8', '#97d8ff', '#ffecc3', '#8eb3cc', '#749fbc']
+    : ['#080d2b', '#203871', '#db8892', '#344472', '#0c1735']).entries()) sky.addColorStop(i / 4, tone);
+  g.fillStyle = sky;
+  g.fillRect(0, 0, width, height);
+  const glow = (x: number, y: number, radius: number, color: string) => {
+    const halo = g.createRadialGradient(x, y, 0, x, y, radius);
+    halo.addColorStop(0, color);
+    halo.addColorStop(1, color.slice(0, 7) + '00');
+    g.fillStyle = halo;
+    g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  };
+  if (!day) for (let i = 0; i < 700; i++) {
+    g.fillStyle = i % 9 ? '#fffdd551' : '#fffbea';
+    g.fillRect(random() * width, random() * height * .45, 1.3, 1.3);
+  }
+  glow(1290, 194, 184, '#ffdeb286');
+  g.fillStyle = '#fff3cd';
+  g.beginPath();
+  g.arc(1290, 194, 31, 0, 2 * Math.PI);
+  g.fill();
+  for (let layer = 0; layer < 4; layer++) {
+    const base = 520 + layer * 95;
+    for (let x = 0; x < width;) {
+      const w = Math.floor(19 + random() * (30 + layer * 17));
+      const y = Math.round(455 + layer * 45 - random() ** 2 * (200 + layer * 19));
+      const dark = (day ? ['#a2bfce', '#819daa', '#69899f', '#445f78'] : ['#6a6484', '#414468', '#24355c', '#101d38'])[layer];
+      g.fillStyle = dark;
+      g.fillRect(x, y, w, base - y);
+      g.fillRect(x + w * .21, y - 8, w * .6, 9);
+      if (w > 38) {
+        g.fillRect(x + w / 3, y - 42, 2, 36);
+        glow(x + w / 3, y - 42, 8, '#ff4b4b');
+        g.fillStyle = '#ffbaa5';
+        g.fillRect(x + w / 3, y - 43, 2, 3);
+      }
+      g.fillStyle = '#11132750';
+      g.fillRect(x, y, w * .27, base - y);
+      const hue = ['#ffcb85', '#9ee3ff', '#fed4b8', '#fff9e0'][Math.floor(random() * 4)];
+      for (let v = y + 6; v < base; v += 7) {
+        for (let u = x + 3; u < x + w - 4; u += 6) {
+          g.fillStyle = random() > (day ? .97 : .65) ? hue : '#91acdc29';
+          g.fillRect(u, v, 3, 3);
+          if (random() > .97) glow(u, v, 8, hue + 'a5');
+        }
+      }
+      if (w > 44) {
+        g.fillStyle = hue;
+        g.fillRect(x, y, w, 2);
+      }
+      x += w + Math.round(random() * 6);
+    }
+  }
+  const haze = g.createLinearGradient(0, 428, 0, 890);
+  haze.addColorStop(0, '#22284400');
+  haze.addColorStop(1, day ? '#bfd8df' : '#101733');
+  g.fillStyle = haze;
+  g.fillRect(0, 428, width, height);
+}
+
 export function paintHarbor(g: CanvasRenderingContext2D, day: boolean) {
   const { width, height } = g.canvas;
   let seed = 808;

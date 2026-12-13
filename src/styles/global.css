@@ -342,7 +342,7 @@ html.room-locked{overflow:hidden;}
 .house-tour{position:absolute;bottom:16px;right:16px;z-index:2;min-height:var(--hud-hit);padding:0 16px;border-radius:999px;font:700 .875rem 'Hanken Grotesk',sans-serif;cursor:pointer;}
 .house-tour:hover{--hud-pane:var(--hud-fill-lift);}
 .house-rooms{display:none;}
-@media (max-aspect-ratio:2/3) and (min-height:670px){
+@media (max-aspect-ratio:2/3) and (min-height:740px){
   .house-rooms:has(+ .house-views:not([hidden])){display:grid;position:absolute;z-index:3;left:50%;bottom:calc(var(--hud-bottom) + 70px);translate:-50% 0;grid-template-columns:repeat(3,1fr);gap:6px;width:min(380px,calc(100% - 24px));padding:10px;background:var(--hud-fill);border:1px solid var(--hud-line);border-radius:18px;}
   .house-rooms strong{grid-column:1/-1;text-align:center;color:var(--hud-text);font-size:.875rem;}
   .house-rooms button{min-height:44px;background:var(--hud-chip);color:var(--hud-text);border:1px solid var(--hud-line);border-radius:12px;font:600 .875rem 'Hanken Grotesk',sans-serif;cursor:pointer;}

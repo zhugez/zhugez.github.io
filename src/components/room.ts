@@ -19,7 +19,7 @@ import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
 import { createNavigation, RADIUS, REACH } from './room-navigation';
 import { createStudioFinishes } from './room-acoustic-shell';
 import { buildHouse } from './room-house';
-import { DESTINATIONS, wingAt } from './house-layout';
+import { DESTINATIONS, UPSTAIRS, STAIR, wingAt } from './house-layout';
 import { furnishLoft } from './room-loft';
 
 type Opts = {
@@ -235,8 +235,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       <strong>Walk to</strong>
     </div>
     <div class="house-views" role="group" aria-label="House views" hidden>
-      <button type="button" data-view="plan">Floor plan</button>
       <button type="button" data-view="roof">Exterior</button>
+      <button type="button" data-view="plan">Ground</button>
+      <button type="button" data-view="upper">Upstairs</button>
       <button type="button" data-view="walk">Walk</button>
     </div>
     <button type="button" class="room-prompt" hidden></button>
@@ -251,14 +252,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const views = stage.querySelector<HTMLElement>('.house-views')!;
   const rooms = document.createElement('optgroup');
   rooms.label = 'House';
-  rooms.append(new Option('Full house', 'plan'), new Option('Exterior', 'roof'));
+  rooms.append(new Option('Full house', 'roof'), new Option('Ground floor', 'plan'), new Option('Upstairs', 'upper'));
+  const stops = { ...DESTINATIONS, ...UPSTAIRS };
   const shortcuts = stage.querySelector<HTMLElement>('.house-rooms')!;
-  for (const name of Object.keys(DESTINATIONS)) {
+  for (const name of Object.keys(stops)) {
     rooms.append(new Option(name, name));
+    if (name === 'Dining room' || name === 'Penthouse') continue;
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = name;
-    button.onclick = () => walkTo(null, DESTINATIONS[name]);
+    button.onclick = () => walkTo(null, stops[name], name in UPSTAIRS);
     shortcuts.append(button);
   }
   goto.append(rooms);
@@ -307,7 +310,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   scene.environmentIntensity = 0.24;
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
   const interior = new THREE.PerspectiveCamera(66, 1, 0.06, 80);
-  const view = () => !exploring && camZone === -1 && !focused ? interior : camera;
+  const exterior = new THREE.PerspectiveCamera(34, 1, .1, 140);
+  const view = () => overview === 'roof' ? exterior : !exploring && camZone === -1 && !focused ? interior : camera;
   const world = new THREE.Group();
   scene.add(world);
   const sky = new THREE.HemisphereLight();
@@ -401,6 +405,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
   const themed = host.closest<HTMLElement>('[data-theme]');
   const isLight = () => themed?.dataset.theme === 'light';
+  let architecture: THREE.Group;
   let house: ReturnType<typeof buildHouse> | undefined;
   let overview = '';
   let loft: ReturnType<typeof furnishLoft> | undefined;
@@ -536,11 +541,22 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function place() {
     aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
-    if (overview) {
-      const roof = overview === 'roof';
-      camera.position.set(-3.5, roof ? 10 : 19, 24);
-      camera.lookAt(-.1, 1, .4);
-      camera.zoom = Math.min(camera.right / 11.55, camera.top / 6.35);
+    if (camera.view?.enabled) camera.clearViewOffset();
+    if (overview === 'roof') {
+      exterior.aspect = interior.aspect;
+      exterior.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.29, .49 / exterior.aspect)));
+      exterior.position.set(12.8, 9.5, 24.5);
+      exterior.lookAt(0, 2.63, 2.83);
+      if (interior.aspect <= 2 / 3) exterior.setViewOffset(frameSize.x, frameSize.y, 0, frameSize.y * .09, frameSize.x, frameSize.y);
+      else exterior.clearViewOffset();
+      exterior.updateProjectionMatrix();
+      exterior.updateMatrixWorld();
+    } else if (overview) {
+      const high = overview === 'upper';
+      camera.position.set(-5, 24, 21);
+      camera.lookAt(-.1, high ? 3.25 : .85, high ? 1.02 : 2.5);
+      if (interior.aspect <= 2 / 3) camera.setViewOffset(frameSize.x, frameSize.y, 0, frameSize.y * .09, frameSize.x, frameSize.y);
+      camera.zoom = Math.min(camera.right / 12.3, camera.top / 8.1);
       camera.updateMatrixWorld();
     }
     camera.updateProjectionMatrix();
@@ -548,7 +564,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const eye = view().position;
     if (house) {
       house.home.visible = exploring && !nav.away && !activity;
-      if (house.home.visible) house.show(!!overview, overview === 'roof', eye);
+      if (house.home.visible) house.show(overview, nav.upstairs, eye);
     }
     const ceiling = model?.getObjectByName('studio_ceiling');
     if (ceiling) ceiling.visible = view() === interior && eye.y < 2.65;
@@ -661,10 +677,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   function pickAt(clientX: number, clientY: number) {
-    if (overview === 'roof') return null;
     const rect = canvas.getBoundingClientRect();
     pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
     ray.setFromCamera(pointer, view());
+    if (overview === 'roof' || overview === 'upper' || (!overview && nav.upstairs)) return null;
     const entry = new THREE.Vector3();
     const candidates: { target: Target; distance: number }[] = [];
     for (const target of targets) {
@@ -1002,14 +1018,14 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     start();
   }
 
-  function walkTo(target: Target | null, point?: [number, number]) {
+  function walkTo(target: Target | null, point?: [number, number], upstairs = false) {
     if (!nav.ready || rpg.modal()) return;
     if (overview) houseView('walk');
     hideCard();
     if (seat) standUp();
     pinned = null;
     const destination = target && (target.kind === 'piano' || target.kind === 'computer') && chair ? chair : target;
-    if (!(destination ? nav.routeToTarget(destination.rect, destination.seat ?? destination.at) : nav.routeToPoint(...point!))) {
+    if (!(destination ? nav.routeToTarget(destination.rect, destination.seat ?? destination.at) : nav.routeToPoint(...point!, upstairs))) {
       if (target) showCard(target, 'No way to reach that from here');
       return;
     }
@@ -1044,6 +1060,19 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (held.has('down')) iy -= 1;
     const amount = Math.hypot(ix, iy), k = amount > 0.08 ? Math.min(1, amount) / amount : 0;
     return [(ux * iy - uz * ix) * k, (uz * iy + ux * ix) * k];
+  }
+
+  let arcade = false, roundStart = 0, result = '';
+  function playArcade() {
+    if (!arcade || rpg.modal()) return;
+    const now = performance.now();
+    if (!roundStart) roundStart = now;
+    else {
+      const seconds = (now - roundStart) / 1000;
+      result = seconds.toFixed(2) + ' s · ' + (Math.abs(seconds - 3) <= .15 ? 'Win! Play again' : 'Retry');
+      roundStart = 0;
+    }
+    start();
   }
 
   /** fought: on the mainland the fixed tick of the RPG has moved the character already (rpg/fight.ts) and says whether it walks. Null: the character is moved here. */
@@ -1118,7 +1147,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       near = best;
       if (carded && carded !== near && !nav.routing) hideCard();
     }
-    const text = near && !seat && !nav.routing ? action(near) : '';
+    const [gx, gz] = UPSTAIRS['Game room'];
+    arcade = nav.upstairs && !overview && !nav.routing && Math.hypot(px - gx, pz - gz) < .85;
+    if (!arcade) { roundStart = 0; result = ''; }
+    const text = arcade ? (roundStart ? 'Stop at 3 seconds' : result || 'Play · Count to 3')
+      : near && !seat && !nav.routing ? action(near) : '';
     if (prompt.dataset.text !== text) {
       prompt.dataset.text = text;
       const key = document.createElement('kbd');
@@ -1126,11 +1159,14 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       prompt.replaceChildren(key, text);
       prompt.hidden = !text;
     }
-    host.dataset.roomNear = near?.label ?? '';
+    host.dataset.roomNear = arcade ? 'Game room' : near?.label ?? '';
+    host.dataset.roomFloor = nav.away ? 'mainland' : nav.upstairs ? 'upper' : 'ground';
     host.dataset.roomPlayer = `${px.toFixed(2)},${pz.toFixed(2)}`;
     if (!focused && !activity) {
       lookGoal.set(player.position.x, ground + 0.9, player.position.z);
-      if (!nav.away && wingAt(nav.x, nav.z)) {
+      if (nav.upstairs) {
+        lookGoal.z -= .4;
+      } else if (!nav.away && wingAt(nav.x, nav.z)) {
         lookGoal.x = THREE.MathUtils.lerp(nav.x, nav.x < 0 ? (nav.x < -7.22 ? -8.5 : -5.4) : 6.6, .45);
       } else if (!nav.away) {
         const wide = THREE.MathUtils.smoothstep(interior.aspect, .65, 1.35) * (1 - THREE.MathUtils.smoothstep(viewZoom, 1.25, 2));
@@ -1204,7 +1240,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function enterExplore() {
     if (!loaded || exploring || !nav.ready || recovery.isConnected) return;
-    house ??= buildHouse(context!, loft!.glass);
+    house ??= buildHouse(context!, loft!.glass, architecture);
     exploring = true;
     nav.cancel();
     enteredAt = [nav.x, nav.z];
@@ -1253,7 +1289,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     returnLaptop();
     // Cancel first: a last waypoint within reach would otherwise arrive, and use its target, after the exit began.
     nav.cancel();
-    if (wingAt(nav.x, nav.z)) nav.warp(...nav.home);
+    if (nav.upstairs || wingAt(nav.x, nav.z)) nav.warp(...nav.home);
     updateExplore(0, false);
     setTv(false);
     near = null;
@@ -1307,6 +1343,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (!event.repeat) {
         if (seat) standUp();
         else if (near) use(near);
+        else if (arcade) playArcade();
       }
     }
     else if (event.key === '+' || event.key === '=') zoomBy(1.25);
@@ -1324,6 +1361,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     else if (button.hasAttribute('data-exit')) exitExplore();
     else if (button === stopRoute) stopWalking();
     else if (button === prompt && near) use(near);
+    else if (button === prompt && arcade) playArcade();
     const act = button.dataset.act;
     if (act === 'stand') standUp();
     else if (act === 'back-to-seat') setActivity(null);
@@ -1338,10 +1376,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const target = targets[Number(value)];
     goto.value = '';
     help.open = false;
-    if (value === 'plan' || value === 'roof') houseView(value);
-    else if (Object.hasOwn(DESTINATIONS, value)) {
+    if (value === 'plan' || value === 'roof' || value === 'upper') houseView(value);
+    else if (Object.hasOwn(stops, value)) {
       stage.focus({ preventScroll: true });
-      walkTo(null, DESTINATIONS[value]);
+      walkTo(null, stops[value], value in UPSTAIRS);
     }
     else if (target) walkTo(target);
   };
@@ -1373,7 +1411,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   stage.addEventListener('click', onStageClick);
   stage.addEventListener('wheel', onWheel, { passive: false });
   goto.addEventListener('change', onGoto);
-  tour.onclick = () => { enterExplore(); houseView('plan'); };
+  tour.onclick = () => { enterExplore(); houseView('roof'); };
   enter.addEventListener('click', enterExplore);
 
   function showTip(text: string, clientX: number, clientY: number) {
@@ -1595,6 +1633,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
+    if (house?.home.visible && house.frame(now, animate)) busy = true;
     if (rpg.frame(info)) busy = true;
     if (key.castShadow && now - shadowAt >= SHADOW_MS) { key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true; shadowAt = now; }
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
@@ -1769,8 +1808,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     place();
     const target = pickAt(event.clientX, event.clientY);
     if (exploring) {
-      const ground = !target && nav.pick(ray.ray.origin, ray.ray.direction);
-      if (target || ground) walkTo(target, ground || undefined);
+      const high = overview === 'upper' || (!overview && nav.upstairs);
+      const ground = !target && nav.pick(ray.ray.origin, ray.ray.direction, high);
+      if (target || ground) walkTo(target, ground || undefined, !!ground && high && ground[1] <= STAIR.z0);
       return;
     }
     let note = '';
@@ -1879,18 +1919,22 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   Promise.allSettled([
       loadModel('studio-room.glb'),
       loadModel('studio-shell.glb'),
+      loadModel('courtyard.glb'),
       loadModel('adele-30.glb').catch((error) => { console.error('Vinyl set:', error); return null; }),
       // Props in their own files (scripts/prepare-props.sh): a new prop does not need a new export of the room.
       ...['nj81-kana.glb', 'pegboard.glb', 'studio-decor.glb'].map((file) => loadModel(file).catch((error) => { console.error('Studio prop:', error); return null; })),
     ])
     .then((results) => {
-      const [gltf, shell, vinyl, keyboard, pegboard, decor] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
+      const [gltf, shell, villa, vinyl, keyboard, pegboard, decor] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
       // Settle every request before releasing: optional models can finish after the studio fails or is disposed.
-      if (disposed || !gltf || !shell) {
-        for (const loaded of [gltf, shell, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene);
-        if (!disposed) for (const result of results.slice(0, 2)) if (result.status === 'rejected') throw result.reason;
+      if (disposed || !gltf || !shell || !villa) {
+        for (const loaded of [gltf, shell, villa, vinyl, keyboard, pegboard, decor]) if (loaded) release(loaded.scene);
+        if (!disposed) for (const result of results.slice(0, 3)) if (result.status === 'rejected') throw result.reason;
         return;
       }
+      architecture = villa.scene;
+      architecture.visible = false;
+      world.add(architecture);
       model = gltf.scene;
       const required = ['studio_desk', 'turntable', 'vinyl_record', 'tonearm', 'lg_screen'];
       if (required.some((name) => !model!.getObjectByName(name))) throw new Error('Room asset is missing interaction targets');

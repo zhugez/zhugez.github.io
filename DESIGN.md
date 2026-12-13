@@ -42,9 +42,11 @@ The explorer hides the ceiling so it does not block selection. On wide screens, 
 
 ## House
 
-**Full house** opens the floor plan. **Exterior** shows the roof and sliding screens, and **Walk** returns to the character. Choose a room from **Go to…** or tap open floor to walk there. The front veranda connects the bedroom and bathroom on the left to the studio in the middle and the kitchen and dining table on the right. The garden path starts at the gap in the veranda.
+**Full house** opens a three-quarter view of the two-storey house. The glass front reveals the studio between timber screens. A red maple shades the koi pond, opposite the stairs. The upper lounge, arcade and tatami tea room open onto a terrace with a pergola and fire pit. In the **Game room**, press **E** or tap the prompt to start, then again after three seconds. Stop within 0.15 seconds of the target to win.
 
-The house shares the studio’s harbor panorama. The side windows show different sections of the skyline. The wings use instanced geometry and load on first entry into play. Keep solid furniture, door openings and walking surfaces in `src/components/house-layout.ts`.
+**Ground** and **Upstairs** remove the roof for each floor. Tap open floor or choose a room from **Go to…** to walk there. Routes between floors pass through the foot of the staircase. **Walk** returns to the character. The garden sign still leads to the mainland.
+
+`scripts/blender/courtyard.py` builds the architecture in metres. Export to a temporary GLB, then run `npx -y @gltf-transform/cli@4.5.1 meshopt /tmp/courtyard.glb public/models/courtyard.glb --level high`. Keep the stair endpoints and furniture aligned with `src/components/house-layout.ts`. The skyline, garden water and lighting textures are drawn locally. The studio windows use different crops of the harbor panorama.
 
 ## Garden
 

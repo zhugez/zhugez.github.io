@@ -1,4 +1,4 @@
-import { PARTITIONS, FURNITURE, DESTINATIONS } from '../src/components/house-layout.ts';
+import { COURT, PARTITIONS, FURNITURE, DESTINATIONS, UPSTAIRS, UPPER, STAIR } from '../src/components/house-layout.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { rectDistance, step } from '../src/components/collide.ts';
@@ -182,7 +182,7 @@ const nav = createNavigation();
 assert.deepEqual([nav.ready, nav.warp(1.4, -0.6), nav.routeToPoint(1, 1)], [false, true, false], 'Before the surface is built there is no route');
 assert.equal(createNavigation().build([{ x0: -9, x1: 9, z0: -9, z1: 9 }]), false, 'A room without free floor has no spawn');
 assert.equal(nav.build([]), true);
-const rects = [...WALL_RECTS, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids()];
+const rects = [...WALL_RECTS, ...COURT, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids()];
 const blocked = (x, z) => rects.some((b) => rectDistance(x, z, b) < RADIUS) || offLand(x, z, RADIUS);
 assert.ok(nav.ready && !blocked(nav.x, nav.z) && nav.height() === FLOOR, 'The character spawns on open floor in the room');
 const home = [nav.x, nav.z];
@@ -191,7 +191,7 @@ for (const [dx, dz] of [[0, 20], [-30, 4], [3, -40], [0.4, 0.3], [-25, 25]]) {
   assert.equal(nav.move(dx, dz), Math.hypot(expected[0] - from[0], expected[1] - from[1]) > 1e-4);
   assert.deepEqual([nav.x, nav.z], expected, `A move by ${dx},${dz} is the collision step`);
 }
-assert.equal(nav.height(), FLOOR, 'The veranda extends past the old studio slab');
+assert.ok(nav.warp(-2.3, 3.34) && nav.height() === FLOOR, 'The veranda extends past the old studio slab');
 assert.ok(nav.warp(1.4, 4) && nav.height() === GROUND, 'Past the veranda the ground is the lawn');
 
 const bench = { x0: BENCH.x - BENCH.w / 2, x1: BENCH.x + BENCH.w / 2, z0: BENCH.z - BENCH.d / 2, z1: BENCH.z + BENCH.d / 2 };
@@ -222,7 +222,7 @@ for (const [name, point] of Object.entries(DESTINATIONS)) {
   assert.ok(nav.routeToPoint(...point), name + ' is reachable');
   walk();
   assert.ok(!nav.routing && Math.hypot(nav.x - point[0], nav.z - point[1]) < .1, 'Walk through the door to ' + name);
-  assert.equal(nav.height(), name === 'Garden' ? GROUND : FLOOR);
+  assert.equal(nav.height(), ['Garden', 'Koi pond'].includes(name) ? GROUND : FLOOR);
   assert.equal(nav.pick({ x: point[0], y: 5, z: point[1] }, { x: 0, y: -1, z: .1 })?.[1], point[1] + (5 - nav.height()) * .1);
 }
 assert.ok(!nav.warp(-5.4, -1) && !nav.warp(5.64, .74), 'The bed and dining table are solid');
@@ -241,6 +241,29 @@ walk();
 assert.ok(!nav.routing && nav.height() === FLOOR && nav.canApproach(lp) && rectDistance(nav.x, nav.z, lp) < REACH, 'The walk ends inside at the record ledge');
 
 const down = { x: 0, y: -1, z: 0 };
+for (const [name, point] of Object.entries(UPSTAIRS)) {
+  assert.ok(nav.routeToPoint(...point, true), 'Route to ' + name);
+  let climbed = false;
+  for (let i = 0; nav.routing && i < 4000; i++) {
+    const before = nav.height(), leg = nav.leg(.075);
+    if (leg) nav.move(leg[0] * leg[2], leg[1] * leg[2]);
+    if (nav.height() > FLOOR && nav.z > STAIR.z0) {
+      assert.ok(nav.x > STAIR.x0 && nav.x < STAIR.x1 && Math.abs(nav.height() - before) < .08);
+      climbed = true;
+    }
+  }
+  assert.ok(climbed && !nav.routing && nav.upstairs && nav.height() === UPPER && Math.hypot(nav.x - point[0], nav.z - point[1]) < .1, 'Climb continuously to ' + name);
+  assert.ok(!nav.canApproach(lp), 'No downstairs prompts on the roof');
+  assert.deepEqual(nav.pick({ x: point[0], y: 9, z: point[1] }, down), point);
+  assert.ok(nav.routeToTarget(lp), 'Return to the studio by the stairs');
+  walk();
+  assert.ok(!nav.upstairs && !nav.routing && nav.height() === FLOOR && rectDistance(nav.x, nav.z, lp) < REACH);
+}
+assert.ok(nav.warp(5.44, 8.7));
+for (let i = 0; i < 75; i++) nav.move(0, -.08);
+assert.equal(nav.height(), UPPER, 'Manual movement climbs the stair');
+for (let i = 0; i < 75; i++) nav.move(0, .08);
+assert.equal(nav.height(), GROUND, 'Manual movement descends the stair');
 assert.deepEqual(nav.pick({ x: 1, y: 5, z: 0 }, down), [1, 0], 'A click on the slab lands on the floor');
 assert.deepEqual(nav.pick({ x: 1, y: 5, z: 4 }, down), [1, 4], 'A click past the slab lands on the lawn');
 const slant = nav.pick({ x: 1, y: 5, z: 0 }, { x: 0, y: -1, z: 0.6 });
