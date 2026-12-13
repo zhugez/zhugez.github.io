@@ -223,5 +223,5 @@ export function furnishLoft(model: THREE.Object3D, floor: THREE.Object3D) {
     amber.opacity = day ? .17 : .48;
     blue.opacity = day ? .15 : .43;
   }
-  return { theme, meter, bars, halo };
+  return { theme, meter, bars, halo, glass };
 }

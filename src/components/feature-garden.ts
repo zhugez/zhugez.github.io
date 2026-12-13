@@ -5,12 +5,12 @@ import type { Rect } from './collide';
 export type GardenItem = { x: number; z: number; s: number; turn: number; tone: number };
 type Kind = 'pine' | 'round' | 'bush' | 'tuft' | 'flower' | 'stone' | 'lamp' | 'rock' | 'pad';
 
-/** The studio floor slab plus a margin. Nothing of the garden grows inside it. */
-export const CLEAR = { x0: -4.25, x1: 4.05, z0: -3.15, z1: 3.0 };
+/** The house footprint plus a margin. Nothing of the garden grows inside it. */
+export const CLEAR = { x0: -10.4, x1: 10.2, z0: -3.15, z1: 3.0 };
 /** Trees grow only behind this line, so the camera always sees the room over the front lawn. */
 export const TREE_LINE = 1.2;
 /** The floating island the studio stands on: an ellipse with a wavy rim. */
-export const ISLAND = { x: -0.1, z: 0.05, rx: 6.2, rz: 5.6 };
+export const ISLAND = { x: -0.1, z: 0.05, rx: 14, rz: 6 };
 export const POND = { x: -3.15, z: 4.15, rx: 0.95, rz: 0.62 };
 /** A bench on the front lawn: between two bushes by a lantern, 1.5 from the stepping stones. Its back is toward the room. w runs along x, d along z. */
 export const BENCH = { x: -0.65, z: 4.05, w: 1, d: 0.4 };
@@ -42,7 +42,7 @@ export function gardenLayout(seed = 808) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const out: Record<Kind, GardenItem[]> = { pine: [], round: [], bush: [], tuft: [], flower: [], stone: [], lamp: [], rock: [], pad: [] };
-  const clear = (x: number, z: number, pad: number) => x > CLEAR.x0 - pad && x < CLEAR.x1 + pad && z > CLEAR.z0 - pad && z < CLEAR.z1 + pad;
+  const clear = (x: number, z: number, pad: number) => x > CLEAR.x0 - pad && x < CLEAR.x1 + pad && z > CLEAR.z0 - pad && z < 3.7 + pad;
   const onPath = (x: number, z: number) => z > CLEAR.z1 - 0.3 && Math.abs(x - pathX(z)) < 0.7;
   const scatter = (kind: Kind, count: number, margin: number, size: [number, number], pad: number, ok = (_x: number, _z: number) => true) => {
     for (let tries = 0; out[kind].length < count && tries < count * 60; tries++) {
@@ -53,9 +53,9 @@ export function gardenLayout(seed = 808) {
   };
   const behind = (_x: number, z: number) => z < TREE_LINE;
   const apart = (list: GardenItem[], gap: number) => (x: number, z: number) => list.every((t) => Math.hypot(t.x - x, t.z - z) > gap);
-  scatter('round', 4, 0.1, [0.6, 0.9], 0.5, (x, z) => behind(x, z) && apart(out.round, 2.5)(x, z));
-  scatter('pine', 14, 0.07, [1.4, 2.8], 0.5, (x, z) => behind(x, z) && apart([...out.round, ...out.pine], 0.8)(x, z));
-  scatter('bush', 30, 0.05, [0.2, 0.42], 0.25);
+  scatter('round', 9, 0.1, [0.6, 0.9], 0.5, (x, z) => behind(x, z) && apart(out.round, 2.5)(x, z));
+  scatter('pine', 29, 0.07, [1.4, 2.8], 0.5, (x, z) => behind(x, z) && apart([...out.round, ...out.pine], 0.8)(x, z));
+  scatter('bush', 55, 0.05, [0.2, 0.42], 0.25);
   scatter('tuft', 420, 0.02, [0.7, 1.3], 0.08);
   scatter('flower', 80, 0.04, [0.7, 1.2], 0.2);
   for (let i = 0; i < 26; i++) {
@@ -67,8 +67,8 @@ export function gardenLayout(seed = 808) {
     out.rock.push({ x: POND.x + Math.cos(angle) * (POND.rx + 0.08), z: POND.z + Math.sin(angle) * (POND.rz + 0.08), s: 0.08 + rand() * 0.07, turn: rand() * 3, tone: rand() });
   }
   for (const [dx, dz] of [[-0.35, -0.1], [0.3, 0.15], [0.05, 0.3]]) out.pad.push({ x: POND.x + dx, z: POND.z + dz, s: 0.8 + rand() * 0.4, turn: rand() * 6, tone: rand() });
-  for (let z = 3.2; onIsland(pathX(z), z, 0.03); z += 0.55) out.stone.push({ x: pathX(z) + (rand() - 0.5) * 0.12, z, s: 0.85 + rand() * 0.3, turn: rand() * 3, tone: rand() });
-  for (const [x, z] of [[-0.35, 4.6], [2.15, 4.3], [4.6, -2.2], [-4.9, -1.8]]) out.lamp.push({ x, z, s: 1, turn: 0, tone: 0 });
+  for (let z = 3.2; z <= SIGN.z; z += 0.55) out.stone.push({ x: pathX(z) + (rand() - 0.5) * 0.12, z, s: 0.85 + rand() * 0.3, turn: rand() * 3, tone: rand() });
+  for (const [x, z] of [[-0.35, 4.6], [2.15, 4.3], [9.6, 4.1], [-9.8, 4.1]]) out.lamp.push({ x, z, s: 1, turn: 0, tone: 0 });
   return out;
 }
 
@@ -78,7 +78,7 @@ export const GROUND = -0.14;
 /** The walkable world: the whole floating island, room included. */
 export const WORLD: Rect = { x0: ISLAND.x - ISLAND.rx * 1.4, x1: ISLAND.x + ISLAND.rx * 1.4, z0: ISLAND.z - ISLAND.rz * 1.4, z1: ISLAND.z + ISLAND.rz * 1.4 };
 /** True where a footprint of radius r has no ground under it: past the rim of the island, or in the pond. */
-export const offLand = (x: number, z: number, r: number) => !onIsland(x, z, (r + 0.08) / ISLAND.rx) || inPond(x, z, r);
+export const offLand = (x: number, z: number, r: number) => !onIsland(x, z, (r + 0.08) / ISLAND.rz) || inPond(x, z, r);
 
 /** Trunks, lamp posts and rocks the character walks around on the lawn. Foliage, bushes and flowers stay walk-through. */
 export function gardenSolids(layout = gardenLayout()): Rect[] {
@@ -249,7 +249,7 @@ export const gardenFeature: FeatureFactory = (ctx) => {
   lawnMesh.receiveShadow = true;
   const body = new THREE.Mesh(keep(island.body), soil);
   group.add(lawnMesh, body);
-  const shade = new THREE.Mesh(keep(new THREE.PlaneGeometry(10.4, 8.4).rotateX(-Math.PI / 2)),
+  const shade = new THREE.Mesh(keep(new THREE.PlaneGeometry(27, 10).rotateX(-Math.PI / 2)),
     keep(new THREE.MeshBasicMaterial({ map: keep(radial([[0, 'rgba(0,0,0,.55)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']])), transparent: true, depthWrite: false })));
   shade.position.set(-0.1, GROUND + 0.004, 0.07);
   group.add(shade);

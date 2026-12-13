@@ -1,3 +1,4 @@
+import { PARTITIONS, FURNITURE, DESTINATIONS } from '../src/components/house-layout.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { rectDistance, step } from '../src/components/collide.ts';
@@ -181,7 +182,7 @@ const nav = createNavigation();
 assert.deepEqual([nav.ready, nav.warp(1.4, -0.6), nav.routeToPoint(1, 1)], [false, true, false], 'Before the surface is built there is no route');
 assert.equal(createNavigation().build([{ x0: -9, x1: 9, z0: -9, z1: 9 }]), false, 'A room without free floor has no spawn');
 assert.equal(nav.build([]), true);
-const rects = [...WALL_RECTS, ...gardenSolids()];
+const rects = [...WALL_RECTS, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids()];
 const blocked = (x, z) => rects.some((b) => rectDistance(x, z, b) < RADIUS) || offLand(x, z, RADIUS);
 assert.ok(nav.ready && !blocked(nav.x, nav.z) && nav.height() === FLOOR, 'The character spawns on open floor in the room');
 const home = [nav.x, nav.z];
@@ -190,7 +191,8 @@ for (const [dx, dz] of [[0, 20], [-30, 4], [3, -40], [0.4, 0.3], [-25, 25]]) {
   assert.equal(nav.move(dx, dz), Math.hypot(expected[0] - from[0], expected[1] - from[1]) > 1e-4);
   assert.deepEqual([nav.x, nav.z], expected, `A move by ${dx},${dz} is the collision step`);
 }
-assert.equal(nav.height(), GROUND, 'Past the slab the ground is the lawn');
+assert.equal(nav.height(), FLOOR, 'The veranda extends past the old studio slab');
+assert.ok(nav.warp(1.4, 4) && nav.height() === GROUND, 'Past the veranda the ground is the lawn');
 
 const bench = { x0: BENCH.x - BENCH.w / 2, x1: BENCH.x + BENCH.w / 2, z0: BENCH.z - BENCH.d / 2, z1: BENCH.z + BENCH.d / 2 };
 assert.ok(rects.some((b) => JSON.stringify(b) === JSON.stringify(bench)), 'The bench is a collision rect');
@@ -215,6 +217,22 @@ walk();
 assert.ok(!nav.routing && rectDistance(nav.x, nav.z, bench) < REACH && !blocked(nav.x, nav.z), 'The walk to the bench ends within reach of it');
 assert.ok(nav.routeToTarget(bench) && !nav.routing, 'At the bench there is nothing left to walk');
 assert.equal(nav.routeToPoint(-3.15, 4.15), false, 'There is no route into the pond');
+
+for (const [name, point] of Object.entries(DESTINATIONS)) {
+  assert.ok(nav.routeToPoint(...point), name + ' is reachable');
+  walk();
+  assert.ok(!nav.routing && Math.hypot(nav.x - point[0], nav.z - point[1]) < .1, 'Walk through the door to ' + name);
+  assert.equal(nav.height(), name === 'Garden' ? GROUND : FLOOR);
+  assert.equal(nav.pick({ x: point[0], y: 5, z: point[1] }, { x: 0, y: -1, z: .1 })?.[1], point[1] + (5 - nav.height()) * .1);
+}
+assert.ok(!nav.warp(-5.4, -1) && !nav.warp(5.64, .74), 'The bed and dining table are solid');
+assert.ok(!nav.canApproach(FURNITURE.tub, -8.5, -2.85) && !nav.canApproach(FURNITURE.nightstand, -7.48, -2), 'Walls block prompts from outside and the next room');
+for (const item of ['nightstand', 'tub', 'counter', 'table']) {
+  const rect = FURNITURE[item];
+  assert.ok(nav.routeToTarget(rect));
+  walk();
+  assert.ok(nav.canApproach(rect) && rectDistance(nav.x, nav.z, rect) < REACH, 'Reach ' + item + ' from the same room');
+}
 
 const lp = { x0: 3.24, x1: 3.25, z0: 0.55, z1: 0.85 };
 assert.ok(nav.warp(3.66, 0.7) && rectDistance(nav.x, nav.z, lp) < REACH && !nav.canApproach(lp), 'The right wall blocks the LP prompt on the lawn');

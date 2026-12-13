@@ -1,5 +1,6 @@
 // The .ts extensions let node load this module for scripts/check-rpg-hub.mjs.
 import { Grid, hits, rectDistance, step, type Rect } from './collide.ts';
+import { WINGS, FURNITURE, PARTITIONS, wingAt } from './house-layout.ts';
 import { FLOOR, ROOM, SLAB, WALL_RECTS } from './room-layout.ts';
 import { GROUND, WORLD, gardenSolids, offLand } from './feature-garden.ts';
 
@@ -12,7 +13,7 @@ type Goal = (x: number, z: number) => boolean;
 type Vec = { x: number; y: number; z: number };
 const inside = (x: number, z: number, b: Rect) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
 
-export const groundAt = (x: number, z: number) => inside(x, z, SLAB) ? FLOOR : GROUND;
+export const groundAt = (x: number, z: number) => inside(x, z, SLAB) || WINGS.some((area) => inside(x, z, area)) ? FLOOR : GROUND;
 
 /** A route the mainland may still be searching for. route is undefined until the answer is known: then the way that ends on the goal, or null. */
 export type Plan = { readonly route: Point[] | null | undefined };
@@ -73,8 +74,11 @@ export function createNavigation() {
 
   // A wall-mounted object can be closer from the lawn than from inside. Only the front is open.
   function canApproach(rect: Rect, px = x, pz = z) {
-    return !!land || (px >= ROOM.x0 && px <= ROOM.x1 && pz >= ROOM.z0)
-      || !inside((rect.x0 + rect.x1) / 2, (rect.z0 + rect.z1) / 2, SLAB);
+    if (land) return true;
+    const cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
+    if (inside(cx, cz, SLAB)) return px >= ROOM.x0 && px <= ROOM.x1 && pz >= ROOM.z0;
+    const wing = wingAt(cx, cz);
+    return !wing || wing === wingAt(px, pz);
   }
 
   /** Plans a route to the first goal with a way to it. False when there is none; the old route stays. */
@@ -102,7 +106,7 @@ export function createNavigation() {
 
     /** Spawns the character on the most open floor near the middle of the room. False when the room has no free floor. */
     build(furniture: Rect[]) {
-      rects.push(...furniture, ...WALL_RECTS, ...gardenSolids());
+      rects.push(...furniture, ...WALL_RECTS, ...PARTITIONS, ...Object.values(FURNITURE), ...gardenSolids());
       grid = new Grid(WORLD, CELL, RADIUS, rects, offLand);
       let open = -Infinity;
       for (let i = 0; i < grid.free.length; i++) {
@@ -187,7 +191,7 @@ export function createNavigation() {
         return spot && !land.blocked(spot[0], spot[1], RADIUS) ? spot : null;
       }
       let hit = at(FLOOR);
-      if (hit && !inside(hit[0], hit[1], SLAB)) hit = at(GROUND);
+      if (hit && groundAt(...hit) !== FLOOR) hit = at(GROUND);
       return hit && !offLand(hit[0], hit[1], 0) ? hit : null;
     },
 

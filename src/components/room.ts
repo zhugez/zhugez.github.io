@@ -18,6 +18,8 @@ import { createEntrance, frameInterior } from './room-entrance';
 import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
 import { createNavigation, RADIUS, REACH } from './room-navigation';
 import { createStudioFinishes } from './room-acoustic-shell';
+import { buildHouse } from './room-house';
+import { DESTINATIONS, wingAt } from './house-layout';
 import { furnishLoft } from './room-loft';
 
 type Opts = {
@@ -187,6 +189,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   enter.className = 'room-enter';
   enter.textContent = 'Walk around';
   enter.hidden = true;
+  const tour = document.createElement('button');
+  tour.type = 'button';
+  tour.className = 'house-tour';
+  tour.textContent = 'Full house';
+  tour.hidden = true;
   const stage = document.createElement('div');
   stage.className = 'room-stage';
   stage.tabIndex = -1;
@@ -224,6 +231,14 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         <button type="button" data-exit>Exit</button>
       </div>
     </div>
+    <div class="house-rooms" role="group" aria-label="Walk to a room">
+      <strong>Walk to</strong>
+    </div>
+    <div class="house-views" role="group" aria-label="House views" hidden>
+      <button type="button" data-view="plan">Floor plan</button>
+      <button type="button" data-view="roof">Exterior</button>
+      <button type="button" data-view="walk">Walk</button>
+    </div>
     <button type="button" class="room-prompt" hidden></button>
     <div class="room-card" role="status" aria-live="polite"></div>
     <div class="room-screen" role="region" aria-label="Studio computer" hidden></div>
@@ -233,6 +248,20 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const prompt = stage.querySelector<HTMLButtonElement>('.room-prompt')!;
   const card = stage.querySelector<HTMLElement>('.room-card')!;
   const goto = stage.querySelector<HTMLSelectElement>('.room-goto select')!;
+  const views = stage.querySelector<HTMLElement>('.house-views')!;
+  const rooms = document.createElement('optgroup');
+  rooms.label = 'House';
+  rooms.append(new Option('Full house', 'plan'), new Option('Exterior', 'roof'));
+  const shortcuts = stage.querySelector<HTMLElement>('.house-rooms')!;
+  for (const name of Object.keys(DESTINATIONS)) {
+    rooms.append(new Option(name, name));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name;
+    button.onclick = () => walkTo(null, DESTINATIONS[name]);
+    shortcuts.append(button);
+  }
+  goto.append(rooms);
   const routeStatus = stage.querySelector<HTMLElement>('.room-route p')!;
   const stopRoute = stage.querySelector<HTMLButtonElement>('[data-stop-route]')!;
   const help = stage.querySelector<HTMLDetailsElement>('.room-help')!;
@@ -252,7 +281,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   restartButton.textContent = 'Restart studio';
   restartButton.addEventListener('click', restart);
   recovery.append(recoveryMessage, restartButton);
-  host.append(status, tip, enter);
+  host.append(status, tip, enter, tour);
   if (lowQuality && document.activeElement === document.body) {
     status.tabIndex = -1;
     status.focus({ preventScroll: true });
@@ -372,6 +401,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
   const themed = host.closest<HTMLElement>('[data-theme]');
   const isLight = () => themed?.dataset.theme === 'light';
+  let house: ReturnType<typeof buildHouse> | undefined;
+  let overview = '';
   let loft: ReturnType<typeof furnishLoft> | undefined;
   let applyFinishes: ReturnType<typeof createStudioFinishes> | undefined;
 
@@ -386,7 +417,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const syncEnter = () => {
     const canEnter = nav.ready && !!joints.body;
     player.visible = canEnter && (!entrance || entrance.stage === 'pending');
-    enter.hidden = !canEnter || recovery.isConnected;
+    tour.hidden = enter.hidden = !canEnter || recovery.isConnected;
   };
   function finishEntrance() {
     if (!entrance) return;
@@ -505,18 +536,29 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function place() {
     aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
+    if (overview) {
+      const roof = overview === 'roof';
+      camera.position.set(-3.5, roof ? 10 : 19, 24);
+      camera.lookAt(-.1, 1, .4);
+      camera.zoom = Math.min(camera.right / 11.55, camera.top / 6.35);
+      camera.updateMatrixWorld();
+    }
     camera.updateProjectionMatrix();
     if (view() === interior) frameInterior(interior, yaw + sway.x, sway.y, zoom, entrance?.approach ?? 0);
     const eye = view().position;
+    if (house) {
+      house.home.visible = exploring && !nav.away && !activity;
+      if (house.home.visible) house.show(!!overview, overview === 'roof', eye);
+    }
     const ceiling = model?.getObjectByName('studio_ceiling');
     if (ceiling) ceiling.visible = view() === interior && eye.y < 2.65;
     const left = model?.getObjectByName('wall_left');
     const right = model?.getObjectByName('wall_right');
     // A wall between the camera and the character outside the room steps aside.
     const back = model?.getObjectByName('wall_back');
-    if (left) left.visible = eye.x >= ROOM.x0 && !(exploring && nav.x < ROOM.x0);
-    if (right) right.visible = eye.x <= ROOM.x1 && !(exploring && nav.x > ROOM.x1);
-    if (back) back.visible = !(exploring && nav.z < ROOM.z0);
+    if (left) left.visible = !!overview || eye.x >= ROOM.x0 && !(exploring && nav.x < ROOM.x0);
+    if (right) right.visible = !!overview || eye.x <= ROOM.x1 && !(exploring && nav.x > ROOM.x1);
+    if (back) back.visible = !!overview || !(exploring && nav.z < ROOM.z0);
   }
 
   function resize() {
@@ -619,6 +661,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   function pickAt(clientX: number, clientY: number) {
+    if (overview === 'roof') return null;
     const rect = canvas.getBoundingClientRect();
     pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
     ray.setFromCamera(pointer, view());
@@ -661,6 +704,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     title.textContent = label;
     const body = document.createElement('span');
     body.textContent = text;
+    card.classList.toggle('house-note', !nav.away && !!wingAt(nav.x, nav.z));
     card.replaceChildren(title, body);
     card.classList.add('on');
   }
@@ -718,6 +762,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function use(target: Target) {
     // Under an open panel of the RPG (its journal) nothing of the world is used: no rest and no crossing behind it.
     if (rpg.modal()) return;
+    if (overview) houseView('walk');
     const kind = target.kind;
     const move = kind !== 'seat' && kind !== 'piano' && kind !== 'computer' && !(skin && kind === 'laptop') ? gestureFor(target) : null;
     if (move) rig?.trigger(move);
@@ -959,6 +1004,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function walkTo(target: Target | null, point?: [number, number]) {
     if (!nav.ready || rpg.modal()) return;
+    if (overview) houseView('walk');
     hideCard();
     if (seat) standUp();
     pinned = null;
@@ -1005,6 +1051,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const [ax, az] = fought === null ? intent() : [0, 0], amount = Math.hypot(ax, az);
     const blend = (rate: number) => animate ? 1 - Math.exp(-dt * rate) : 1;
     let mx = 0, mz = 0, distance = SPEED * dt * (running ? 1.7 : 1);
+    if (amount && overview) houseView('walk');
     if (amount && seat && sitGoal === 1) standUp();
     if (seat) {
       sitting += (sitGoal - sitting) * blend(7);
@@ -1083,7 +1130,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     host.dataset.roomPlayer = `${px.toFixed(2)},${pz.toFixed(2)}`;
     if (!focused && !activity) {
       lookGoal.set(player.position.x, ground + 0.9, player.position.z);
-      if (!nav.away) {
+      if (!nav.away && wingAt(nav.x, nav.z)) {
+        lookGoal.x = THREE.MathUtils.lerp(nav.x, nav.x < 0 ? (nav.x < -7.22 ? -8.5 : -5.4) : 6.6, .45);
+      } else if (!nav.away) {
         const wide = THREE.MathUtils.smoothstep(interior.aspect, .65, 1.35) * (1 - THREE.MathUtils.smoothstep(viewZoom, 1.25, 2));
         lookGoal.x -= THREE.MathUtils.clamp(nav.x, -1.5, 1.5) * wide * .85;
         lookGoal.z -= THREE.MathUtils.clamp(nav.z, -1, 1) * wide * .8;
@@ -1094,6 +1143,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function zoomBy(factor: number) {
+    if (overview) houseView('walk');
     viewZoom = THREE.MathUtils.clamp(viewZoom * factor, zoomFloor(), 4.5);
     host.dataset.roomZoom = viewZoom.toFixed(2);
     if (activity) zoomGoal = THREE.MathUtils.clamp(zoomGoal * factor, 1, 16);
@@ -1127,7 +1177,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (help.open) {
       help.open = false;
       helpToggle.focus({ preventScroll: true });
-    } else if (activity) setActivity(null);
+    } else if (overview) houseView('walk');
+    else if (activity) setActivity(null);
     else if (seat) standUp();
     else if (nav.routing) stopWalking();
     else if (focused) focus(null);
@@ -1136,8 +1187,24 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     else exitExplore();
   }
 
+  function houseView(mode: string) {
+    if (!exploring || nav.away || rpg.modal()) return;
+    overview = mode === 'walk' ? '' : mode;
+    if (overview) {
+      if (seat) standUp(true);
+      nav.cancel();
+      hideCard();
+      setHover(null, 0, 0);
+    }
+    views.hidden = !overview;
+    for (const button of views.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.view === mode));
+    stage.focus({ preventScroll: true });
+    start();
+  }
+
   function enterExplore() {
     if (!loaded || exploring || !nav.ready || recovery.isConnected) return;
+    house ??= buildHouse(context!, loft!.glass);
     exploring = true;
     nav.cancel();
     enteredAt = [nav.x, nav.z];
@@ -1174,6 +1241,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function exitExplore() {
     if (!exploring) return;
+    overview = '';
+    views.hidden = true;
     exploring = false;
     rpg.exit();
     window.removeEventListener('keydown', onPlayKey, true);
@@ -1184,6 +1253,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     returnLaptop();
     // Cancel first: a last waypoint within reach would otherwise arrive, and use its target, after the exit began.
     nav.cancel();
+    if (wingAt(nav.x, nav.z)) nav.warp(...nav.home);
     updateExplore(0, false);
     setTv(false);
     near = null;
@@ -1249,7 +1319,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const onStageClick = (event: MouseEvent) => {
     const button = (event.target as Element).closest('button');
     if (!button) return;
-    if (button.dataset.zoom) zoomBy(button.dataset.zoom === '1' ? 1.25 : 0.8);
+    if (button.dataset.view) houseView(button.dataset.view);
+    else if (button.dataset.zoom) zoomBy(button.dataset.zoom === '1' ? 1.25 : 0.8);
     else if (button.hasAttribute('data-exit')) exitExplore();
     else if (button === stopRoute) stopWalking();
     else if (button === prompt && near) use(near);
@@ -1263,10 +1334,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   };
   const onGoto = () => {
     if (!goto.value) return;
-    const target = targets[Number(goto.value)];
+    const value = goto.value;
+    const target = targets[Number(value)];
     goto.value = '';
     help.open = false;
-    if (target) walkTo(target);
+    if (value === 'plan' || value === 'roof') houseView(value);
+    else if (Object.hasOwn(DESTINATIONS, value)) {
+      stage.focus({ preventScroll: true });
+      walkTo(null, DESTINATIONS[value]);
+    }
+    else if (target) walkTo(target);
   };
   const onWheel = (event: WheelEvent) => {
     if ((event.target as Element).closest('.room-screen,.room-tv,.room-hud')) return;
@@ -1296,6 +1373,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   stage.addEventListener('click', onStageClick);
   stage.addEventListener('wheel', onWheel, { passive: false });
   goto.addEventListener('change', onGoto);
+  tour.onclick = () => { enterExplore(); houseView('plan'); };
   enter.addEventListener('click', enterExplore);
 
   function showTip(text: string, clientX: number, clientY: number) {
@@ -1623,6 +1701,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (touches.size === 2) {
         const [a, b] = [...touches.values()];
         pinchStart = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        if (overview) houseView('walk');
         pinchZoom = viewZoom;
         press = null;
         dragging = false;
@@ -1632,6 +1711,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (press) return;
     suppressClick = false;
+    if (overview) return;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw: entrance ? yaw : yawGoal };
   };
   const onMove = (event: PointerEvent) => {
@@ -1684,6 +1764,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (!loaded) return;
     if (suppressClick) { suppressClick = false; return; }
     if (activity) return;
+    if (overview === 'roof') { houseView('plan'); return; }
     if (entrance) { finishEntrance(); start(); return; }
     place();
     const target = pickAt(event.clientX, event.clientY);
@@ -1920,7 +2001,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           if (!loaded) { featureTargets.push(extra); return; }
           const box = new THREE.Box3().setFromObject(extra.object);
           targets.push({ object: extra.object, meshes: [], box, label: extra.label, detail: extra.detail ?? '', kind: 'gear', rect: { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, zone: -1, deck: false, loose: true, play: true, glow: 0, off: false, dirty: false, materials: [], use: extra.use, hover: extra.hover, actionText: extra.action, gesture: extra.gesture, mainland: extra.mainland, at: extra.at, card: extra.card });
-          goto.add(new Option(extra.label, String(targets.length - 1)), [...goto.options].find((option) => option.value && option.text.localeCompare(extra.label) > 0) ?? null);
+          goto.add(new Option(extra.label, String(targets.length - 1)), [...goto.options].find((option) => option.value && option.parentElement === goto && option.text.localeCompare(extra.label) > 0) ?? null);
           // A still room draws no frames: wake it so a visitor already standing at the new target sees its prompt.
           start();
         },
@@ -1948,7 +2029,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           // The key lights draw the shadows of the studio, and the studio is out of sight on the mainland.
           key.castShadow = recordKey.castShadow = !surface && !slow;
           shadowAt = -Infinity;
-          for (const option of goto.options) if (option.value) option.hidden = option.disabled = !here(targets[Number(option.value)]);
+          rooms.hidden = rooms.disabled = !!surface;
+          for (const option of goto.options) if (option.value && option.parentElement === goto) option.hidden = option.disabled = !here(targets[Number(option.value)]);
           host.dataset.roomZone = surface ? 'mainland' : 'island';
           zoomBy(1);
           return true;
@@ -2192,7 +2274,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       renderer.dispose();
       // dispose() frees the resources but keeps the WebGL context until the canvas is collected. A browser allows few contexts.
       renderer.forceContextLoss();
-      canvas.remove(); status.remove(); tip.remove(); enter.remove(); recovery.remove(); stage.remove();
+      canvas.remove(); status.remove(); tip.remove(); enter.remove(); tour.remove(); recovery.remove(); stage.remove();
     },
   };
 }

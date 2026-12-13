@@ -40,9 +40,15 @@ Three paper lanterns hang over the coffee table. The patterned rug marks the ope
 
 The explorer hides the ceiling so it does not block selection. On wide screens, the camera frames the three stations together. Zooming in brings the player to the center. Portrait screens start closer to the player.
 
+## House
+
+**Full house** opens the floor plan. **Exterior** shows the roof and sliding screens, and **Walk** returns to the character. Choose a room from **Go to…** or tap open floor to walk there. The front veranda connects the bedroom and bathroom on the left to the studio in the middle and the kitchen and dining table on the right. The garden path starts at the gap in the veranda.
+
+The house shares the studio’s harbor panorama. The side windows show different sections of the skyline. The wings use instanced geometry and load on first entry into play. Keep solid furniture, door openings and walking surfaces in `src/components/house-layout.ts`.
+
 ## Garden
 
-The studio stands on a floating island, like a diorama: a mottled lawn over layers of soil and rock, pines and round trees behind the room, a lily pond and a stepping-stone path at the open front, rocks along the rim, iron lanterns and fireflies. The night sky behind it has stars and a moon. Trees stay behind the room so the camera always sees it over the lawn. The island is visible at the start of the entrance and when walking outside. Day mode turns the sky blue with soft clouds and hides the fireflies and lantern glow.
+The house stands on a floating island, like a diorama: a mottled lawn over layers of soil and rock, pines and round trees behind the room, a lily pond and a stepping-stone path at the open front, rocks along the rim, iron lanterns and fireflies. The night sky behind it has stars and a moon. Trees stay behind the room so the camera always sees it over the lawn. The island is visible at the start of the entrance and when walking outside. Day mode turns the sky blue with soft clouds and hides the fireflies and lantern glow.
 
 ## Components
 
