@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { BoxGeometry, Group, Mesh, Raycaster, Vector3 } from 'three';
-import { createEntrance } from '../src/components/room-entrance.ts';
+import { BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { createEntrance, frameInterior } from '../src/components/room-entrance.ts';
 
 const scene = new Group();
 const floor = new Mesh(new BoxGeometry(5, 0.2, 5));
@@ -28,6 +28,7 @@ const before = authored();
 const walk = new Raycaster(new Vector3(1.8, 2, 0), new Vector3(0, -1, 0));
 const intro = createEntrance(floor, room, contact);
 assert.equal(intro.stage, 'pending');
+assert.equal(intro.approach, 1);
 assert.deepEqual(authored(), before, 'Warm-up uses the full scene before the animation starts');
 
 intro.seek(0.25);
@@ -60,6 +61,17 @@ for (const fps of [15, 30, 60]) {
   assert.equal(walk.intersectObject(floor)[0].point.y.toFixed(2), '0.10');
 }
 intro.seek(0.65);
+assert.ok(intro.approach > 0 && intro.approach < 1);
 intro.seek(1);
+assert.equal(intro.approach, 0);
+for (const aspect of [4 / 3, 3 / 2]) {
+  const camera = new PerspectiveCamera(66, aspect, .06, 80);
+  frameInterior(camera, intro.yaw, 0, intro.zoom, intro.approach);
+  const anchors = { TV: [-3.45, 1.4, -.1], piano: [0, .65, -1.5], turntable: [2.94, .65, .18], records: [3.2, 1.29, .69] };
+  for (const [name, point] of Object.entries(anchors)) {
+    const projected = new Vector3(...point).project(camera);
+    assert.ok(projected.toArray().every(v => Math.abs(v) < 1), `${name} stays in the entrance frame at aspect ${aspect}`);
+  }
+}
 assert.deepEqual(authored(), before, 'Skipping from a partially built room restores the exact playable scene');
 console.log('PASS check-room-entrance: staged assembly, deterministic seeking, frame rates, interruption, and playable floor');

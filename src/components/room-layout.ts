@@ -39,16 +39,15 @@ export function fitStudio(model: THREE.Group, shell: THREE.Group, parts: (name: 
   pose([...parts('room_side_sofa'), 'Cylinder054', 'cushion_clay'], -2.30, -.02, -.28, quarter);
   pose(['studio_desk', 'studio_chair'], -.39, -.016, .34, quarter);
   // The monitor's backlight halo sits just in front of the acoustic panels, not inside the wall.
-  pose(['skydimo_wall_glow'], -.39, -.016, .38, quarter);
+  pose(['skydimo_wall_glow'], -.39, -.016, .397, quarter);
   pose(['record_cabinet'], .562, .001, 1.411);
   pose(['secondary_workstation'], .44, 0, -.55);
   pose(['home_lab_rack'], .52, 0, -.56);
   pose(['pegboard'], .69, -.025, -.57);
   pose(['Cube031', 'Cube032', 'Cube035'], .3, -.005, -.546);
-  pose(['decor_clock'], .13, -.23, -.58);
+  pose(['decor_clock'], .13, -.23, -.539);
   pose([...parts('room_shelves'), ...parts('room_books')], 1.386, -.10, .555, -quarter);
-  // The pendants hang over the lounge coffee table, off the desk and clear of the sofa-to-TV sightline.
-  pose(parts('room_pendants'), -3.12, -.05, 2.30);
+  remove(parts('room_pendants'));
   pose(['decor_monstera'], -.87, 0, -.41);
   pose(['decor_floor_lamp'], -.55, 0, 3.35);
   pose(['decor_snake_plant'], .53, .54, -.20);

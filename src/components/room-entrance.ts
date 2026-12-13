@@ -1,4 +1,15 @@
-import { Vector3, type Object3D } from 'three';
+import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
+
+const up = new Vector3(0, 1, 0);
+
+export function frameInterior(camera: PerspectiveCamera, yaw: number, rise: number, zoom: number, approach: number) {
+  camera.fov = 66 - approach * 33;
+  camera.zoom = Math.min(1, camera.aspect / 1.5) * zoom;
+  camera.position.set(-.44, 1.7 + rise + approach * 6, 3.86 + approach * 9).applyAxisAngle(up, yaw);
+  camera.lookAt(.09 * (1 - approach), .86 - approach * .75, -1.68 + approach * 2);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
 
 const DURATION = 2.6;
 const STAGES = [
@@ -59,6 +70,7 @@ export function createEntrance(floor: Object3D, room: Object3D, contact: Object3
   }
   return {
     get stage() { return stage; },
+    get approach() { return 1 - time * time * (3 - 2 * time); },
     get yaw() { return -0.17 * remaining; },
     get zoom() { return 1 - 0.13 * remaining; },
     get light() { return 1 - 0.08 * remaining; },

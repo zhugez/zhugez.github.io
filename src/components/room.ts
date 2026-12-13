@@ -14,7 +14,7 @@ import { FEATURES } from './room-features';
 import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
-import { createEntrance } from './room-entrance';
+import { createEntrance, frameInterior } from './room-entrance';
 import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
 import { createNavigation, RADIUS, REACH } from './room-navigation';
 import { createStudioFinishes } from './room-acoustic-shell';
@@ -78,7 +78,7 @@ const ITEMS: [string, string, number, string, Kind, string[]?][] = [
   ['atk_x1_ultimate', 'ATK Blazing Sky X1 Ultimate', 1, '', 'gear'],
   ['nj81', 'NJ81', 1, '', 'gear'],
   ['pegboard', 'Pegboard', 1, 'Wall pegboard with TANCHJIM RITA headphones', 'gear'],
-  ['decor_monstera', 'Monstera', -1, 'By the garden window', 'gear'],
+  ['decor_monstera', 'Monstera', -1, 'By the harbor window', 'gear'],
   ['decor_snake_plant', 'Snake plant', -1, 'By the right wall', 'gear'],
   ['decor_floor_lamp', 'Floor lamp', -1, 'Warm light between the sofas', 'gear'],
   ['decor_clock', 'Wall clock', -1, 'Shows your local time', 'gear'],
@@ -102,7 +102,7 @@ const ITEMS: [string, string, number, string, Kind, string[]?][] = [
   ['room_books', 'Books', -1, 'A row of books on the lower shelf', 'gear', ['Cube062', 'Cube143', ...range('Cube', 64, 72)]],
   ['room_shelves', 'Wall shelves', -1, 'Books and keepsakes', 'gear', ['Cube059', 'Cube060', 'Cube073', 'Cube074', 'Cube146', 'Cylinder019', 'Cylinder055', ...range('Cube', 132, 136)]],
   ['Text', 'Neon sign', -1, 'On the top shelf', 'light'],
-  ['room_pendants', 'Pendant lights', -1, 'Three warm hanging bulbs', 'light', ['Cylinder051', 'Cylinder052', 'Cylinder053', ...range('Sphere', 6, 11)]],
+  ['room_pendants', 'Pendant lights', -1, 'Three paper lanterns above the coffee table', 'light', ['Cylinder051', 'Cylinder052', 'Cylinder053', ...range('Sphere', 6, 11)]],
   ['room_record_sleeves', 'Record sleeves', -1, 'Thirteen records in the cabinet', 'gear', range('record_sleeve_', 1, 13, 2)],
 ];
 const SEATS: Record<string, [string, string, Activity[]]> = {
@@ -171,7 +171,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   // ponytail: the shadow map redraws every SHADOW_MS, not every frame, because a redraw doubles the draw calls.
   // A small moving part (tonearm, laptop lid) can show a shadow that is SHADOW_MS old. Lower SHADOW_MS if that shows.
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   host.appendChild(canvas);
   host.dataset.roomState = 'loading';
 
@@ -277,7 +277,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   buildEnvironment();
   scene.environmentIntensity = 0.24;
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
-  const interior = new THREE.PerspectiveCamera(32, 1, 0.06, 80);
+  const interior = new THREE.PerspectiveCamera(66, 1, 0.06, 80);
   const view = () => !exploring && camZone === -1 && !focused ? interior : camera;
   const world = new THREE.Group();
   scene.add(world);
@@ -372,6 +372,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
   const themed = host.closest<HTMLElement>('[data-theme]');
   const isLight = () => themed?.dataset.theme === 'light';
+  let loft: ReturnType<typeof furnishLoft> | undefined;
   let applyFinishes: ReturnType<typeof createStudioFinishes> | undefined;
 
   const player = new THREE.Group();
@@ -474,20 +475,21 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const h = hsl.h, srgb = THREE.SRGBColorSpace;
     const light = isLight();
     applyFinishes?.(accent, light);
+    loft?.theme(light);
     exposure = light ? 1.08 : 1.02;
     sky.color.setHex(light ? 0xfff4e1 : 0xd2deff);
     sky.groundColor.setHex(light ? 0xb49080 : 0x926269);
-    sky.intensity = light ? 1.18 : .76;
-    key.color.setHex(light ? 0xffe5bd : 0xffcca0);
-    key.intensity = light ? 2.2 : 1.26;
+    sky.intensity = light ? 1.04 : .48;
+    key.color.setHex(light ? 0xffe5bd : 0xc5bbff);
+    key.intensity = light ? 1.98 : .58;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
     deskGlow.color.copy(screenGlow.color);
     pendants.color.setHex(0xffb364);
-    pendants.intensity = pendantBase = light ? .8 : 2.2;
+    pendants.intensity = pendantBase = light ? 1.9 : 5;
     deskKey.color.setHex(0xffd296);
     deskKey.intensity = deskKeyBase = light ? 1.6 : 2.8;
-    recordKey.intensity = light ? 25 : 37;
+    recordKey.intensity = light ? 26 : 46;
     glowBase = light ? 0.12 : 0.24;
     screenGlow.intensity = glowBase * (tvOn ? 2 : 1);
     deskGlow.intensity = deskIntensity(light);
@@ -504,16 +506,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
-    if (view() === interior) {
-      const distance = Math.max(1, 1.49 / interior.aspect) * 1.42;
-      interior.zoom = zoom;
-      interior.position.set(-.75, 6.1 + sway.y, 10.8)
-        .applyAxisAngle(UP, yaw + sway.x).multiplyScalar(distance);
-      interior.lookAt(-.06, .12, .45);
-      interior.updateProjectionMatrix();
-      interior.updateMatrixWorld();
-    }
+    if (view() === interior) frameInterior(interior, yaw + sway.x, sway.y, zoom, entrance?.approach ?? 0);
     const eye = view().position;
+    const ceiling = model?.getObjectByName('studio_ceiling');
+    if (ceiling) ceiling.visible = view() === interior && eye.y < 2.65;
     const left = model?.getObjectByName('wall_left');
     const right = model?.getObjectByName('wall_right');
     // A wall between the camera and the character outside the room steps aside.
@@ -687,7 +683,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     target.off = off;
     target.dirty = true;
     for (const { material } of target.materials) if (target.kind === 'laptop' && material.emissiveMap) material.color.setScalar(off ? 0.06 : 1);
-    if (target.object.name === 'room_pendants') pendants.visible = !off;
+    if (target.object.name === 'room_pendants') {
+      pendants.visible = !off;
+      if (loft) loft.halo.visible = !off;
+    }
   }
 
   function setTv(on: boolean) {
@@ -1523,6 +1522,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
     const beat = animate && playing ? shared.level : 0;
+    loft?.meter(beat);
     pendants.intensity = pendantBase * (1 + 0.5 * beat);
     deskKey.intensity = deskKeyBase * (1 + 0.3 * beat);
     const continuous = playing && animate;
@@ -1729,6 +1729,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const textures = new Set<THREE.Texture>();
     object.traverse((node) => {
       if (!(node instanceof THREE.Mesh || node instanceof THREE.Sprite)) return;
+      if (node instanceof THREE.InstancedMesh) node.dispose();
       if (node instanceof THREE.Mesh) node.geometry.dispose();
       for (const material of Array.isArray(node.material) ? node.material : [node.material]) materials.add(material);
     });
@@ -1835,7 +1836,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       world.add(model);
       const parts = (name: string) => ITEMS.find(([key]) => key === name)?.[5] ?? [];
       const floor = fitStudio(model, shell.scene, parts);
-      const lightLoft = furnishLoft(shell.scene, floor);
+      loft = furnishLoft(model, floor);
       model.updateMatrixWorld(true);
       bounds.setFromObject(model);
       bounds.getCenter(center);
@@ -1885,7 +1886,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         if (light instanceof THREE.SpotLight) light.target.position.copy(light.position);
         light.position.lerp(center, pull).y += lift;
       };
-      practical(pendants, ['Sphere006', 'Sphere008', 'Sphere010'], 0.15, -0.25);
+      pendants.position.set(-2.54, 1.56, .45);
       practical(screenGlow, ['Plane002'], 0.22);
       practical(deskGlow, ['lg_screen', 'skydimo_wall_glow'], 0.2);
       practical(deskKey, ['studio_desk'], 0.12, 0.95);
@@ -1992,7 +1993,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
             replaced.add(material);
             copies.set(material.uuid, copy);
             if (copy instanceof THREE.MeshStandardMaterial) {
-              if (name === 'room_pendants' && copy.name === 'Material.016') copy.emissive.setHex(0xffbd60);
               if (name === 'room_shelves' && copy.name === 'Material.013') copy.color.setHex(0x744532);
               const entry = { material: copy, color: copy.emissive.clone() };
               target.materials.push(entry);
@@ -2037,6 +2037,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         const object = model.getObjectByName(name);
         if (object) boundaries.add(object);
       }
+      boundaries.add(loft.halo);
+      boundaries.add(loft.bars);
       const discarded = batch(model, boundaries);
       const retained = new Set<THREE.BufferGeometry>();
       const retainedMaterials = new Set<THREE.Material>();
@@ -2094,8 +2096,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       player.position.set(nav.x, FLOOR, nav.z);
       syncEnter();
       features.forEach((feature) => feature.ready?.());
-      const finishes = createStudioFinishes(model);
-      applyFinishes = (accent, light) => { finishes(accent, light); lightLoft(light); };
+      applyFinishes = createStudioFinishes(model);
       readAccent();
 
       const ceiling = shell.scene.getObjectByName('studio_ceiling');
