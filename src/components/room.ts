@@ -172,7 +172,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   // Real shadows from the key light. A device that the frame-rate probe marks slow drops them.
   // ponytail: the shadow map redraws every SHADOW_MS, not every frame, because a redraw doubles the draw calls.
   // A small moving part (tonearm, laptop lid) can show a shadow that is SHADOW_MS old. Lower SHADOW_MS if that shows.
-  renderer.shadowMap.enabled = true;
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  renderer.shadowMap.enabled = parallel && !lowQuality;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   host.appendChild(canvas);
   host.dataset.roomState = 'loading';
@@ -295,6 +296,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const scene = new THREE.Scene();
   let environment: THREE.WebGLRenderTarget | undefined;
   function buildEnvironment() {
+    if (!renderer.shadowMap.enabled) return;
     const pmrem = new THREE.PMREMGenerator(renderer);
     const source = new RoomEnvironment();
     try {
@@ -318,7 +320,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   scene.add(sky);
   const key = new THREE.DirectionalLight();
   key.position.copy(KEY);
-  key.castShadow = !lowQuality;
+  key.castShadow = renderer.shadowMap.enabled;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.014;
@@ -331,7 +333,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const deskKey = new THREE.SpotLight(0xeaf0ff, 0, 3.2, 0.98, 0.65, 2);
   // A warm, angled slot of light over the record rail. Its gobo needs castShadow.
   const recordKey = new THREE.SpotLight(0xffdfa7, 0, 4.5, 0.53, 0.52, 2);
-  recordKey.castShadow = !lowQuality;
+  recordKey.castShadow = renderer.shadowMap.enabled;
   recordKey.shadow.mapSize.set(1024, 1024);
   recordKey.shadow.bias = -0.00025;
   recordKey.shadow.normalBias = 0.008;
@@ -515,7 +517,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exposure = light ? 1.08 : 1.02;
     sky.color.setHex(light ? 0xfff4e1 : 0xd2deff);
     sky.groundColor.setHex(light ? 0xb49080 : 0x926269);
-    sky.intensity = light ? 1.04 : .48;
+    sky.intensity = (light ? 1.04 : .48) + (environment ? 0 : .3);
     key.color.setHex(light ? 0xffe5bd : 0xc5bbff);
     key.intensity = light ? 1.98 : .58;
     targets.forEach((target) => { target.dirty = true; });
@@ -2259,7 +2261,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       // Without the overlay the warm-up would stall the visible page, so the first frame in view does it instead.
       if (!opts.warm?.()) { opts.onReady?.(); return; }
       // The character is in the first frame too: the loading screen must not show a studio that still loads.
-      character.then(() => renderer.compileAsync(scene, camera)).catch(() => {}).then(() => {
+      character.then(() => parallel && !disposed ? renderer.compileAsync(scene, view()) : undefined).catch(() => {}).then(() => {
         if (disposed) return;
         opts.onLoad?.('compile', 1);
         renderFrame();
