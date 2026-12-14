@@ -8,7 +8,7 @@ import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import { EARLY, bufferRatio, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
+import { EARLY, bufferRatio, fastFrameDue, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { toonify } from './toon';
@@ -161,7 +161,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const canvas = document.createElement('canvas');
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   } catch {
     host.classList.add('room-off');
     opts.onReady?.();
@@ -363,7 +363,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const loader = new GLTFLoader(new THREE.LoadingManager()).setMeshoptDecoder(MeshoptDecoder);
   const targets: Target[] = [];
   const bounds = new THREE.Box3();
-  const center = new THREE.Vector3();
+  const center = new THREE.Vector3(), studioLight = new THREE.Vector3();
   const pointer = new THREE.Vector2();
   const ray = new THREE.Raycaster();
   const accent = new THREE.Color(0x7d97ec), tint = new THREE.Color();
@@ -457,7 +457,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const character = loadModel('character.glb').then((gltf) => {
     if (disposed) { release(gltf.scene); return; }
     // A skinned mesh keeps the bounds of its rest pose, so a raised arm could be culled.
-    gltf.scene.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.frustumCulled = false; });
+    gltf.scene.traverse((node) => {
+      if (node instanceof THREE.SkinnedMesh) {
+        node.frustumCulled = false;
+        node.castShadow = true;
+      }
+    });
     toonify(gltf.scene, { rim: RIM, outline: 0.0026, ramp: [120, 255] });
     gltf.scene.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshToonMaterial)) return;
@@ -545,14 +550,15 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     camera.updateMatrixWorld();
   }
 
-  function followMainland() {
+  const interest = new THREE.Vector3();
+  function followMainland(dt: number) {
     const shot = shared.action, age = shot?.age ?? 0;
     const smooth = THREE.MathUtils.smoothstep;
     const nova = !motion.matches && shot?.move === 'nova';
     const close = nova ? smooth(age, 0, 12) * (1 - smooth(age, shot.impact - 8, shot.impact)) : 0;
     const wide = nova ? smooth(age, shot.impact - 6, shot.impact + 1) * (1 - smooth(age, shot.impact + 8, shot.end)) : 0;
     const after = shot ? age - shot.impact : -1;
-    const kick = !motion.matches && after >= 0 && after < 6 ? (1 - after / 6) * (nova ? .12 : .033) : 0;
+    const kick = motion.matches ? 0 : (shared.impact ?? 0) * .1;
     const portrait = 1 - smooth(interior.aspect, .46, .85);
     const distance = THREE.MathUtils.clamp((5.25 + 2 * portrait) / zoom, 2.65, 5.2) + wide * 3.4;
     const direction = yaw + sway.x + Math.atan2(OFFSET.x, OFFSET.z);
@@ -566,16 +572,18 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       THREE.MathUtils.lerp(.86 + distance * .42 + wide * 1.45, 1.18, close) + kick * Math.cos(after * 3),
       look.z + Math.cos(arc) * radius);
     const shoulder = (.35 + .1 * portrait) * (1 - close);
-    exterior.lookAt(look.x + shoulder * Math.cos(direction), 1.1 + close * (.26 + Math.min(.6, player.position.y)), look.z - shoulder * Math.sin(direction));
+    interest.set(look.x + shoulder * Math.cos(direction), 1.1 + close * (.26 + Math.min(.6, player.position.y)), look.z - shoulder * Math.sin(direction));
+    shared.track?.(exterior, interest, dt);
+    exterior.lookAt(interest);
     exterior.updateProjectionMatrix();
     exterior.updateMatrixWorld();
   }
 
-  function place() {
+  function place(dt = 0) {
     aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
     if (camera.view?.enabled) camera.clearViewOffset();
-    if (nav.away) followMainland();
+    if (nav.away) followMainland(dt);
     else if (overview === 'roof') {
       exterior.aspect = interior.aspect;
       exterior.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.29, .49 / exterior.aspect)));
@@ -643,10 +651,17 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     start();
   }
 
+  function drawingRatio(width: number, height: number) {
+    const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);
+    if (!nav.away) return ratio;
+    if (shared.graphics === 'detail') return Math.min(1.5, devicePixelRatio);
+    return shared.graphics === 'eco' ? Math.min(ratio, 800 / Math.max(width, height)) : ratio;
+  }
+
   function renderFrame() {
     const { x: width, y: height } = frameSize;
     if (!width || !height || graphicsPaused || renderer.getContext().isContextLost()) return false;
-    const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);
+    const ratio = drawingRatio(width, height);
     renderer.getSize(bufferSize);
     try {
       // Resizing clears the canvas. Present a new frame in the same callback.
@@ -1151,6 +1166,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       typing: activity === 'computer' && performance.now() - typedAt < 400, playing: shared.vinyl, carry: carrying, reach: reachHold,
       look: Math.atan2(Math.sin(aimAt), Math.cos(aimAt)), clip: !!skin, fold: sitFold(),
     });
+    shared.walkPhase = pose?.walkPhase;
     skin?.update(animate ? dt : 1, moving && animate, running);
     const spin = animate && shared.action?.move === 'spiral' ? THREE.MathUtils.smoothstep(shared.action.age, 0, 22) * Math.PI * 4 : 0;
     player.rotation.y = heading + spin;
@@ -1159,7 +1175,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     standY += (nav.height() - standY) * blend(16);
     const ground = standY;
     if (anchor) player.position.set(THREE.MathUtils.lerp(px, anchor.x, k), THREE.MathUtils.lerp(ground, anchor.y + 0.01 - hip, k), THREE.MathUtils.lerp(pz, anchor.z, k));
-    else player.position.set(px, ground + (pose?.lift ?? 0), pz);
+    else player.position.set(shared.renderX ?? px, ground + (pose?.lift ?? 0), shared.renderZ ?? pz);
+    shadow.position.y = .006 - (pose?.lift ?? 0);
     shadow.visible = k < 0.5;
     const settling = Math.abs(delta) > 0.01 || stride > 0.01 || (!!seat && sitting !== sitGoal) || !!pose?.busy;
     // Idle life in the embedded view moves the character only. The prompt and the camera follow belong to play mode.
@@ -1229,8 +1246,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     knob.style.translate = '';
   }
 
+  const momentum = new THREE.Vector2();
   function clearInput() {
+    momentum.set(0, 0);
     held.clear();
+    shared.chaining = false;
     running = false;
     releaseStick();
     touches.clear();
@@ -1368,6 +1388,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       return;
     }
     const move = MOVES[event.code];
+    if (event.code === 'KeyJ' && !event.repeat && nav.away) shared.chaining = event.type === 'keydown' && !control;
     if (event.type === 'keyup') {
       if (move) held.delete(move);
       return;
@@ -1566,11 +1587,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (!(visible || exploring) || document.hidden || disposed || !loaded || graphicsPaused) return;
     const paced = exploring && nav.away;
     if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }
-    const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
+    const elapsed = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
+    shared.smooth = paced && !motion.matches && (shared.graphics === 'detail' || (shared.graphics !== 'eco' && !slow && !handheld.matches));
+    const stop = Math.min(shared.stopTime ?? 0, elapsed);
+    shared.stopTime = (shared.stopTime ?? 0) - stop;
+    const dt = elapsed - stop;
+    shared.impact = Math.max(0, (shared.impact ?? 0) - dt * 5);
     lastTime = now;
     const { active, cam = -1 } = opts.get();
     const playing = shared.vinyl;
-    const animate = !motion.matches && (!slow || (exploring && (!!shared.action || held.size > 0 || nav.routing || stick.id >= 0)));
+    const animate = !motion.matches && (!slow || paced);
     const ease = animate ? 1 - Math.exp(-dt * 10) : 1;
     let busy = false;
 
@@ -1586,7 +1612,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (exploring || (!entrance && roams())) {
       // The fixed tick of the mainland runs once per drawn frame, outside the substeps, before updateExplore reads where the character stands.
-      const [ax, az] = intent(), pace = SPEED * (running ? 1.7 : 1);
+      let [ax, az] = intent();
+      const pace = SPEED * (running ? 1.7 : 1);
+      if (paced && !nav.routing && !shared.action && !rpg.modal()) {
+        const gain = 1 - Math.exp(-Math.max(dt, .008) * (ax || az ? 24 : 35));
+        momentum.x += (ax - momentum.x) * gain;
+        momentum.y += (az - momentum.y) * gain;
+        if (momentum.lengthSq() < .001) momentum.set(0, 0);
+        ax = momentum.x;
+        az = momentum.y;
+      } else momentum.set(0, 0);
       const fought = exploring ? rpg.step(dt, ax * pace, az * pace, pace, facing) : null;
       const steps = Math.max(1, Math.ceil(dt / 0.05));
       for (let i = 0; i < steps; i++) if (updateExplore(dt / steps, animate, fought)) busy = true;
@@ -1631,7 +1666,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (Math.abs(liftGoal - lift) > 1e-4 || look.distanceToSquared(lookGoal) > 1e-8) busy = true;
     else { lift = liftGoal; look.copy(lookGoal); }
-    place();
+    place(dt);
     if (activity === 'computer') placeScreen(screen, [new THREE.Vector3(screenBox.min.x, screenBox.max.y, screenBox.max.z), screenBox.max.clone(), new THREE.Vector3(screenBox.min.x, screenBox.min.y, screenBox.max.z)]);
     if (!tvFrame.hidden) placeScreen(tvFrame, tvCorners);
 
@@ -1680,8 +1715,18 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     for (const feature of features) if (feature.frame?.(info)) busy = true;
     if (house?.home.visible && house.frame(now, animate)) busy = true;
     if (rpg.frame(info)) busy = true;
-    if (key.castShadow && now - shadowAt >= SHADOW_MS) { key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true; shadowAt = now; }
-    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
+    if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && shared.graphics !== 'eco';
+    if (key.castShadow && now - shadowAt >= (paced ? 60 : SHADOW_MS)) {
+      if (paced) {
+        key.target.position.copy(player.position);
+        key.position.subVectors(studioLight, center).add(player.position);
+      }
+      key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true;
+      shadowAt = now;
+    }
+    const flash = shared.impact ?? 0;
+    const rise = shared.action?.move === 'nova' && !motion.matches ? THREE.MathUtils.smoothstep(shared.action.age, 6, 34) * (1 - THREE.MathUtils.smoothstep(shared.action.age, 35, 40)) : 0;
+    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1) * (1 - rise * .28 + flash * .24);
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
     const beat = animate && playing ? shared.level : 0;
     loft?.meter(beat);
@@ -1707,7 +1752,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (!renderFrame()) return;
     drawn = now;
-    if (paced) due = frameDue(due, now);
+    if (shared.smooth) due = fastFrameDue(due, now);
+    else if (paced) due = frameDue(due, now);
     lastPlaying = playing;
     lastActive = active;
     host.dataset.roomDrawCalls = String(renderer.info.render.calls);
@@ -2115,8 +2161,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           setHover(null, 0, 0);
           standY = nav.height();
           look.copy(lookGoal.set(x, standY + 0.9, z));
-          // The key lights draw the shadows of the studio, and the studio is out of sight on the mainland.
-          key.castShadow = recordKey.castShadow = !surface && !slow;
+          key.castShadow = recordKey.castShadow = !surface && !slow && renderer.shadowMap.enabled;
+          key.position.copy(studioLight);
+          key.target.position.copy(center);
+          momentum.set(0, 0);
           shadowAt = -Infinity;
           if (surface) {
             yawGoal = yaw = .53;
@@ -2287,6 +2335,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const reach = bounds.getBoundingSphere(new THREE.Sphere()).radius;
       key.target.position.copy(center);
       key.position.copy(center).add(KEY.clone().setLength(reach * 2));
+      studioLight.copy(key.position);
       Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
       key.shadow.camera.updateProjectionMatrix();
 

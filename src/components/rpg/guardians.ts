@@ -74,6 +74,48 @@ export function trainingGuardian() {
   return finish();
 }
 
+export function mantle() {
+  const { sweep: s, finish } = sculpture();
+  const ruby = '#cd344e', wine = '#762345', gold = '#ffc779', indigo = '#263965';
+  s(indigo, 24, [0,.26,0,.18,.153], [0,.35,0,.246,.17], [0,.415,0,.184,.151], [0,.454,0,.126,.111]);
+  s(gold, 24, [0,.344,0,.249,.174], [0,.357,0,.25,.174]);
+  s(ruby, 24, [0,.368,0,.178,.168], [0,.419,0,.185,.163], [0,.473,-.015,.15,.135], [0,.51,-.018,.14,.13]);
+  s(wine, 24, [0,.376,0,.174,.16], [0,.398,0,.193,.175], [0,.414,0,.184,.168]);
+  for (const side of [-1,1]) {
+    s(gold, 6, [side*.187,.343,0,.012], [side*.126,.334,.14,.012], [0,.276,.163,.008]);
+    s(indigo, 8, [side*.108,.04,0,.068,.14], [side*.16,-.18,-.048,.083,.13], [side*.197,-.33,-.114,.046,.102], [side*.22,-.43,-.19,.006]);
+    s(gold, 6, [side*.171,.04,.021,.009], [side*.221,-.18,-.009,.013], [side*.232,-.33,-.064,.01], [side*.22,-.431,-.19,.004]);
+    const band: Section[] = [];
+    for (let i = 0; i <= 18; i++) {
+      const t = i/18;
+      const x = side*(.068 + .25*t + .055*Math.sin(8*t));
+      const y = .441 - (side === 1 ? .66 : .46)*t + .07*Math.sin(t*6);
+      band.push([x,y,-.125-.92*t,.041+.028*t,.018]);
+    }
+    s(side === 1 ? ruby : '#ed623e', 8, ...band);
+    s(gold, 8, ...band.slice(-4,-2).map(([x,y,z,w]): Section => [x,y,z,w+.002,.021]));
+    s(gold, 6, ...band.map(([x,y,z,w]): Section => [x+side*w*.87,y,z,.007]));
+  }
+  s(wine, 24, [0,-.015,0,.17,.144], [0,.069,0,.163,.137]);
+  for (const y of [-.015,.055]) s(gold, 24, [0,y,0,.173,.147], [0,y+.009,0,.172,.146]);
+  s(gold, 4, [0,.315,.158,.057], [0,.315,.184,.045]);
+  s('#45c6c8', 4, [0,.315,.185,.033], [0,.315,.204,.009]);
+  const wind = { value: new THREE.Vector3() };
+  const material = new THREE.MeshToonMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.wind = wind;
+    shader.vertexShader = 'uniform vec3 wind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float t = max(0., -position.z - .17);
+      transformed.x += t*(wind.z + .115*sin(7.*wind.x - 8.*t));
+      transformed.y += t*(wind.y*.62 + .12*sin(9.*wind.x - 9.*t + position.x*4.));
+      transformed.z += t*(.45 - .39*wind.y);`);
+  };
+  const mesh = new THREE.Mesh(finish(), material);
+  mesh.name = 'vermilion_mantle';
+  return { mesh, wind: wind.value };
+}
+
 export function moth() {
   const { sweep: s, finish } = sculpture();
   s('#5b386f', 9, [0,-.14,0,.025], [0,.018,0,.15], [0,.14,0,.092], [0,.17,0,.02]);
@@ -82,7 +124,13 @@ export function moth() {
     s('#ce76ae', 6, [.04*d,.097,0,.034], [.15*d,.212,-.044,.021], [.116*d,.26,0,.002]);
     for (let i = 0; i < 3; i++) {
       const h = .21 - i*.14;
-      s(['#ffbc61','#f67879','#9c73ca'][i], 6, [.11*d,.05,0,.03,.035], [.23*d,h*.55,-.05,.066,.036], [(.39-i*.054)*d,h,-.12,.003]);
+      const tip = (.45-i*.063)*d;
+      s(['#ffbc61','#f67879','#9c73ca'][i], 8, [.11*d,.05,0,.03,.035], [.23*d,h*.55,-.05,.081,.036], [.32*d,h*.83,-.082,.06,.023], [tip,h,-.12,.003]);
+      s('#fff1ab', 5, [.12*d,.054,.014,.009], [.23*d,h*.55,-.012,.007], [tip,h,-.118,.002]);
+      if (i === 0) {
+        s('#392865', 12, [.292*d,.149,-.054,.051], [.292*d,.149,-.022,.041]);
+        s('#78ecff', 10, [.292*d,.149,-.02,.028], [.292*d,.149,-.009,.018]);
+      }
     }
   }
   return finish();

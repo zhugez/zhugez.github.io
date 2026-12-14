@@ -57,6 +57,13 @@ export function starfall() {
           if(nova) alpha*=.28+.63*flare;
           r+=sin(v)*width*envelope*1.65;
           h+=cos(v)*width*envelope;
+          if(nova && id>=6.) {
+            float f=clamp(after*1.32-q*.15,0.,1.);
+            theta=TAU*(u+.04*k);
+            r=.25+reach*(1.-pow(1.-f,3.))*(.83+.22*q)+sin(v)*(.032+.12*k);
+            h=.09+cos(v)*.047+.07*sin(theta*6.+k*TAU);
+            alpha=fade*flare*(1.-f);
+          }
         } else if(id<36.) {
           float count=nova?12.:8.;
           float petal=mod(id,count);
@@ -72,6 +79,15 @@ export function starfall() {
           alpha*=.77;
           if(nova) alpha*=.08+.92*flare;
           if(kind==0. || (wave && id>19.)) alpha=0.;
+          if(nova && id<21.) {
+            float descent=smoothstep(-.52,-.012,after+.045*k);
+            float melt=smoothstep(.015,.43,after);
+            h=mix(9.,.07,descent)+u*8.+melt*3.;
+            theta=id*2.4+u*.58;
+            r=.18+k*1.35+u*(.56+q)+sin(v)*(.045+.165*k)*(1.-melt)*envelope;
+            alpha=fade*descent*(1.-melt);
+            glow=.84+.14*cos(v);
+          }
         } else {
           float life=clamp(after*(nova?1.38:2.65)-q*.24,0.,1.);
           float travel=1.-(1.-life)*(1.-life);
@@ -116,20 +132,23 @@ export function starfall() {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'rpg_swing';
   mesh.visible = mesh.frustumCulled = false;
-  function frame(p: CombatState['player'], still: boolean) {
+  function frame(p: CombatState['player'], still: boolean, fraction: number) {
     const name = p.cast?.art ?? 'pulse';
-    const age = p.cast?.age ?? ATTACK_COOLDOWN - p.attackCooldown;
-    const { hits, end, range } = name === 'pulse' ? { hits: [1], end: 10, range: 1.04 } : ARTS[name];
+    const age = (p.cast?.age ?? ATTACK_COOLDOWN - p.attackCooldown) + fraction;
+    const { hits, end, range } = name === 'pulse' ? { hits: [0], end: 10, range: 1.04 } : ARTS[name];
     mesh.visible = !!p.cast || (p.swingId > 0 && age < end);
     if (!mesh.visible) return;
     const last = hits[hits.length - 1];
+    const simple = name === 'pulse';
+    geometry.setDrawRange(0, simple ? 6 * 56 * 36 : name === 'nova' ? Infinity : (12*56 + 24*14 + 50*4)*36);
     const impact = hits.find((hit) => age < hit + 4) ?? last;
     const after = still ? .12 : (age - impact) * TICK;
     mesh.position.set(p.x, 0, -p.z);
     mesh.rotation.y = -p.swingFacing;
-    mesh.scale.setScalar(still || p.cast ? 1 : .77 + .23 * Math.min(1, age / 2));
+    mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.2 : 1) * (.85 + .15 * Math.min(1, age / 2)));
+    if (simple && p.chain === 2) mesh.scale.x *= -1;
     uniforms.kind.value = Object.keys(COLORS).indexOf(name);
-    uniforms.tint.value.setHex(COLORS[name]);
+    uniforms.tint.value.setHex(simple && p.chain === 3 ? 0xff5445 : COLORS[name]);
     uniforms.phase.value.set(still ? 0 : age * TICK, after, range, still ? .68 : 1 - THREE.MathUtils.smoothstep(age, last + 2, end));
   }
   return { mesh, frame };

@@ -29,8 +29,19 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
   const glow = new THREE.Color(accent);
   const body = new THREE.Color(), fading = new THREE.Color(), flash = new THREE.Color();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: glow, roughness: .68, flatShading: true });
+  const beat = { value: 0 };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.beat = beat;
+    shader.vertexShader = 'uniform float beat;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float wing = max(0.,abs(position.x)-.135);
+      float flap = sin(beat + instanceMatrix[3].x);
+      transformed.y += wing*(flap*.52);
+      transformed.z += wing*(.2-.52*flap*flap);`);
+  };
   const bugs = new THREE.InstancedMesh(moth(), material, MAX_ACTIVE_BUGS);
   bugs.name = 'rpg_bug';
+  bugs.castShadow = true;
   bugs.count = 0;
   bugs.frustumCulled = false;
   bugs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_ACTIVE_BUGS * 3), 3);
@@ -81,7 +92,8 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
   }
   theme(false);
 
-  function frame(state: CombatState, events: readonly EncounterEvent[], still: boolean) {
+  function frame(state: CombatState, events: readonly EncounterEvent[], still: boolean, previous: CombatState | null = null, fraction = 0, clock = 0) {
+    beat.value = still ? 0 : clock * 25;
     bugs.count = Math.min(state.enemies.length, MAX_ACTIVE_BUGS);
     for (let i = 0; i < bugs.count; i++) {
       const bug = state.enemies[i];
@@ -92,8 +104,20 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
         const event = events[j];
         hit = event.type === 'hit' && event.enemyId === bug.id;
       }
-      dummy.position.set(bug.x, (.36 + (hit && !still ? .11 : 0)) * scale, -bug.z);
-      dummy.rotation.set(hit && !still ? -.55 : 0, Math.atan2(state.player.x - bug.x, bug.z - state.player.z), 0);
+      const from = previous?.enemies.find((old) => old.id === bug.id);
+      const windup = isTelegraph(bug) ? 1 - bug.ticks / 20 : 0;
+      const depth = bug.phase === 'strike' ? .18 : -.13 * windup;
+      const angle = Math.atan2(state.player.x - bug.x, bug.z - state.player.z);
+      dummy.position.set(
+        from ? THREE.MathUtils.lerp(from.x, bug.x, fraction) : bug.x,
+        (.36 + (hit && !still ? .11 : 0)) * scale,
+        from ? -THREE.MathUtils.lerp(from.z, bug.z, fraction) : -bug.z);
+      if (!still) {
+        dummy.position.y += (.042 * Math.sin(clock * 6 + i) + .18 * windup) * scale;
+        dummy.position.x += Math.sin(angle) * depth;
+        dummy.position.z += Math.cos(angle) * depth;
+      }
+      dummy.rotation.set(still ? 0 : hit ? -.55 : -.42 * windup, angle, still ? 0 : dissolving ? scale * 4 : 0);
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       bugs.setMatrixAt(i, dummy.matrix);
@@ -108,7 +132,7 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
       incoming.scale.setScalar(area.radius);
     }
 
-    swing(state.player, still);
+    swing(state.player, still, fraction);
   }
 
   function release() {

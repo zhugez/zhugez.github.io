@@ -60,6 +60,22 @@ function windup(env = world, maxHp = 6) {
 }
 
 {
+  const combo = run(createCombat(origin, [bug('guard', 0, .7, 7)]), 25, peaceful, () => ({ attack: true }));
+  assert.deepEqual(eventsOf(combo.events, 'hit').map(hit => hit.hp), [6, 5, 3]);
+  assert.equal(run(combo.state, 27).state.player.chain, 0);
+  const warning = windup().state;
+  assert.equal(tick(warning, { dodge: true }, planted).state.player.counter, 0);
+  const late = run(warning, warning.enemies[0].ticks - 1, planted).state;
+  const escape = tick(late, { dodge: true }, planted).state;
+  assert.equal(escape.player.hp, warning.player.hp);
+  assert.equal(escape.player.counter, 30);
+  assert.equal(tick(late, { dodge: true }, { ...planted, losBlocked: () => true }).state.player.counter, 0);
+  const counter = run(escape, 7, planted, () => ({ attack: true }));
+  assert.equal(eventsOf(counter.events, 'hit')[0].damage, 2);
+  assert.equal(counter.state.player.counter, 0);
+}
+
+{
   for (const invalid of [{ x: NaN }, { z: Infinity }, { facing: NaN }, { maxHp: 0 }, { maxHp: 1.5 }]) {
     assert.throws(() => createCombat({ ...origin, ...invalid }), RangeError);
   }

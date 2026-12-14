@@ -62,7 +62,7 @@ The **Walk around** button is available during assembly and skips directly to pl
 
 ## Mainland combat
 
-**Play RPG** opens the existing mainland at the island sign. **Walk around** still resumes the saved visit. The masked training dummy stands beside the trail and grants no XP. Drag to orbit the character. Use J to attack and K to dodge, or press the corresponding buttons.
+**Play RPG** opens the existing mainland at the island sign. **Walk around** still resumes the saved visit. The masked training dummy stands beside the trail and grants no XP. Drag to orbit the character. Hold J or **Pulse attack** for a three-hit chain. The last hit deals double damage. Use K or **Dodge** just before a strike to earn a one-second counter window. The next Pulse starts with the finisher. A nearby moth’s nameplate shows its remaining HP.
 
 | Key | Action |
 | --- | --- |
@@ -73,4 +73,6 @@ The **Walk around** button is available during assembly and skips directly to pl
 
 The combat clock drives the pose, damage, sound cues and camera. Reduced motion keeps the camera steady and shows the reach of each attack. The Journal lists the moves. SFX toggles combat audio independently of the record player.
 
-The masks, moths and swept effects are procedural meshes in `src/components/rpg/`. The four clips in `public/media/rpg/` mix Earshot’s hit/drop, magic/cast, rise/breath, explosion/huge and note/wind_chime sounds (seed 71) with FFmpeg.
+The **Auto** setting targets 60 frames per second on desktop and 30 on handhelds or slow devices. **Detail** requests the higher rate and native resolution up to 1.5×. **Eco** caps the long edge at 800 pixels, reduces grass density and disables shadow maps. Reduced motion keeps the lower rate. These are rendering limits, not measured frame rates. Combat uses a fixed 30 Hz clock in all modes.
+
+The mantle, masks, moths and swept effects are procedural meshes in `src/components/rpg/`. The original four clips in `public/media/rpg/` mix Earshot’s hit/drop, magic/cast, rise/breath, explosion/huge and note/wind_chime sounds (seed 71) with FFmpeg. The extra clips use step/stone, step/lawn, sword/draw (trimmed for the guardian and counters) and magic/cast (Bloom). The step cue follows the leg phase. Contact sounds pan relative to the camera.

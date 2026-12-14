@@ -11,6 +11,9 @@ export const CELLS = CHUNK / CELL;
 const SIDE = 3 * CELLS;
 export const MAX_PROPS = 64;
 export const TRAIL_WIDTH = 1.2;
+export const GATES = [13.3, 18.8];
+export const GATE_HALF = 1.17;
+const posts = GATES.flatMap(z => [8-GATE_HALF, 8+GATE_HALF].map(x => ({ x0: x-.1, x1: x+.1, z0: z-.1, z1: z+.1 })));
 export const DUMMY = { id: 'training', x: 8.97, z: 8.33 };
 /** Clear ground kept around every bench, entrance and interaction point. */
 const APRON = 1;
@@ -132,12 +135,15 @@ export function chunkDescriptor(seed: number, cx: number, cz: number): ChunkDesc
   const x0 = cx * CHUNK, z0 = cz * CHUNK;
   const solids = LANDMARKS.filter((l) => l.cx === cx && l.cz === cz).flatMap((l) => [l.footprint, benchSolid(l.bench)]);
 
+  const gates = cx === 0 ? posts.filter(post => Math.floor(post.z0 / CHUNK) === cz) : [];
+  solids.push(...gates);
   if (!cx && !cz) solids.push({ x0: DUMMY.x - .17, x1: DUMMY.x + .17, z0: DUMMY.z - .17, z1: DUMMY.z + .17 });
   const water: Ellipse[] = [];
   let rand = stream(seed, cx, cz, CHANNEL.water);
   for (let i = 0; i < 2; i++) {
     const rx = 1.5 + rand() * 2.5, rz = 1.5 + rand() * 2.5, x = x0 + rx + rand() * (CHUNK - 2 * rx), z = z0 + rz + rand() * (CHUNK - 2 * rz);
-    if (biomeAt(seed, x, z) === 'coast' && !reserved(x, z, Math.max(rx, rz) + MARGIN)) water.push({ x, z, rx, rz });
+    if (biomeAt(seed, x, z) === 'coast' && !reserved(x, z, Math.max(rx, rz) + MARGIN)
+        && !gates.some(post => rectDistance(x, z, post) < Math.max(rx, rz) + MARGIN)) water.push({ x, z, rx, rz });
   }
 
   // An optional clearing holds the enemy slots. It gives way to authored ground and to water; trunks and rocks then give way to it.
@@ -155,7 +161,7 @@ export function chunkDescriptor(seed: number, cx: number, cz: number): ChunkDesc
   for (let i = 0; i < MAX_PROPS; i++) {
     const x = x0 + 0.5 + rand() * (CHUNK - 1), z = z0 + 0.5 + rand() * (CHUNK - 1), roll = rand(), scale = 0.7 + rand() * 0.6, turn = rand() * Math.PI * 2, tone = rand();
     const kind = MIX[biomeAt(seed, x, z)].find(([, odds]) => roll < odds)[0], half = (SOLID[kind] ?? 0) * scale;
-    if (reserved(x, z, half + MARGIN) || water.some((w) => scatterInWater(w, x, z, half))) continue;
+    if (reserved(x, z, half + MARGIN) || gates.some(post => rectDistance(x, z, post) < half + MARGIN) || water.some((w) => scatterInWater(w, x, z, half))) continue;
     if (half && open && Math.hypot(x - clearing.x, z - clearing.z) < clearing.r + half) continue;
     props.push({ kind, x, z, scale, turn, tone });
     if (half) solids.push({ x0: x - half, z0: z - half, x1: x + half, z1: z + half });

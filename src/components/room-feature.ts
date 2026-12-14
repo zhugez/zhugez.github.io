@@ -66,7 +66,15 @@ export type RoomContext = {
    * level: the loudest speaker, 0 to 1, for anything that moves with the music.
    * records: the records claimed on the mainland, each with its song (rpg/content.ts). The play feature sets it when it loads and after each quest action, and the deck reads it; the embedded studio never sets it.
    */
-  readonly shared: { action?: ActionPose; startMainland?: boolean; ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[] };
+  readonly shared: {
+    action?: ActionPose; startMainland?: boolean;
+    graphics?: 'auto' | 'detail' | 'eco';
+    smooth?: boolean; chaining?: boolean; walkPhase?: number;
+    renderX?: number; renderZ?: number;
+    stopTime?: number;
+    impact?: number;
+    track?: (camera: THREE.PerspectiveCamera, interest: THREE.Vector3, dt: number) => void;
+    ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[] };
   readonly player: THREE.Object3D;
   isLight(): boolean;
   still(): boolean;
@@ -137,6 +145,7 @@ export const FRAME = 1000 / 30, EARLY = 3;
  * When the frame after the one drawn at now is due. A frame that came late leaves the next one due on time, so a display of 40 Hz draws three frames in four and not every other one.
  * After a stall the count begins anew: no backlog is drawn in a burst.
  */
+export const fastFrameDue = (due: number, now: number) => now - due > FRAME / 2 ? now + FRAME / 2 : due + FRAME / 2;
 export const frameDue = (due: number, now: number) => now - due > FRAME ? now + FRAME : due + FRAME;
 
 /** The pixel ratio of the drawing buffer: that of the device up to 1.5, up to 1 where lean (a handheld on the mainland), and on a slow device no more than 320 px along the long side. */

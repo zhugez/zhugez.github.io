@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { BENCH_REST } from '../src/components/feature-garden.ts';
-import { EARLY, FRAME, bufferRatio, frameDue, frameGap } from '../src/components/room-feature.ts';
+import { EARLY, FRAME, bufferRatio, fastFrameDue, frameDue, frameGap } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
@@ -144,6 +144,7 @@ let last = { calls: 0, instances: 0 }, pool;
 /** One frame of the display at time now, as render() of room.ts takes it: skipped on the mainland until one is due and elsewhere while the last drawn one is too new, else the step of the feature, the island walk when that answers null, and the drawing. pace: false draws the mainland as often as the island. */
 function raf(now, pace = true) {
   const paced = pace && nav.away;
+  ctx.shared.smooth = paced && pace === 'smooth';
   if (paced ? now < due - EARLY : now - drawn < frameGap(true, false, false)) return false;
   const dt = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
   lastTime = now;
@@ -160,7 +161,8 @@ function raf(now, pace = true) {
   feature.frame({ now, dt, animate: true });
   last = render();
   drawn = now;
-  if (paced) due = frameDue(due, now);
+  if (ctx.shared.smooth) due = fastFrameDue(due, now);
+  else if (paced) due = frameDue(due, now);
   count.frames++;
   if (nav.away) {
     most.views = most.views.map((calls, i) => Math.max(calls, last.views[i]));
@@ -312,6 +314,9 @@ function walk(hz, pace, ticks) {
   return { ...run, walked: Math.hypot(run.at[0] - from[0], run.at[1] - from[1]) };
 }
 const paced = walk(60, true), fast = walk(120, true), odd = walk(40, true), unpaced = walk(60, false, paced.ticks);
+const smooth = walk(120, 'smooth', paced.ticks);
+assert.deepEqual(smooth.at, paced.at);
+assert.ok(Math.abs(smooth.drawn - 2 * smooth.ticks) <= 2 && smooth.gap <= FRAME, JSON.stringify(smooth));
 const rates = `${odd.drawn} of ${odd.shown} frames at 40 Hz, ${paced.drawn} of ${paced.shown} at 60 Hz, ${fast.drawn} of ${fast.shown} at 120 Hz`;
 assert.deepEqual([paced.drawn, fast.drawn, odd.drawn, unpaced.drawn], [60, 60, 60, unpaced.shown], `On the mainland a 60 Hz display draws 30 frames a second, and so do one of 120 Hz and one of 40 Hz, where no whole number of frames makes a thirtieth of a second: got ${rates}`);
 assert.ok(Math.abs(paced.gap - FRAME) < 1e-6 && Math.abs(fast.gap - FRAME) < 1e-6 && Math.abs(odd.gap - 50) < 1e-6, `At 60 and at 120 Hz the drawn frames are a thirtieth of a second apart, and at 40 Hz never more than two frames of the display: got ${paced.gap}, ${fast.gap} and ${odd.gap} ms`);
@@ -352,13 +357,15 @@ assert.deepEqual(holds(), [0, 0, 0, 0], 'With the studio released too the render
 // The wiring in room.ts, where no node check can run the loop itself
 const source = readFileSync(new URL('../src/components/room.ts', import.meta.url), 'utf8');
 const loop = source.slice(source.indexOf('function render(now: number) {'), source.indexOf('const pollState ='));
-const order = ['const paced = exploring && nav.away;', 'if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;', 'if (paced) due = frameDue(due, now);'].map((text) => loop.indexOf(text));
+const order = ['const paced = exploring && nav.away;', 'if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;', 'if (shared.smooth) due = fastFrameDue(due, now);', 'if (paced) due = frameDue(due, now);'].map((text) => loop.indexOf(text));
 assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of room.ts skips a frame that comes too soon before it takes any time for the tick: the time between two drawn frames reaches the fight whole. On the mainland the frame that is drawn sets when the next one is due');
 assert.ok(source.includes('const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);') && source.includes('Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach'), 'The play camera is the one this check counts with');
 assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);') && source.includes('ratio !== renderer.getPixelRatio()'), 'A phone or a small window draws the mainland at a pixel ratio of 1 at most, and each frame sets the ratio of where the character is: it comes back with the island');
-assert.ok(source.includes('key.castShadow = recordKey.castShadow = !surface && !slow;'), 'No light casts a shadow on the mainland');
+assert.ok(source.includes('key.castShadow = recordKey.castShadow = !surface && !slow && renderer.shadowMap.enabled;') &&
+  loop.includes("if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && shared.graphics !== 'eco';"),
+  'Only the tracking key casts on the mainland, never in Eco, software fallback or slow mode');
 const rpg = ['room-feature.ts', 'feature-rpg.ts', 'rpg/mainland.ts', 'rpg/world-view.ts', 'rpg/combat-view.ts', 'rpg/fight.ts', 'rpg/errands.ts'].map((file) => readFileSync(new URL('../src/components/' + file, import.meta.url), 'utf8')).join('\n');
 assert.ok(source.split('requestAnimationFrame(').length === 2 && !/requestAnimationFrame|setTimeout|setInterval/.test(rpg) && !/postprocessing|EffectComposer/.test(source + rpg), 'One frame loop, no timer for the pacing, and no postprocessing');
 assert.ok(readFileSync(new URL('../package.json', import.meta.url), 'utf8').includes('check-rpg-fight.mjs && node scripts/check-rpg-budget.mjs'), 'This check runs with npm test, after the fight');
 
-console.log(`PASS check-rpg-budget: ${TRIPS} trips over the trail with a fight plateau (draw calls: ${draws}; cap ${DRAWS}; ${Math.max(...trips.map((seen) => Math.max(seen.arrival.instances, seen.Gallery.instances, seen.Lighthouse.instances, seen.Workshop.instances)))} instances, ${most.bugs} of 6 bugs, 8 hit labels), the renderer holds the studio alone after each way back, after an exit and after disposal, 30 drawn frames and 30 ticks a second on the mainland (${rates}), every frame on the island, pixel ratio 1 for a handheld on the mainland`);
+console.log(`PASS check-rpg-budget: ${TRIPS} trips over the trail with a fight plateau (draw calls: ${draws}; cap ${DRAWS}; ${Math.max(...trips.map((seen) => Math.max(seen.arrival.instances, seen.Gallery.instances, seen.Lighthouse.instances, seen.Workshop.instances)))} instances, ${most.bugs} of 6 bugs, 8 hit labels), the renderer holds the studio alone after each way back, after an exit and after disposal, 60 or 30 drawn frames and 30 ticks a second on the mainland (${rates}), every frame on the island, pixel ratio 1 for a handheld on the mainland`);

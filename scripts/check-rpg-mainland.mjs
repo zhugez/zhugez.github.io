@@ -6,6 +6,7 @@ import { BENCH_REST, PALETTE, SIGN, SIGN_SPOT, gardenLayout, gardenSolids } from
 import { lazyFeature } from '../src/components/room-feature.ts';
 import { FLOOR } from '../src/components/room-layout.ts';
 import { RADIUS, REACH, createNavigation } from '../src/components/room-navigation.ts';
+import { createWorldView } from '../src/components/rpg/world-view.ts';
 import { createMainland } from '../src/components/rpg/mainland.ts';
 import { SAVE_KEY, decode, openProgress } from '../src/components/rpg/progress.ts';
 import { CHUNK, LANDMARKS, MAX_PROPS, World, benchSolid, chunkOf } from '../src/components/rpg/world.ts';
@@ -112,6 +113,24 @@ const gardenNight = luma(new THREE.Color(PALETTE.dark.tint));
 assert.ok(glow.visible && glow.count === panes.count && panes.count >= 5, 'By night every lit pane throws its light, and each landmark building has one');
 assert.deepEqual([hex(mainland.view.fog.color), hex(panes.material.color)], [PALETTE.dark.sky[1], PALETTE.dark.bulb], 'The fog is the night sky of the garden and the panes its lanterns');
 assert.ok(luma(ground.color) < gardenNight * 0.5 && ground.color.b > ground.color.g && ground.color.g > ground.color.r, `By night the land is less than half as bright as the tint of the garden, and blue, got ${hex(ground.color)}`);
+{
+  const view = createWorldView(818), eye = new THREE.PerspectiveCamera(51, 16/9, .05, 70);
+  const interest = new THREE.Vector3(8, 1, -24);
+  view.sync(mainland.world.chunks, 8, 24, 9);
+  const before = view.stats();
+  eye.position.set(8, 2, -28);
+  view.track(eye, interest, 1/60);
+  assert.ok(eye.position.z > -25 && eye.position.z < -24);
+  eye.position.set(8, 2, -19);
+  view.track(eye, interest, 1/60);
+  assert.ok(eye.position.z < -19 && eye.position.z > -24);
+  eye.lookAt(interest);
+  eye.updateMatrixWorld();
+  view.cull(eye, true);
+  assert.ok(view.stats().instances < before.instances);
+  assert.equal(view.attached.size, 9);
+  view.dispose();
+}
 const nightFog = mainland.view.fog.near;
 state.light = true;
 mainland.frame();

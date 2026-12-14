@@ -41,6 +41,7 @@ export type BugPhase = 'idle' | 'approach' | 'telegraph' | 'strike' | 'recover' 
 
 type Bug = BugSpawn & {
   kind: 'bug';
+  maxHp: number;
   home: Point;
   phase: BugPhase;
   ticks: number;
@@ -60,6 +61,9 @@ type Player = Point & {
   recoil: number;
   practiceHit: number;
   attackCooldown: number;
+  chain: number;
+  chainWindow: number;
+  counter: number;
   dodgeFacing: number;
   dodgeTicks: number;
   dodgeCooldown: number;
@@ -113,6 +117,7 @@ export function createCombat(
   return {
     player: {
       x, z, hp: maxHp, maxHp, facing, swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
+      chain: 0, chainWindow: 0, counter: 0,
       cooldown: { gale: 0, bloom: 0, spiral: 0, nova: 0 }, recoil: 0, practiceHit: 0,
       dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
     },
@@ -120,7 +125,7 @@ export function createCombat(
       if (!Number.isFinite(spawn.x) || !Number.isFinite(spawn.z) || !Number.isSafeInteger(spawn.hp) || spawn.hp <= 0) {
         throw new RangeError(`Combat spawn ${spawn.id} requires finite x and z and a positive safe integer hp`);
       }
-      return { ...spawn, kind: 'bug', home: { x: spawn.x, z: spawn.z }, phase: 'idle', ticks: 0, lastSwing: 0 };
+      return { ...spawn, maxHp: spawn.hp, kind: 'bug', home: { x: spawn.x, z: spawn.z }, phase: 'idle', ticks: 0, lastSwing: 0 };
     }),
     seed,
   };
@@ -173,6 +178,9 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   player.dodgeCooldown = down(player.dodgeCooldown);
   player.immunity = down(player.immunity);
 
+  player.chainWindow = down(player.chainWindow);
+  player.counter = down(player.counter);
+  if (!player.chainWindow) player.chain = 0;
   player.practiceHit = down(player.practiceHit);
   player.recoil = down(player.recoil);
   player.cooldown = { ...player.cooldown };
@@ -189,10 +197,15 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     player.dodgeFacing = walking ? Math.atan2(walk.x, walk.z) : player.facing;
     player.dodgeCooldown = DODGE_COOLDOWN;
     player.dodgeTicks = DODGE_TICKS;
+    if (enemies.some(({ phase, ticks, strikeArea, x, z }) => phase === 'telegraph' && ticks < DODGE_IFRAMES && strikeArea
+        && distance(player, strikeArea) <= strikeArea.radius + PLAYER_RADIUS && !world.losBlocked({ x, z }, player))) {
+      player.counter = 30;
+    }
     events.push({ type: 'dodge' });
   }
   if (input.art && !player.cast && !player.dodgeTicks && !player.attackCooldown && !player.cooldown[input.art]) {
     player.cast = { art: input.art, age: 0 };
+    player.chainWindow = player.chain = 0;
     player.cooldown[input.art] = ARTS[input.art].cooldown;
     player.swingFacing = player.facing;
   }
@@ -208,13 +221,19 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
 
   const pulse = cast && ARTS[cast.art].hits.includes(cast.age) ? ARTS[cast.art] : null;
   if (pulse || (input.attack && !cast && !player.attackCooldown && !dodging)) {
-    if (!pulse) player.attackCooldown = ATTACK_COOLDOWN;
+    if (!pulse) {
+      player.attackCooldown = ATTACK_COOLDOWN;
+      player.chain = player.counter ? 3 : player.chain % 3 + 1;
+      player.counter = 0;
+      player.chainWindow = 27;
+    }
     player.swingId++;
     player.swingFacing = player.facing;
     player.swingHit = false;
   }
   const lastActive = ATTACK_COOLDOWN - ATTACK_ACTIVE + 1;
   if (pulse || player.attackCooldown >= lastActive) {
+    const damage = pulse?.damage ?? (player.chain === 3 ? 2 : 1);
     const connects = (target: Point) => {
       if (!pulse) return inAttackArc(player, target) && !world.losBlocked(player, target);
       const d = distance(player, target);
@@ -223,7 +242,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
       return (cast?.art !== 'gale' || forward >= d * 0.64) && !world.losBlocked(player, target);
     };
     const hit = ({ id, x, z, hp }: BugSpawn) => {
-      events.push({ type: 'hit', enemyId: id, swingId: player.swingId, hp, at: { x, z }, ...(pulse && { damage: pulse.damage }) });
+      events.push({ type: 'hit', enemyId: id, swingId: player.swingId, hp, at: { x, z }, ...(damage > 1 && { damage }) });
       player.swingHit = true;
     };
     if (world.practice && (pulse || player.attackCooldown === ATTACK_COOLDOWN) && connects(DUMMY)) {
@@ -233,10 +252,10 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     for (const enemy of enemies) {
       if (enemy.hp <= 0 || enemy.lastSwing === player.swingId || !connects(enemy)) continue;
       enemy.lastSwing = player.swingId;
-      enemy.hp = Math.max(0, enemy.hp - (pulse?.damage ?? 1));
+      enemy.hp = Math.max(0, enemy.hp - damage);
       hit(enemy);
       if (enemy.hp === 0) setPhase(enemy, 'dissolve', events, DISSOLVE_TICKS);
-      else setPhase(enemy, 'stagger', events, STAGGER_TICKS);
+      else setPhase(enemy, 'stagger', events, damage > 1 ? 10 : STAGGER_TICKS);
     }
     if (pulse && cast?.art === 'bloom' && player.swingHit) player.hp = Math.min(player.maxHp, player.hp + 1);
     if ((pulse || player.attackCooldown === lastActive) && !player.swingHit) events.push({ type: 'miss', swingId: player.swingId });
@@ -291,6 +310,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
           setPhase(enemy, 'strike', events);
           const area = enemy.strikeArea!;
           if (!invulnerable && !player.immunity && distance(player, area) <= area.radius + PLAYER_RADIUS && !world.losBlocked(enemy, player)) {
+            player.chainWindow = player.chain = player.counter = 0;
             player.hp--;
             player.recoil = RECOIL;
             player.immunity = HIT_IMMUNITY;

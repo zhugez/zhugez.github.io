@@ -9,7 +9,9 @@ import { createMainland, type CardContent } from './rpg/mainland.ts';
 import { content } from './rpg/content.ts';
 import { createErrands, journalOf, type ErrandCard } from './rpg/errands.ts';
 import { createCues } from './rpg/cues.ts';
-import { DUMMY } from './rpg/world.ts';
+import { mantle } from './rpg/guardians.ts';
+import { rectDistance } from './collide.ts';
+import { DUMMY, TRAIL, TRAIL_WIDTH } from './rpg/world.ts';
 import { arts, ARTS, ATTACK_COOLDOWN, DODGE_TICKS, RECOIL, TICK } from './rpg/combat.ts';
 import { createFight } from './rpg/fight.ts';
 import { projectHitLabel } from './rpg/combat-view.ts';
@@ -64,6 +66,12 @@ function cardExtra(content: CardContent | ErrandCard) {
 /** The RPG layer over the studio walk. Loaded on entering play mode only (room.ts enterExplore), so the embedded studio reads no save and loads no mainland. */
 export function rpgFeature(ctx: RoomContext): PlayFeature {
   const cues = createCues(ctx.base);
+  const cloak = mantle(), spine = ctx.player.getObjectByName('body');
+  const details: THREE.Object3D[] = [];
+  ctx.player.traverse((node) => {
+    if (node instanceof THREE.Mesh && (/^pendant_chain|^code_pendant|^pendant_mark/.test(node.name) || node.name.endsWith('_outline'))) details.push(node);
+  });
+  let facingLast = 0, lastStep = 0;
   const store = openProgress(() => localStorage);
   // The deck plays the song of a claimed record (feature-turntable.ts). It reads no save and nothing of the RPG: it learns of the records here, and again after each quest action.
   const nameRecords = () => { ctx.shared.records = content.records.filter(({ id }) => store.progress.save.records.includes(id)); };
@@ -104,9 +112,16 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         });
       }
       errands.zone(on);
-      if (on) cues.prepare();
+      if (on) {
+        cues.prepare();
+        spine?.add(cloak.mesh);
+        facingLast = ctx.player.rotation.y;
+        cloak.wind.set(0,0,0);
+      } else cloak.mesh.removeFromParent();
+      for (const node of details) node.visible = !on;
       fight.zone(on);
       ctx.shared.action = undefined;
+      ctx.shared.track = on ? mainland.view.track : undefined;
       if (!on) said.textContent = '';
       drawFight();
     },
@@ -134,8 +149,15 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   hud.append(hpLine, incoming, said);
   const actions = el('div', 'room-rpg-actions'), attackButton = el('button', '', 'Pulse attack'), dodgeButton = el('button', '', 'Dodge');
   attackButton.type = dodgeButton.type = 'button';
-  attackButton.addEventListener('click', () => fight.press('attack'));
+  attackButton.addEventListener('click', (event) => { if (!event.detail) fight.press('attack'); });
   dodgeButton.addEventListener('click', () => fight.press('dodge'));
+  attackButton.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !mainland.active || !journal.hidden) return;
+    attackButton.setPointerCapture(event.pointerId);
+    ctx.shared.chaining = true;
+    fight.press('attack');
+  });
+  attackButton.addEventListener('lostpointercapture', () => { ctx.shared.chaining = false; });
   actions.append(attackButton, dodgeButton);
   attackButton.dataset.key = 'J';
   dodgeButton.dataset.key = 'K';
@@ -169,7 +191,18 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     sound.setAttribute('aria-pressed', String(audible = !audible));
     cues.enable(audible);
   });
-  hud.append(sound);
+  const quality = el('button', 'rpg-quality', 'Auto');
+  quality.type = 'button';
+  quality.title = 'Graphics: Auto, Detail or Eco';
+  quality.addEventListener('click', () => {
+    const next = ctx.shared.graphics === 'detail' ? 'eco' : ctx.shared.graphics === 'eco' ? 'auto' : 'detail';
+    ctx.shared.graphics = next;
+    quality.textContent = next === 'auto' ? 'Auto' : next === 'detail' ? 'Detail' : 'Eco';
+    ctx.stage.focus({ preventScroll: true });
+    ctx.start();
+  });
+  const chain = el('strong', 'rpg-chain'), foe = el('div', 'practice-tag rpg-foe');
+  hud.append(sound, quality, chain);
   // The −1 of a hit, drawn over the canvas where it landed: for the eye only, one element for each label of the pool.
   const hits = el('div', 'room-rpg-hits'), ndc = new THREE.Vector3();
   hits.setAttribute('aria-hidden', 'true');
@@ -193,17 +226,25 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     // A knock-out with the garden bench saved ends on the island, where this HUD is out of sight: the card says it there.
     say: (text) => { if (mainland.active) said.textContent = text; else ctx.showCard('Encounter', text); },
     garden: BENCH_REST,
+    shared: ctx.shared,
+    pan(dx, dz) {
+      const right = ctx.camera.matrixWorld.elements;
+      return (dx * right[0] - dz * right[2]) / Math.max(1, Math.hypot(dx, dz));
+    },
   });
   for (const label of fight.view.hitLabels) hits.append(el('span', '', label.text));
   function drawFight() {
     const state = fight.state;
     hud.hidden = actions.hidden = !state;
-    practice.hidden = true;
+    practice.hidden = foe.hidden = true;
     const move = state?.player.cast?.art ?? '';
     if (ctx.stage.dataset.cast !== move) ctx.stage.dataset.cast = move;
     // A pause takes the labels out of sight; the HP and the buttons stay.
     hits.hidden = !state || fight.suspended;
     if (!state) return;
+    const target = fight.target;
+    const combo = state.player.counter ? 'Counter ready' : state.player.chain ? 'Pulse  ' + '◆'.repeat(state.player.chain) : '';
+    if (chain.textContent !== combo) chain.textContent = combo;
     const { hp, maxHp: most } = state.player, text = `HP ${hp}/${most}`;
     if (hpText.textContent !== text) {
       hpText.textContent = text;
@@ -211,7 +252,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     }
     incoming.hidden = !state.enemies.some((bug) => bug.phase === 'telegraph');
     for (const { art, button, label } of skills) {
-      const wait = Math.ceil(state.player.cooldown[art] * TICK);
+      const remaining = state.player.cooldown[art], wait = Math.ceil(remaining * TICK);
+      if (remaining || label.textContent !== ARTS[art].name)
+        button.style.setProperty('--wait', (remaining / ARTS[art].cooldown * 100).toFixed(1) + '%');
       const caption = wait ? wait + 's' : ARTS[art].name;
       if (label.textContent !== caption) {
         label.textContent = caption;
@@ -221,7 +264,16 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     }
     if (hits.hidden) return;
     const { clientWidth, clientHeight } = ctx.renderer.domElement, still = ctx.still();
-    if (Math.hypot(state.player.x - DUMMY.x, state.player.z - DUMMY.z) < 5) {
+    if (target) {
+      ndc.set(target.x, 1.04, -target.z).project(ctx.camera);
+      if (Math.abs(ndc.x) < .82 && Math.abs(ndc.y) < .78 && Math.abs(ndc.z) <= 1) {
+        foe.hidden = false;
+        foe.style.translate = `${(ndc.x + 1) * clientWidth / 2}px ${(1 - ndc.y) * clientHeight / 2}px`;
+        const name = target.phase === 'telegraph' ? 'Dodge' : 'Silk moth';
+        foe.textContent = `${name} · ${target.hp}/${target.maxHp}`;
+        foe.style.setProperty('--life', target.hp / target.maxHp * 100 + '%');
+      }
+    } else if (Math.hypot(state.player.x - DUMMY.x, state.player.z - DUMMY.z) < 5) {
       ndc.set(DUMMY.x, 1.96, -DUMMY.z).project(ctx.camera);
       if (Math.abs(ndc.x) < .78 && Math.abs(ndc.y) < .7 && Math.abs(ndc.z) <= 1) {
         practice.hidden = false;
@@ -239,7 +291,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   window.addEventListener('focus', ctx.start);
   help?.addEventListener('toggle', ctx.start);
   ctx.stage.querySelector('.room-nav')?.append(hud);
-  ctx.stage.append(hits, actions, practice);
+  ctx.stage.append(hits, actions, practice, foe);
 
   // The journal: a button in the row of the stage controls and a panel under it. Esc closes it through back().
   const journalButton = el('button');
@@ -266,7 +318,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     box.type = 'checkbox';
     box.checked = store.progress.save.peaceful;
     toggle.append(box, 'Peaceful mode · the bugs leave you alone');
-    parts.push(el('h3', '', 'Combat'), el('p', '', 'Practice at the masked dummy by the island sign. J attacks and K dodges.'),
+    parts.push(el('h3', '', 'Combat'), el('p', '', 'Practice at the masked dummy by the island sign. Hold J or Pulse attack for a three-hit combo. Dodge with K just before a strike to counter with a finisher.'),
       el('p', '', '1 · Gale sweeps forward. 2 · Bloom restores 1 HP on hit. 3 · Spiral hits three times. R · Starfall protects you and strikes all around.'),
       el('h3', '', 'Encounters'), toggle);
     journal.replaceChildren(...parts);
@@ -323,6 +375,28 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     },
     frame(info) {
       const more = mainland.frame(), busy = fight.frame();
+      if (mainland.active && !ctx.still() && !fight.suspended) {
+        const foot = Math.floor((ctx.shared.walkPhase ?? 0) / Math.PI + .5);
+        if (fight.moving && foot !== lastStep && !ctx.shared.action) {
+          const stone = TRAIL.some(path => rectDistance(ctx.nav.x, -ctx.nav.z, path) <= TRAIL_WIDTH / 2);
+          cues.play(stone ? 'step' : 'grass', foot % 2 ? 1.04 : .93, stone ? .22 : .32, foot % 2 ? .16 : -.16);
+        }
+        lastStep = foot;
+        const delta = facingLast - ctx.player.rotation.y;
+        facingLast = ctx.player.rotation.y;
+        const speed = fight.moving ? .82 : ctx.shared.action ? .58 : 0;
+        const wind = cloak.wind, ease = 1 - Math.exp(-info.dt * 7);
+        wind.x += info.dt;
+        wind.y += (speed - wind.y) * ease;
+        wind.z += (THREE.MathUtils.clamp(Math.sin(delta) * 2, -.46, .46) - wind.z) * ease;
+      }
+      const shot = ctx.shared.action;
+      if (shot?.move === 'nova' && !ctx.still()) {
+        const t = THREE.MathUtils.clamp((shot.age-shot.impact)/23,0,1);
+        mainland.view.wave.set(5 * (1 - (1-t)**3), shot.age < shot.impact ? 0 : (1-t)**2);
+      } else mainland.view.wave.set(0,0);
+      if (mainland.active && ctx.camera instanceof THREE.PerspectiveCamera)
+        mainland.view.cull(ctx.camera, ctx.shared.graphics === 'eco' || (ctx.shared.graphics !== 'detail' && !ctx.shared.smooth));
       drawFight();
       // While the play is paused the mascots stand still, and no model of one is asked for.
       return (mainland.active && !fight.suspended && errands.frame(info)) || more || busy;
@@ -337,7 +411,8 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         ctx.shared.action = cast ? { move: cast.art, age: cast.age, impact: ARTS[cast.art].hits[0], end: ARTS[cast.art].end }
           : p.dodgeTicks ? { move: 'dodge', age: DODGE_TICKS - 1 - p.dodgeTicks, impact: 1, end: DODGE_TICKS }
           : p.recoil ? { move: 'hurt', age: RECOIL - p.recoil, impact: 0, end: RECOIL }
-          : p.attackCooldown ? { move: 'pulse', age: ATTACK_COOLDOWN - p.attackCooldown, impact: 1, end: ATTACK_COOLDOWN } : undefined;
+          : p.attackCooldown ? { move: 'pulse', age: ATTACK_COOLDOWN - p.attackCooldown, impact: 0, end: ATTACK_COOLDOWN, chain: p.chain, follow: ctx.shared.chaining } : undefined;
+        if (ctx.shared.action) ctx.shared.action.age += fight.fraction;
       }
       if (walks !== null || journal.hidden) return walks;
       // On the island the fight has no say, and the open journal pauses the play all the same: the room moves nothing, and a route waits.
@@ -354,7 +429,11 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       errands.dispose();
       fight.dispose();
       cues.dispose();
+      cloak.mesh.removeFromParent();
+      cloak.mesh.geometry.dispose();
+      cloak.mesh.material.dispose();
       practice.remove();
+      foe.remove();
       for (const node of [notice, journalButton, journal, hud, actions, hits, ...keys]) node.remove();
     },
   };

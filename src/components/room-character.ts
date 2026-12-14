@@ -4,6 +4,7 @@ export type Gesture = 'wave' | 'water' | 'press' | 'inspect' | 'jump' | 'cheer' 
 export type ActionPose = {
   move: 'gale' | 'bloom' | 'spiral' | 'nova' | 'pulse' | 'dodge' | 'hurt';
   age: number; end: number; impact: number;
+  chain?: number; follow?: boolean;
 };
 export type RigInput = {
   action?: ActionPose;
@@ -280,6 +281,22 @@ export function createRig(joints: Joints) {
         p.elx = -.42 * tuck;
         p.tx += .56 * tuck;
         p.tz -= .32 * sweep;
+        if (move === 'pulse') {
+          const reverse = input.action.chain === 2;
+          const prep = input.action.follow ? ramp((age - 7) / 4) : 0;
+          const heavy = input.action.chain === 3;
+          p.bry = (reverse ? -1 : 1) * (.92 * drive + .57 * prep);
+          p.brx += (heavy ? .39 : .1) * drive - .17 * prep;
+          p.arx -= .54 * drive + .9 * prep;
+          p.elx -= .57 * prep;
+          if (heavy) {
+            p.alx = p.arx;
+            p.by -= .073 * drive;
+          } else if (reverse) {
+            [p.arx, p.alx] = [p.alx, p.arx];
+            [p.erx, p.elx] = [p.elx, p.erx];
+          }
+        }
       }
     }
     const rate = blend(40);
