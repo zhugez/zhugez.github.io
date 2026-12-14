@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 type Section = [x: number, y: number, z: number, width: number, depth?: number];
 
-function sculpture() {
+export function sculpture() {
   const positions: number[] = [], colors: number[] = [], faces: number[] = [];
   const axis = new THREE.Vector3(), normal = new THREE.Vector3(), binormal = new THREE.Vector3();
   function sweep(tint: string, sides: number, ...path: Section[]) {

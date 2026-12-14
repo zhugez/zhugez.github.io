@@ -549,6 +549,26 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 .room-hud-actions button[data-journal] svg{display:none;width:20px;height:20px;}
 .room-journal{position:absolute;top:calc(100% + 6px);right:0;display:grid;gap:8px;width:min(22rem,100%);max-height:calc(100dvh - 9rem);overflow:auto;overscroll-behavior:contain;padding:14px 16px;border:1px solid;border-color:var(--hud-rim);border-radius:var(--hud-radius);background:var(--hud-sheen) padding-box,linear-gradient(var(--hud-fill),var(--hud-fill)) padding-box;-webkit-backdrop-filter:var(--hud-filter);backdrop-filter:var(--hud-filter);box-shadow:var(--hud-depth);color:var(--hud-muted);font-size:.875rem;line-height:1.45;text-shadow:var(--hud-text-shadow);pointer-events:auto;}
 .room-journal[hidden]{display:none;}
+.room-journal .room-open-pack{display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--hud-hover);}
+.room-open-pack kbd{min-width:1.6em;padding:2px 4px;border:1px solid var(--hud-line);border-radius:5px;font-size:.75rem;}
+.room-wardrobe{display:grid;gap:10px;}
+.wardrobe-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;}
+.wardrobe-choices h3{grid-column:1/-1;}
+.room-journal .wardrobe-choices button{padding:5px;overflow-wrap:anywhere;line-height:1.25;}
+.room-journal .wardrobe-choices button[aria-pressed=true]{background:var(--hud-pill);color:var(--hud-pill-ink);text-decoration:underline;text-underline-offset:3px;}
+.wardrobe-choices [data-choice]:is([data-choice=studio],[data-choice=jade],[data-choice=sunset])::before{content:'';display:inline-block;width:.6rem;height:.6rem;margin-right:4px;background:#222945;border:1px solid currentColor;border-radius:50%;}
+.wardrobe-choices [data-choice][data-choice=jade]::before{background:#51efce;}
+.wardrobe-choices [data-choice][data-choice=sunset]::before{background:#ff746b;}
+.room-wardrobe [role=status]{font-size:.8125rem;}
+@media (max-width:740px){
+  .room-journal[data-backpack]{position:fixed;top:auto;inset-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:auto;max-height:46dvh;gap:6px;padding:10px;}
+  .room-stage:has(.room-journal[data-backpack]:not([hidden])) :is(.room-rpg-actions,.room-stick,.room-prompt){visibility:hidden;}
+  .room-journal[data-backpack] header{position:sticky;top:-10px;z-index:1;background:var(--hud-solid);padding:4px;border-radius:12px;}
+  .room-journal[data-backpack] header button{padding:0 8px;}
+}
+@media (forced-colors:active){
+  .room-journal .wardrobe-choices button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px;}
+}
 .room-journal header{display:flex;align-items:center;justify-content:space-between;gap:8px;}
 .room-journal :is(h2,h3,h4,p){margin:0;}
 .room-journal h2{color:var(--hud-text);font-size:1.125rem;font-weight:600;letter-spacing:-.01em;}

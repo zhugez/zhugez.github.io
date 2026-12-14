@@ -11,6 +11,7 @@ import { createErrands, journalOf, type ErrandCard } from './rpg/errands.ts';
 import { createCues } from './rpg/cues.ts';
 import { pressPulsePointer, releasePulsePointer } from './room-pulse-input.ts';
 import { graphicsNames, loadPlayPreferences, nextGraphics, savePlayPreferences } from './rpg/preferences.ts';
+import { createWardrobe } from './rpg/wardrobe.ts';
 import { mantle } from './rpg/guardians.ts';
 import { rectDistance } from './collide.ts';
 import { DUMMY, TRAIL, TRAIL_WIDTH } from './rpg/world.ts';
@@ -72,7 +73,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   ctx.shared.graphics = preferences.graphics;
   const cues = createCues(ctx.base);
   if (!preferences.sound) cues.enable(false);
-  const cloak = mantle(), spine = ctx.player.getObjectByName('body');
+  const cloak = mantle(), wardrobe = createWardrobe(ctx, cloak.mesh);
   const details: THREE.Object3D[] = [];
   ctx.player.traverse((node) => {
     if (node instanceof THREE.Mesh && (/^pendant_chain|^code_pendant|^pendant_mark/.test(node.name) || node.name.endsWith('_outline'))) details.push(node);
@@ -118,12 +119,12 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         });
       }
       errands.zone(on);
+      wardrobe.zone(on);
       if (on) {
         cues.prepare();
-        spine?.add(cloak.mesh);
         facingLast = ctx.player.rotation.y;
         cloak.wind.set(0,0,0);
-      } else cloak.mesh.removeFromParent();
+      }
       for (const node of details) node.visible = !on;
       fight.zone(on);
       ctx.shared.action = undefined;
@@ -321,13 +322,35 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   const journal = el('section', 'room-journal');
   journal.setAttribute('aria-label', 'Journal');
   journal.hidden = true;
+  function renderBackpack() {
+    const head = el('header'), back = el('button', '', 'Journal'), close = el('button', '', 'Close');
+    back.type = close.type = 'button';
+    close.dataset.close = '';
+    back.addEventListener('click', () => {
+      renderJournal();
+      journal.querySelector<HTMLButtonElement>('[data-pack]')?.focus({ preventScroll: true });
+    });
+    head.append(el('h2', '', 'Backpack'), back, close);
+    journal.dataset.backpack = '';
+    journal.replaceChildren(head, wardrobe.panel());
+    journal.scrollTop = 0;
+    back.focus({ preventScroll: true });
+  }
   function renderJournal() {
+    delete journal.dataset.backpack;
+    journal.scrollTop = 0;
     const data = journalOf(store.progress.save), head = el('header'), close = el('button', '', 'Close');
     close.type = 'button';
     close.dataset.close = '';
     head.append(el('h2', '', 'Journal'), close);
     const next = data.toNext === null ? 'Top level' : `${data.toNext} XP to level ${data.level + 1}`;
-    const parts: Node[] = [head, el('p', 'room-journal-stats', `Level ${data.level} · ${data.xp} XP · ${next} · Max HP ${data.maxHp}`), el('h3', '', 'Errands')];
+    const pack = el('button', 'room-open-pack', 'Backpack · ' + wardrobe.current);
+    pack.type = 'button';
+    pack.dataset.pack = '';
+    pack.setAttribute('aria-keyshortcuts', 'B');
+    pack.append(el('kbd', '', 'B'));
+    pack.addEventListener('click', renderBackpack);
+    const parts: Node[] = [head, pack, el('p', 'room-journal-stats', `Level ${data.level} · ${data.xp} XP · ${next} · Max HP ${data.maxHp}`), el('h3', '', 'Errands')];
     if (!data.errands.length) parts.push(el('p', '', 'No errands yet. Encore waits by the gallery on the mainland.'));
     for (const errand of data.errands) parts.push(el('h4', '', errand.title), el('p', '', `${errand.from} · ${STATUS[errand.status]}`), stepList(errand.steps));
     parts.push(el('h3', '', 'Records'));
@@ -439,7 +462,16 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       if (vx || vz) ctx.clearInput();
       return false;
     },
-    key: fight.key,
+    key(code, repeat, control) {
+      if (code === 'KeyB' && mainland.active && !help?.open && (!control || journal.contains(document.activeElement) || document.activeElement === journalButton)) {
+        if (!repeat) {
+          if (!journal.hidden && 'backpack' in journal.dataset) setJournal(false);
+          else { setJournal(true); renderBackpack(); }
+        }
+        return true;
+      }
+      return fight.key(code, repeat, control);
+    },
     pause: fight.pause,
     dispose() {
       disposed = true;
@@ -449,7 +481,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       errands.dispose();
       fight.dispose();
       cues.dispose();
-      cloak.mesh.removeFromParent();
+      wardrobe.dispose();
       cloak.mesh.geometry.dispose();
       cloak.mesh.material.dispose();
       practice.remove();

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import './rpg-dom.mjs';
+import { createWardrobe } from '../src/components/rpg/wardrobe.ts';
+import { LOADOUT_KEY, loadEquipment, original, saveEquipment } from '../src/components/rpg/loadout.ts';
+
+const denied = () => { throw new Error('No storage'); };
+assert.deepEqual(loadEquipment(denied), original);
+assert.equal(saveEquipment(denied, original), false);
+const disk = {
+  text: '{broken', writes: 0,
+  getItem(key) { assert.equal(key, LOADOUT_KEY); return this.text; },
+  setItem(key, text) { assert.equal(key, LOADOUT_KEY); this.text = text; this.writes++; },
+};
+globalThis.localStorage = disk;
+assert.deepEqual(loadEquipment(() => disk), original);
+disk.text = '{"weapon":"nope","outfit":"jade","back":"__proto__","hair":null}';
+assert.deepEqual(loadEquipment(() => disk), { ...original, outfit: 'jade' });
+disk.text = null;
+
+const player = new THREE.Group(), body = new THREE.Bone(), head = new THREE.Bone(), cloak = new THREE.Mesh();
+body.name = 'body'; head.name = 'head'; player.add(body); body.add(head);
+const cloth = new THREE.MeshToonMaterial({ name: 'hoodie', color: 0xeeeebb, emissive: 0x334455 });
+const color = cloth.color.clone(), emission = cloth.emissive.clone();
+player.add(new THREE.Mesh(new THREE.BoxGeometry(), cloth));
+const ctx = { player, shared: {}, start() {} };
+const wardrobe = createWardrobe(ctx, cloak);
+const panel = wardrobe.panel();
+const tap = choice => panel.all().find(button => button.dataset.choice === choice).fire('click');
+const attached = name => player.getObjectByName('outfit_' + name);
+wardrobe.zone(true);
+assert.equal(cloak.parent, body);
+assert.equal(ctx.shared.weapon, 'unarmed');
+assert.equal(disk.writes, 0);
+for (const name of ['staff', 'ponytail', 'lantern', 'jade']) tap(name);
+assert.equal(ctx.shared.weapon, 'staff');
+assert.equal(attached('staff').parent, body);
+assert.equal(attached('ponytail').parent, head);
+assert.equal(attached('lantern').parent, body);
+assert.equal(cloak.parent, null);
+assert.ok(!cloth.color.equals(color));
+const set = ['staff','ponytail','lantern'].map(attached);
+let disposed = 0;
+for (const mesh of set) mesh.geometry.addEventListener('dispose', () => disposed++);
+for (const name of ['nunchaku', 'knot', 'daypack', 'sunset']) tap(name);
+assert.equal(ctx.shared.weapon, 'nunchaku');
+assert.equal(attached('staff'), undefined);
+assert.equal(attached('nunchaku').parent, body);
+assert.equal(attached('knot').parent, head);
+assert.equal(attached('daypack').parent, body);
+assert.equal(panel.all().filter(button => button['aria-pressed'] === 'true').length, 4);
+assert.deepEqual(loadEquipment(() => disk), { weapon: 'nunchaku', outfit: 'sunset', hair: 'knot', back: 'daypack' });
+wardrobe.zone(false);
+assert.equal(attached('nunchaku'), undefined);
+assert.equal(cloak.parent, null);
+assert.ok(cloth.color.equals(color) && cloth.emissive.equals(emission));
+wardrobe.zone(true);
+assert.equal(attached('nunchaku').parent, body);
+for (const name of ['staff', 'ponytail', 'lantern']) tap(name);
+assert.deepEqual(['staff','ponytail','lantern'].map(attached), set, 'reuses geometry on repeated equips');
+disk.setItem = denied;
+panel.all().find(node => node.textContent === 'Restore defaults').fire('click');
+assert.match(panel.text, /For this visit only/);
+assert.equal(ctx.shared.weapon, 'unarmed');
+assert.equal(attached('staff'), undefined);
+assert.equal(cloak.parent, body);
+wardrobe.dispose();
+assert.equal(disposed, set.length);
+assert.equal(cloak.parent, null);
+assert.ok(cloth.color.equals(color) && cloth.emissive.equals(emission));
+console.log('PASS: equipment selection, rig attachments, outfit reset, geometry reuse and disposal, dedicated storage and graceful fallback');

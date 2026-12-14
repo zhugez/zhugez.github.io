@@ -68,7 +68,7 @@ export const backpackFeature: FeatureFactory = (ctx) => {
     label: 'Backpack',
     detail: 'Black daypack · laptop sleeve · terminal keychain',
     action: () => 'Check the backpack',
-    use: () => 'Charger, notebook and a spare USB-C cable',
+    use: () => 'Charger, notebook and a spare USB-C cable. Open Journal → Backpack to change your mainland gear.',
   });
 
   return {
