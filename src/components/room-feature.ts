@@ -69,7 +69,7 @@ export type RoomContext = {
   readonly shared: {
     action?: ActionPose; startMainland?: boolean;
     graphics?: 'auto' | 'detail' | 'eco';
-    smooth?: boolean; lean?: boolean;
+    smooth?: boolean; lean?: boolean; sceneryLean?: boolean; shadowsDirty?: boolean;
     chaining?: boolean; walkPhase?: number;
     renderX?: number; renderZ?: number;
     stopTime?: number;
@@ -152,6 +152,56 @@ export const frameDue = (due: number, now: number, gap = FRAME) => now - due > g
 export function bufferRatio(device: number, width: number, height: number, slow: boolean, lean: boolean) {
   const most = Math.min(device || 1, lean ? 1 : 1.5);
   return slow ? Math.min(most, 1, 320 / Math.max(width, height)) : most;
+}
+
+export function mainlandQuality() {
+  let tier = 4, duration = 0, frames = 0, good = 0, cooldown = 0;
+  function reset() {
+    duration = frames = good = 0;
+  }
+  return {
+    level(mode: RoomContext['shared']['graphics'], handheld: boolean, rescue: boolean) {
+      if (rescue) return 0;
+      if (mode === 'detail') return 4;
+      if (mode === 'eco') return 1;
+      return Math.min(tier, handheld ? 2 : 4);
+    },
+    reset,
+    enter(slow: boolean, handheld: boolean) {
+      reset();
+      tier = slow ? 1 : handheld ? 2 : 4;
+      cooldown = 0;
+    },
+    sample(ms: number, fast: boolean, handheld: boolean) {
+      if (ms <= 0 || ms > 1000 || !Number.isFinite(ms)) return;
+      if (handheld && tier > 2) tier = 2;
+      duration += Math.min(ms, 300);
+      frames++;
+      if (duration < 3000) return;
+      const rate = frames * 1000 / duration;
+      duration = frames = 0;
+      if (rate < (fast ? 46 : 24)) {
+        if (tier) tier--;
+        good = 0;
+        cooldown = 3;
+      } else if (cooldown) {
+        cooldown--;
+      } else if (rate >= (fast ? 56 : 29) && tier < (handheld ? 2 : 4)) {
+        if (++good === 2) {
+          tier++;
+          good = 0;
+        }
+      } else good = 0;
+    },
+  };
+}
+
+export const mainlandShadowGap = (action: boolean, moving: boolean) => action ? 60 : moving ? 120 : 300;
+
+const PIXELS = [0, 360_000, 1_000_000, 2_100_000, 2_100_000];
+export function mainlandRatio(device: number, width: number, height: number, tier: number, handheld: boolean) {
+  if (tier === 0) return bufferRatio(device, width, height, true, handheld);
+  return Math.min(device || 1, handheld || tier === 1 ? 1 : 1.5, Math.sqrt(PIXELS[tier] / (width * height)));
 }
 
 /** Holds a feature that loads when the visitor first enters play mode. A load that ends after an exit, a new entry or the disposal attaches nothing. */

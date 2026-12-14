@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../feature-garden.ts';
-import { CHUNK, GATES, GATE_HALF, LANDMARKS, MAX_PROPS, TRAIL, TRAIL_WIDTH, WORLD_GEN, chunkKey, biomeAt, hash, type Biome, type ChunkDescriptor, type Point } from './world.ts';
+import { CHUNK, GATES, GATE_HALF, LANDMARKS, MAX_PROPS, TRAIL, TRAIL_WIDTH, WORLD_GEN, chunkKey, biomeAt, hash, inWater, type Biome, type ChunkDescriptor, type Point } from './world.ts';
 
 /**
  * The mainland drawn with three.js: one group, in mainland coordinates.
@@ -42,7 +42,8 @@ function describe(seed: number, chunk: ChunkDescriptor) {
   for (let dz = PATCH / 2; dz < CHUNK; dz += PATCH) for (let dx = PATCH / 2; dx < CHUNK; dx += PATCH) {
     const x = chunk.cx * CHUNK + dx, z = chunk.cz * CHUNK + dz;
     // A patch takes the colour of the biome at its middle, so a biome ends in steps of a patch and not along the straight seam of a chunk.
-    out.ground.push({ x, y: 0, z, sx: 1, sy: 1, sz: 1, color: pick(GROUND[biomeAt(seed, x, z)], hash(WORLD_GEN, seed, x, z, TONE) / 4294967296) });
+    const shore = chunk.water.some(w => inWater(w, x, z, PATCH / Math.SQRT2 + .16));
+    out.ground.push({ x, y: 0, z, sx: 1, sy: shore ? .01 : 1, sz: 1, color: pick(GROUND[biomeAt(seed, x, z)], hash(WORLD_GEN, seed, x, z, TONE) / 4294967296) });
   }
   for (const { kind, x, z, scale: s, turn, tone } of chunk.props) {
     if (kind === 'pine') {
@@ -83,10 +84,40 @@ export function createWorldView(seed: number) {
   /** Distance fog toward the sky, for the scene the group is in. The distances are for the play camera of room.ts: clear around the character, the colour of the sky where the loaded ground ends. */
   const fog = new THREE.Fog(0, DAY_FOG, 16);
   const focus = { value: new THREE.Vector3() }, wave = { value: new THREE.Vector2(-1, 0) };
+  const breeze = { value: 0 }, lightWater = { value: false }, zenith = { value: new THREE.Color() };
+  water.onBeforeCompile = (shader) => {
+    shader.uniforms.breeze = breeze;
+    shader.uniforms.lightWater = lightWater;
+    shader.uniforms.zenith = zenith;
+    shader.uniforms.horizon = { value: fog.color };
+    shader.vertexShader = 'varying vec3 pond;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      #include <project_vertex>
+      pond = (modelMatrix * instanceMatrix * vec4(transformed,1.)).xyz;
+    `);
+    shader.fragmentShader = 'uniform float breeze; uniform bool lightWater; uniform vec3 horizon, zenith; varying vec3 pond;\n' +
+      shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float swell = sin(pond.x*9.+pond.z*4.+breeze*1.6);
+        if (lightWater) {
+          outgoingLight = mix(outgoingLight, horizon, .46 + .09*swell);
+        } else {
+          float crest = cos(pond.z*14.-pond.x*2.-breeze);
+          vec3 n = normalize(vec3(.052*swell,1.,.079*crest));
+          vec3 eye = normalize(cameraPosition-pond);
+          vec3 reflected = reflect(-eye,n);
+          float rim = pow(1.-clamp(dot(eye,n),0.,1.),3.);
+          vec3 sky = mix(horizon,zenith,smoothstep(.04,.82,reflected.y));
+          outgoingLight = mix(outgoingLight, sky, .26 + rim*.68);
+          outgoingLight += horizon * .55 * smoothstep(.68, 1., swell*crest);
+          outgoingLight += vec3(.85,.76,.55)*pow(max(0.,dot(reflected,normalize(vec3(-.4,.62,-.7)))),140.);
+        }
+        #include <opaque_fragment>
+      `);
+  };
   function landscape(shader: THREE.WebGLProgramParametersWithUniforms) {
     shader.uniforms.focus = focus;
     shader.uniforms.wave = wave;
-    shader.vertexShader = 'uniform vec3 focus; uniform vec2 wave; varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+    shader.uniforms.breeze = breeze;
+    shader.vertexShader = 'uniform float breeze; uniform vec3 focus; uniform vec2 wave; varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       #include <project_vertex>
       vec4 local = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -100,10 +131,16 @@ export function createWorldView(seed: number) {
         }
       #endif
       grass = 0.;
+      #ifdef FOLIAGE
+        float sway = .038 * (position.y + .8) * sin(breeze*1.8 + site.x*.74 + site.z*.52);
+        gl_Position = projectionMatrix * viewMatrix * vec4(site + vec3(sway,0.,.36*sway),1.);
+      #endif
       #ifdef USE_INSTANCING
         if (instanceMatrix[3].y == 0. && instanceMatrix[1].y == 1. && position.y > 0.) {
           grass = 1.;
           vec2 p = site.xz;
+          site.x += .036*sin(breeze*2.2 + p.x + p.y*.8);
+          gl_Position = projectionMatrix * viewMatrix * vec4(site,1.);
           if(wave.y>0.) {
             vec2 direction = p-focus.xz;
             float bend = wave.y*exp(-4.*abs(length(direction)-wave.x));
@@ -114,18 +151,19 @@ export function createWorldView(seed: number) {
         }
       #endif
     `);
-    shader.fragmentShader = 'varying vec3 site; varying float grass; uniform vec3 focus; uniform vec2 wave;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    shader.fragmentShader = (shader.instancing ? '#define SCATTER\n' : '') + 'varying vec3 site; varying float grass; uniform vec3 focus; uniform vec2 wave;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 eye = cameraPosition - focus;
       float t = clamp(dot(site-focus,eye)/dot(eye,eye),0.,1.);
       float cover = length(site-focus-eye*t);
-      #ifdef USE_INSTANCING
-        if (site.y > .15 && t > .12 && cover < 1.85) discard;
+      #ifdef SCATTER
+        if (site.y > .15 && t > .12 && cover < 1.9 &&
+            fract(dot(gl_FragCoord.xy,vec2(.75488,.56984))) > smoothstep(1.44,1.9,cover)) discard;
       #endif
       if (site.y > .25 && t > .08 && cover < .82 && fract(dot(gl_FragCoord.xy,vec2(.75488,.56984))) > smoothstep(.48,.82,cover)) discard;
       vec2 p = site.xz;
       float fleck = fract(sin(dot(floor(p*14.),vec2(35.7,12.9)))*4211.);
-      #ifdef USE_INSTANCING
+      #ifdef SCATTER
         if (site.y>.26 && grass==0.) {
           float edge = smoothstep(.12,.92,1.-abs(dot(normalize(cameraPosition-site),normalize(cross(dFdx(site),dFdy(site))))));
           diffuseColor.rgb *= .86 + .32*smoothstep(.3,1.8,site.y) + .36*edge;
@@ -135,7 +173,7 @@ export function createWorldView(seed: number) {
       diffuseColor.rgb *= .94 + .14*shade + .13*fleck;
       if (grass > 0.) diffuseColor.rgb=mix(vec3(.035,.14,.11), vec3(.38,.78,.39), grass);
       else if (site.y < .006) {
-        #ifdef USE_INSTANCING
+        #ifdef SCATTER
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.048,.29,.26), .46 + .17*shade);
           diffuseColor.rgb *= .94 + .19*sin(p.x*12. + p.y*16. + fleck*7.);
         #else
@@ -151,7 +189,9 @@ export function createWorldView(seed: number) {
       #include <fog_fragment>
       #ifdef USE_FOG
         float haze = smoothstep(fogNear, fogFar, vFogDepth);
-        gl_FragColor.rgb += vec3(.115,.09,.15) * sin(haze*3.14159);
+        float mistBand = sin(haze*3.14159);
+        gl_FragColor.rgb += vec3(.115,.09,.15) * mistBand;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, .18*mistBand*(1.-smoothstep(0.,2.4,site.y)));
         if (site.y>90.) {
           float crest = smoothstep(99.,113.,site.y);
           float light = max(0.,dot(normalize(cross(dFdx(site),dFdy(site))),vec3(.52,.78,.26)));
@@ -166,6 +206,9 @@ export function createWorldView(seed: number) {
     `);
   }
   matte.onBeforeCompile = landscape;
+  const foliage = keep(matte.clone());
+  foliage.defines = { FOLIAGE: 1 };
+  foliage.onBeforeCompile = landscape;
 
   function pack(items: Item[]): Part {
     const matrices = new Float32Array(items.length * 16), colors = new Float32Array(items.length * 3);
@@ -185,8 +228,8 @@ export function createWorldView(seed: number) {
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = material === matte && geometry.index !== null;
-    mesh.receiveShadow = material === matte;
+    mesh.castShadow = material !== water && geometry.index !== null;
+    mesh.receiveShadow = material !== water;
     mesh.count = 0;
     // The instances follow the character. Bounds computed once would cull them.
     mesh.frustumCulled = false;
@@ -209,7 +252,7 @@ export function createWorldView(seed: number) {
   function meadow() {
     const r = PATCH / 2, blades = [-r,0,-r, -r,0,r, r,0,-r, r,0,-r, -r,0,r, r,0,r];
     for (let tuft = 0; tuft < 28; tuft++) {
-      const x = (tuft * .618 % 1 - .5) * PATCH, z = (tuft * .374 % 1 - .5) * PATCH;
+      const x = ((tuft + 1) * .75488 % 1 - .5) * PATCH, z = ((tuft + 1) * .56984 % 1 - .5) * PATCH;
       for (let i = -1; i <= 1; i++) {
         const h = .07 + .082 * ((tuft * 7 + i + 1) % 9) / 8;
         blades.push(x + .026, 0, z, x - .025, 0, z, x + i * h * .8, h, z - h * .34);
@@ -240,8 +283,8 @@ export function createWorldView(seed: number) {
   const batches: Record<Shape, Batch> = {
     ground: batch(meadow(), matte, WINDOW * PER_CHUNK.ground),
     trunk: batch(new THREE.CylinderGeometry(0.06, 0.09, 1, 5, 1, true).translate(0, 0.5, 0), matte, WINDOW * PER_CHUNK.trunk),
-    cone: batch(canopy(true), matte, WINDOW * PER_CHUNK.cone),
-    blob: batch(canopy(false), matte, WINDOW * PER_CHUNK.blob),
+    cone: batch(canopy(true), foliage, WINDOW * PER_CHUNK.cone),
+    blob: batch(canopy(false), foliage, WINDOW * PER_CHUNK.blob),
     rock: batch(new THREE.DodecahedronGeometry(1, 0), matte, WINDOW * PER_CHUNK.rock),
     water: batch(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), water, WINDOW * PER_CHUNK.water),
   };
@@ -250,10 +293,11 @@ export function createWorldView(seed: number) {
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), bound = new THREE.Sphere();
   const lastView = new THREE.Vector3(Infinity, Infinity, Infinity), lastTurn = new THREE.Quaternion();
   let lastFov = 0, lastAspect = 0;
-  function cull(camera: THREE.PerspectiveCamera, eco: boolean) {
-    batches.ground.mesh.geometry.setDrawRange(0, eco ? 78 : Infinity);
+  function cull(camera: THREE.PerspectiveCamera, lean: boolean) {
     if (camera.position.distanceToSquared(lastView) < .04 && camera.quaternion.angleTo(lastTurn) < .025 &&
-        camera.fov === lastFov && camera.aspect === lastAspect) return;
+        camera.fov === lastFov && camera.aspect === lastAspect && lean === lightWater.value) return false;
+    lightWater.value = lean;
+    batches.ground.mesh.geometry.setDrawRange(0, lean ? 78 : Infinity);
     lastView.copy(camera.position);
     lastTurn.copy(camera.quaternion);
     lastFov = camera.fov;
@@ -266,7 +310,10 @@ export function createWorldView(seed: number) {
         for (let m = 0, c = 0; m < matrices.length; m += 16, c += 3) {
           bound.center.set(matrices[m+12], matrices[m+13], -matrices[m+14]);
           bound.radius = shape === 'ground' ? 3.6 : shape === 'water' ? 5 : Math.max(.1, matrices[m+5]) * 1.6 + .8;
-          if (!frustum.intersectsSphere(bound) || camera.position.distanceToSquared(bound.center) > (fog.far + bound.radius + 3) ** 2) continue;
+          const distance2 = camera.position.distanceToSquared(bound.center);
+          if (!frustum.intersectsSphere(bound) || distance2 > (fog.far + bound.radius + 3) ** 2) continue;
+          if ((shape === 'cone' || shape === 'blob') && distance2 > (lean ? 7 : 12) ** 2
+              && matrices[m] ** 2 + matrices[m+2] ** 2 < .01) continue;
           for (let j = 0; j < 16; j++) mesh.instanceMatrix.array[count*16+j] = matrices[m+j];
           for (let j = 0; j < 3; j++) mesh.instanceColor!.array[count*3+j] = colors[c+j];
           count++;
@@ -275,6 +322,7 @@ export function createWorldView(seed: number) {
       mesh.count = count;
       mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
     }
+    return true;
   }
 
   const walls = LANDMARKS.slice(1).map(({ footprint: f, id }) => new THREE.Box3(
@@ -507,7 +555,7 @@ export function createWorldView(seed: number) {
   glows.name = 'rpg_glow';
 
   return {
-    group, track, cull, wave: wave.value,
+    group, track, cull, wave: wave.value, breeze,
     fog,
     marks,
     stands,
@@ -536,6 +584,8 @@ export function createWorldView(seed: number) {
       matte.color.set(palette.tint);
       if (!light) matte.color.lerp(color.set(palette.sky[1]), NIGHT.dim);
       masonry.color.copy(matte.color);
+      foliage.color.copy(matte.color);
+      zenith.value.set(palette.sky[0]);
       water.color.set(palette.water);
       lamp.color.set(palette.bulb);
       fog.color.set(palette.sky[1]);

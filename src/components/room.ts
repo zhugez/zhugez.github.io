@@ -8,7 +8,7 @@ import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import { EARLY, FRAME, bufferRatio, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
+import { EARLY, FRAME, bufferRatio, mainlandQuality, mainlandRatio, mainlandShadowGap, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { toonify } from './toon';
@@ -161,7 +161,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const canvas = document.createElement('canvas');
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !lowQuality, powerPreference: 'high-performance' });
   } catch {
     host.classList.add('room-off');
     opts.onReady?.();
@@ -372,6 +372,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
   const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
   let disposed = false, loaded = false, visible = false, slow = lowQuality, graphicsPaused = false;
+  const quality = mainlandQuality();
+  let rescue = lowQuality, tier = 0;
   let frame = 0, drawn = 0, due = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
   const frameSize = new THREE.Vector2(), bufferSize = new THREE.Vector2();
   let exposure = 1, pendantBase = 0, deskKeyBase = 0, camZone = -1, roamTimer = 0, roamUntil = 0, shadowAt = -Infinity;
@@ -653,9 +655,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function drawingRatio(width: number, height: number) {
     const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);
-    if (!nav.away) return ratio;
+    if (!nav.away || rescue) return ratio;
     if (shared.graphics === 'detail') return Math.min(1.5, devicePixelRatio);
-    return shared.graphics === 'eco' ? Math.min(ratio, 800 / Math.max(width, height)) : ratio;
+    if (shared.graphics === 'eco') return Math.min(ratio, 800 / Math.max(width, height));
+    return mainlandRatio(devicePixelRatio, width, height, tier, handheld.matches);
   }
 
   function renderFrame() {
@@ -707,7 +710,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const onContextRestored = () => {
     try {
       buildEnvironment();
-      slow = true;
+      rescue = slow = true;
       key.castShadow = recordKey.castShadow = false;
       probeStart = -1;
       drawn = -Infinity;
@@ -1591,7 +1594,20 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const paced = exploring && nav.away;
     if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }
     const elapsed = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
-    const lean = paced && shared.graphics !== 'detail' && (slow || handheld.matches || shared.graphics === 'eco');
+    if (paced) {
+      const auto = !shared.graphics || shared.graphics === 'auto';
+      if (!auto || rescue || !lastTime || !document.hasFocus() || !stage.contains(document.activeElement) ||
+          rpg.modal() || help.open || card.classList.contains('on')) quality.reset();
+      else quality.sample(now - lastTime, !!shared.smooth, handheld.matches);
+      const next = quality.level(shared.graphics, handheld.matches, rescue);
+      if (next !== tier) {
+        tier = next;
+        shadowAt = -Infinity;
+      }
+      if (stage.dataset.rpgTier !== String(tier)) stage.dataset.rpgTier = String(tier);
+    }
+    shared.sceneryLean = paced && tier < 4;
+    const lean = paced && (tier <= 1 || (handheld.matches && shared.graphics !== 'detail'));
     if (lean !== shared.lean) {
       shared.lean = lean;
       stage.classList.toggle('rpg-lean', lean);
@@ -1723,9 +1739,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     for (const feature of features) if (feature.frame?.(info)) busy = true;
     if (house?.home.visible && house.frame(now, animate)) busy = true;
     if (rpg.frame(info)) busy = true;
-    if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && shared.graphics !== 'eco';
-    if (key.castShadow && now - shadowAt >= (paced ? 60 : SHADOW_MS)) {
+    if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && tier >= 3;
+    const movingShadow = shared.shadowsDirty || key.target.position.distanceToSquared(player.position) > .01;
+    const shadowGap = paced ? mainlandShadowGap(!!shared.action, movingShadow) : SHADOW_MS;
+    if (key.castShadow && now - shadowAt >= shadowGap) {
       if (paced) {
+        shared.shadowsDirty = false;
         key.target.position.copy(player.position);
         key.position.subVectors(studioLight, center).add(player.position);
       }
@@ -1743,7 +1762,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const continuous = playing && animate;
     if (hovered?.deck && playing !== lastPlaying) tip.textContent = label(hovered);
 
-    if ((continuous || (exploring && busy)) && probeStart >= 0) {
+    if (!paced && (continuous || (exploring && busy)) && probeStart >= 0) {
       if (!probeStart) probeStart = now + 800;
       else if (now > probeStart) {
         probeFrames++;
@@ -2172,12 +2191,17 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           key.position.copy(studioLight);
           key.target.position.copy(center);
           momentum.set(0, 0);
+          if (probeStart > 0) probeStart = probeFrames = 0;
           shadowAt = -Infinity;
           if (surface) {
+            quality.enter(slow || !parallel, handheld.matches);
             yawGoal = yaw = .53;
             facing.set(.82, -.57).normalize();
             heading = Math.atan2(facing.x, facing.y);
-          } else yaw = yawGoal = 0;
+          } else {
+            delete stage.dataset.rpgTier;
+            yaw = yawGoal = 0;
+          }
           readAccent();
           rooms.hidden = rooms.disabled = !!surface;
           for (const option of goto.options) if (option.value && option.parentElement === goto) option.hidden = option.disabled = !here(targets[Number(option.value)]);

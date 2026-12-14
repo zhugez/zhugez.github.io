@@ -378,6 +378,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     frame(info) {
       const more = mainland.frame(), busy = fight.frame();
       if (mainland.active && !ctx.still() && !fight.suspended) {
+        mainland.view.breeze.value += info.dt;
         const foot = Math.floor((ctx.shared.walkPhase ?? 0) / Math.PI + .5);
         if (fight.moving && foot !== lastStep && !ctx.shared.action) {
           const stone = TRAIL.some(path => rectDistance(ctx.nav.x, -ctx.nav.z, path) <= TRAIL_WIDTH / 2);
@@ -397,8 +398,8 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         const t = THREE.MathUtils.clamp((shot.age-shot.impact)/23,0,1);
         mainland.view.wave.set(5 * (1 - (1-t)**3), shot.age < shot.impact ? 0 : (1-t)**2);
       } else mainland.view.wave.set(0,0);
-      if (mainland.active && ctx.camera instanceof THREE.PerspectiveCamera)
-        mainland.view.cull(ctx.camera, !!ctx.shared.lean);
+      if (mainland.active && ctx.camera instanceof THREE.PerspectiveCamera &&
+          mainland.view.cull(ctx.camera, !!ctx.shared.sceneryLean)) ctx.shared.shadowsDirty = true;
       drawFight();
       // While the play is paused the mascots stand still, and no model of one is asked for.
       return (mainland.active && !fight.suspended && errands.frame(info)) || more || busy;

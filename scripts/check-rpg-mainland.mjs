@@ -9,7 +9,7 @@ import { RADIUS, REACH, createNavigation } from '../src/components/room-navigati
 import { createWorldView } from '../src/components/rpg/world-view.ts';
 import { createMainland } from '../src/components/rpg/mainland.ts';
 import { SAVE_KEY, decode, openProgress } from '../src/components/rpg/progress.ts';
-import { CHUNK, LANDMARKS, MAX_PROPS, World, benchSolid, chunkOf } from '../src/components/rpg/world.ts';
+import { CHUNK, LANDMARKS, MAX_PROPS, World, benchSolid, chunkOf, inWater } from '../src/components/rpg/world.ts';
 
 const landmark = (id) => LANDMARKS.find((entry) => entry.id === id);
 // The mainland mirrors z into the scene (rpg/mainland.ts): the character at scene (x, z) stands on World (x, -z).
@@ -126,9 +126,43 @@ assert.ok(luma(ground.color) < gardenNight * 0.5 && ground.color.b > ground.colo
   assert.ok(eye.position.z < -19 && eye.position.z > -24);
   eye.lookAt(interest);
   eye.updateMatrixWorld();
-  view.cull(eye, true);
-  assert.ok(view.stats().instances < before.instances);
+  assert.equal(view.cull(eye, false), true);
+  const full = view.stats().instances;
+  assert.equal(view.cull(eye, false), false);
+  assert.equal(view.cull(eye, true), true);
+  assert.ok(view.stats().instances < full && full < before.instances);
+  eye.position.x += .5;
+  eye.updateMatrixWorld();
+  assert.equal(view.cull(eye, true), true);
   assert.equal(view.attached.size, 9);
+  view.dispose();
+}
+{
+  const world = new World(215, RADIUS), view = createWorldView(215);
+  world.update(0, 0);
+  view.sync(world.chunks, 8, 8, 9);
+  const [pond] = world.chunks.get('0,0').water;
+  const ground = view.group.children.find(node => node instanceof THREE.InstancedMesh);
+  const matrix = new THREE.Matrix4(), point = new THREE.Vector3();
+  const vertices = ground.geometry.getAttribute('position');
+  let wet = 0;
+  for (let i = 0; i < ground.count; i++) {
+    ground.getMatrixAt(i, matrix);
+    for (let j = 0; j < vertices.count; j++) {
+      point.fromBufferAttribute(vertices, j).applyMatrix4(matrix);
+      if (inWater(pond, point.x, point.z)) {
+        wet++;
+        assert.ok(point.y < .012, 'Meadow stays below the pond surface');
+      }
+    }
+  }
+  assert.ok(wet > 0);
+  const eye = new THREE.PerspectiveCamera();
+  assert.equal(view.cull(eye, true), true);
+  assert.equal(view.cull(eye, true), false);
+  world.update(1, 0);
+  view.sync(world.chunks, 16, 8, 9);
+  assert.equal(view.cull(eye, true), true, 'Refresh caster batches even if only the chunk window changed');
   view.dispose();
 }
 const nightFog = mainland.view.fog.near;

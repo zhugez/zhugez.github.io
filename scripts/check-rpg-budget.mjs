@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { BENCH_REST } from '../src/components/feature-garden.ts';
-import { EARLY, FRAME, bufferRatio, frameDue, frameGap } from '../src/components/room-feature.ts';
+import { EARLY, FRAME, bufferRatio, mainlandRatio, mainlandQuality, mainlandShadowGap, frameDue, frameGap } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
@@ -188,6 +188,35 @@ assert.deepEqual([frameGap(true, false, false), frameGap(true, false, true), fra
 assert.deepEqual([frameDue(1000, 1000), frameDue(1000, 998), frameDue(1000, 1025), frameDue(1000, 1000 + FRAME)], [1000 + FRAME, 1000 + FRAME, 1000 + FRAME, 1000 + FRAME], 'On the mainland the next frame is due a thirtieth of a second after this one was, also when this one came a little early or up to a frame late: the lateness is not lost');
 assert.deepEqual([frameDue(1000, 1001 + FRAME), frameDue(0, 5000)], [1001 + FRAME + FRAME, 5000 + FRAME], 'After a stall the next frame is due a thirtieth of a second from now: no backlog');
 assert.ok(EARLY > 0 && EARLY < 1000 / 240, 'A frame may come a little early, by less than a frame of the fastest display');
+{
+  assert.deepEqual([mainlandShadowGap(false, false), mainlandShadowGap(false, true), mainlandShadowGap(true, true)], [300, 120, 60]);
+  const auto = mainlandQuality();
+  const feed = (rate, frames, fast = true, mobile = false) => {
+    for (let i = 0; i < frames; i++) auto.sample(1000 / rate, fast, mobile);
+    return auto.level('auto', mobile, false);
+  };
+  auto.enter(false, false);
+  for (const ms of [0, Infinity, -1, 2000, NaN]) auto.sample(ms, true, false);
+  assert.equal(feed(40, 119), 4);
+  assert.equal(auto.level('eco', false, false), 1);
+  assert.equal(auto.level(undefined, true, false), 2);
+  auto.reset();
+  assert.equal(feed(40, 120), 3);
+  assert.equal(mainlandRatio(2, 1920, 1080, 3, false), mainlandRatio(2, 1920, 1080, 4, false));
+  assert.equal(feed(40, 120), 2);
+  assert.ok(mainlandRatio(2, 1920, 1080, 2, false) < 1);
+  assert.equal(feed(20, 60), 1);
+  assert.equal(auto.level('detail', true, false), 4);
+  assert.equal(auto.level('detail', false, true), 0);
+  assert.equal(feed(15, 46, false), 0);
+  assert.equal(mainlandRatio(2, 1280, 720, 0, false), .25);
+  assert.equal(feed(30, 364, false), 0, 'Three recovery windows, then two good windows before an upgrade');
+  assert.equal(feed(30, 91, false), 1);
+  auto.enter(true, true);
+  assert.equal(feed(30, 600, false, true), 2);
+  assert.equal(mainlandRatio(3, 390, 844, 2, true), 1);
+  assert.equal(feed(28, 200, false, true), 2);
+}
 assert.deepEqual([bufferRatio(3, 390, 844, false, false), bufferRatio(3, 390, 844, false, true), bufferRatio(1, 390, 844, false, true), bufferRatio(0.75, 390, 844, false, true), bufferRatio(undefined, 390, 844, false, false)], [1.5, 1, 1, 0.75, 1], 'A handheld on the mainland draws at a pixel ratio of 1 at most; elsewhere the cap stays 1.5');
 assert.deepEqual([bufferRatio(2, 800, 600, true, false), bufferRatio(2, 800, 600, true, true), bufferRatio(2, 200, 100, true, false)], [0.4, 0.4, 1], 'The slow path is as it was: 320 px along the long side');
 
@@ -361,7 +390,8 @@ assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of 
 assert.ok(source.includes('const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);') && source.includes('Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach'), 'The play camera is the one this check counts with');
 assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);') && source.includes('ratio !== renderer.getPixelRatio()'), 'A phone or a small window draws the mainland at a pixel ratio of 1 at most, and each frame sets the ratio of where the character is: it comes back with the island');
 assert.ok(source.includes('key.castShadow = recordKey.castShadow = !surface && !slow && renderer.shadowMap.enabled;') &&
-  loop.includes("if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && shared.graphics !== 'eco';"),
+  loop.includes('if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && tier >= 3;') &&
+  loop.includes('shared.shadowsDirty = false;'),
   'Only the tracking key casts on the mainland, never in Eco, software fallback or slow mode');
 const rpg = ['room-feature.ts', 'feature-rpg.ts', 'rpg/mainland.ts', 'rpg/world-view.ts', 'rpg/combat-view.ts', 'rpg/fight.ts', 'rpg/errands.ts'].map((file) => readFileSync(new URL('../src/components/' + file, import.meta.url), 'utf8')).join('\n');
 assert.ok(source.split('requestAnimationFrame(').length === 2 && !/requestAnimationFrame|setTimeout|setInterval/.test(rpg) && !/postprocessing|EffectComposer/.test(source + rpg), 'One frame loop, no timer for the pacing, and no postprocessing');
