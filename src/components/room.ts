@@ -22,6 +22,8 @@ import { createStudioFinishes } from './room-acoustic-shell';
 import { buildHouse } from './room-house';
 import { DESTINATIONS, UPSTAIRS, STAIR, wingAt } from './house-layout';
 import { furnishLoft } from './room-loft';
+import { createVinylTour } from './room-vinyl-tour';
+import './room-vinyl-tour.css';
 
 type Opts = {
   /** active: the zone to highlight. cam: the zone that the embedded camera frames, -1 for the whole room. */
@@ -398,6 +400,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const facing = new THREE.Vector2(0, 1);
   // routeTarget: where the route of nav leads. It is read only while nav.routing.
   let routeTarget: Target | null = null, near: Target | null = null, carded: Target | null = null;
+  let tourRoute: { arrive(): void; cancel(): void } | undefined;
   let context: RoomContext | undefined;
   const rpg = lazyFeature<PlayFeature>();
   const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);
@@ -412,6 +415,21 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const movie = createMovie([...(opts.works ?? []), new URL('media/scene.webp', baseUrl).href], 'ZHUGEZ · ARTWORKS');
   let features: RoomFeature[] = [];
   const shared: RoomContext['shared'] = { ledMode: 'sync', vinyl: false, nowPlaying: '', lyric: '', level: 0 };
+  const vinylGuide = createVinylTour(stage, {
+    walk(stop, arrive, cancel) {
+      const guide = shared.vinylTour;
+      const target = guide && targets.find((target) => target.object === guide[stop]);
+      return !!target && !!walkTo(target, undefined, false, { arrive, cancel });
+    },
+    stop: stopTourWalk,
+    deck: () => shared.vinylTour?.state() ?? 'occupied',
+    cue: () => shared.vinylTour?.cue() ?? false,
+    play: () => shared.vinylTour?.play() ?? false,
+    mainland: () => targets.some((target) => target.label === 'Signpost · Mainland' && here(target)),
+  }, () => { help.open = false; });
+  function updateVinylGuide() {
+    vinylGuide.update(exploring && !!shared.vinylTour && !nav.away && !overview && !activity && !rpg.modal());
+  }
   let carrying = false, framePending = false, reachHold: number | null = null, reaches = 0;
   const themed = host.closest<HTMLElement>('[data-theme]');
   const isLight = () => themed?.dataset.theme === 'light';
@@ -1041,6 +1059,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (seat) standUp(true);
       seat = target;
       sitGoal = 1;
+      stopTourWalk();
       nav.cancel();
       pinned = null;
       facing.set(Math.sin(target.seat.heading), Math.cos(target.seat.heading));
@@ -1068,28 +1087,48 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     start();
   }
 
-  function walkTo(target: Target | null, point?: [number, number], upstairs = false) {
+  function stopTourWalk() {
+    if (!tourRoute) return;
+    const route = tourRoute;
+    tourRoute = undefined;
+    routeTarget = null;
+    nav.cancel();
+    route.cancel();
+    start();
+  }
+
+  function walkTo(target: Target | null, point?: [number, number], upstairs = false, guide?: typeof tourRoute) {
     if (!nav.ready || rpg.modal()) return;
+    stopTourWalk();
     if (overview) houseView('walk');
     hideCard();
     if (seat) standUp();
     pinned = null;
     const destination = target && (target.kind === 'piano' || target.kind === 'computer') && chair ? chair : target;
     if (!(destination ? nav.routeToTarget(destination.rect, destination.seat ?? destination.at) : nav.routeToPoint(...point!, upstairs))) {
-      if (target) showCard(target, 'No way to reach that from here');
-      return;
+      if (target && !guide) showCard(target, 'No way to reach that from here');
+      return false;
     }
     routeTarget = target;
+    tourRoute = guide;
     if (!nav.routing && target) arrive(target);
     start();
+    return true;
   }
 
   function arrive(target: Target) {
+    const guide = tourRoute;
+    tourRoute = undefined;
     routeTarget = null;
+    if (guide && (rectDistance(nav.x, nav.z, target.rect) > REACH + 0.66 || !nav.canApproach(target.rect))) {
+      guide.cancel();
+      return;
+    }
     pinned = target;
     near = target;
     face((target.rect.x0 + target.rect.x1) / 2, (target.rect.z0 + target.rect.z1) / 2);
-    use(target);
+    if (guide) guide.arrive();
+    else use(target);
   }
 
   // On a seat that is lower than the shin is long, the thighs point up so that the feet stay on the floor.
@@ -1140,6 +1179,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (Math.abs(sitGoal - sitting) < 0.01) sitting = sitGoal;
       if (sitting === 0 && sitGoal === 0) seat = null;
     } else if (amount) {
+      stopTourWalk();
       nav.cancel();
       [mx, mz] = [ax, az];
       distance *= amount;
@@ -1154,6 +1194,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (length > 1e-6 && distance > 0) {
       moving = nav.move(mx / length * distance, mz / length * distance);
       if (moving) pinned = null;
+      if (!nav.routing) stopTourWalk();
       facing.set(mx, mz).normalize();
     }
     const px = nav.x, pz = nav.z;
@@ -1264,6 +1305,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function stopWalking() {
+    stopTourWalk();
     nav.cancel();
     start();
   }
@@ -1271,6 +1313,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function back() {
     if (rpg.back()) return;
     if (!help.open && tvApp?.back()) return;
+    if (!help.open && vinylGuide.back()) return;
     if (help.open) {
       help.open = false;
       helpToggle.focus({ preventScroll: true });
@@ -1289,6 +1332,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     overview = mode === 'walk' ? '' : mode;
     if (overview) {
       if (seat) standUp(true);
+      stopTourWalk();
       nav.cancel();
       hideCard();
       setHover(null, 0, 0);
@@ -1317,6 +1361,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     root.classList.remove('dc-cursor-on');
     root.classList.add('room-locked');
     host.dataset.roomMode = 'play';
+    updateVinylGuide();
     help.open = false;
     setHover(null, 0, 0);
     focused = null;
@@ -1341,6 +1386,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     overview = '';
     views.hidden = true;
     exploring = false;
+    vinylGuide.close(false);
+    updateVinylGuide();
     shared.startMainland = false;
     rpg.exit();
     window.removeEventListener('keydown', onPlayKey, true);
@@ -1452,7 +1499,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     else if (target) walkTo(target);
   };
   const onWheel = (event: WheelEvent) => {
-    if ((event.target as Element).closest('.room-screen,.room-tv,.room-hud')) return;
+    if ((event.target as Element).closest('.room-screen,.room-tv,.room-hud,.room-vinyl-tour')) return;
     event.preventDefault();
     zoomBy(Math.exp(-event.deltaY * 0.0015));
   };
@@ -1738,6 +1785,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (deskGlow.intensity !== desk) deskGlow.intensity = desk;
     const info = { now, dt, animate, playing, active, exploring, activity };
     for (const feature of features) if (feature.frame?.(info)) busy = true;
+    if (exploring) updateVinylGuide();
     if (house?.home.visible && house.frame(now, animate)) busy = true;
     if (rpg.frame(info)) busy = true;
     if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && tier >= 3;
@@ -2176,13 +2224,15 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
             if (option.value && Number(option.value) === index) option.remove();
             else if (Number(option.value) > index) option.value = String(Number(option.value) - 1);
           }
-          if (routeTarget === gone) { routeTarget = null; nav.cancel(); }
+          if (routeTarget === gone) { stopTourWalk(); routeTarget = null; nav.cancel(); }
           if (near === gone) near = null;
           if (pinned === gone) pinned = null;
           start();
         },
         travel: (surface, x, z) => {
           if ((surface && !exploring) || !nav.travel(surface, x, z)) return false;
+          stopTourWalk();
+          if (surface) vinylGuide.close(false);
           pinned = near = routeTarget = null;
           hideCard();
           setHover(null, 0, 0);

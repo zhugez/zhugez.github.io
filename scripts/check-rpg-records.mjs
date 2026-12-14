@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { El } from './rpg-dom.mjs';
 import { content } from '../src/components/rpg/content.ts';
+import { vinylTour } from '../src/components/room-vinyl-tour.ts';
 
 // What the deck asks of the document beyond rpg-dom.mjs: attributes to read, the selector of its buttons, a canvas for the lyric line, and no timer of its own.
 El.prototype.getAttribute = function (name) { return this[name] ?? null; };
@@ -39,6 +40,7 @@ globalThis.Audio = class {
   // As a browser: play() of a file that ended begins it again.
   play() {
     assert.ok(this.url, 'Nothing plays without a source');
+    if (this.blockNext) { this.blockNext = false; return Promise.reject(new Error('Audio requires a new gesture')); }
     if (this.ended) this.time = 0;
     Object.assign(this, { paused: false, ended: false });
     this.plays.push(this.url);
@@ -65,6 +67,7 @@ part('vinyl_wall_mount');
 const ledge = part('vinyl_set');
 part('LP1', ledge);
 part('LP2', ledge);
+const jacket = part('Adele_30_Jacket', ledge);
 const ctx = {
   host, stage, model, world: new THREE.Group(), player: new THREE.Group(), camera: new THREE.PerspectiveCamera(),
   renderer: { domElement: new El('canvas') },
@@ -298,6 +301,14 @@ click('flip');
 click('next');
 await run(1);
 assert.deepEqual([audio.url, now().title, hud.hidden], [url('paper-lantern'), 'Paper Lantern', false]);
+const guide = ctx.shared.vinylTour;
+assert.equal(guide.shelf, jacket, 'The guide walks to the real sleeve, even if the LP is not on its stand');
+assert.equal(guide.deck, targets.find((target) => target.label === DECK).object, 'The guide walks to the existing deck');
+assert.equal(guide.state(), 'occupied');
+const realSource = audio.url;
+assert.equal(guide.cue(), false);
+assert.equal(guide.play(), false);
+assert.equal(audio.url, realSource, 'The tour does not replace or interrupt a different record');
 assert.match(use('Adele · 30 · LP 1'), /side A on the platter/);
 await side('A');
 assert.deepEqual([state().tracks, state().noFlip, state().off, state().pressed], [['A1 · Strangers By Nature', 'A2 · Easy On Me', 'A3 · My Little Love'], 'false', 'Return the record to the ledge', []], 'With an LP back on, the HUD has its side again');
@@ -305,8 +316,51 @@ exploring = false;
 await run(0.1);
 assert.equal(hud.hidden, true, 'The HUD closes with play mode');
 
+// The guide shares the real deck but waits for explicit Play. A dismissal cancels only its route.
+click('shelve');
+await until(() => guide.state() === 'empty', 8, 'LP 1 has returned to its shelf');
+let route = null;
+const tour = vinylTour({
+  walk(stop, arrive, cancel) { route = { stop, arrive, cancel }; return true; },
+  stop() { route?.cancel(); route = null; },
+  deck: guide.state, cue: guide.cue, play: guide.play, mainland: () => true,
+});
+assert.equal(tour.view(), null, 'No auto-open');
+tour.open();
+assert.match(tour.view().note, /waits until you press Play/);
+tour.advance();
+assert.deepEqual([route.stop, tour.view().waiting], ['shelf', true]);
+route.cancel();
+assert.equal(tour.view().waiting, false, 'An interrupted route can be retried');
+tour.advance();
+route.arrive();
+assert.equal(tour.view().heading, 'Cue the record');
+tour.advance();
+assert.equal(route.stop, 'deck');
+const stale = route;
+tour.close();
+stale.arrive();
+assert.deepEqual([tour.view(), guide.state()], [null, 'empty'], 'Closing never allows a pending route to cue a record');
+tour.open();
+tour.advance();
+route.arrive();
+tour.advance();
+const played = audio.plays.length;
+route.arrive();
+await run(4);
+assert.deepEqual([audio.plays.length, audio.preload, guide.state(), tour.view().action], [played, 'none', 'cued', 'Play LP 1'], 'The real platter stages the record without playing or preloading it');
+audio.blockNext = true;
+tour.advance();
+await until(() => guide.state() === 'blocked', 8, 'The browser may require a second explicit gesture');
+assert.match(tour.view().note, /Press Play again/);
+tour.advance();
+await until(() => guide.state() === 'playing', 8, 'Only explicit Play starts the real deck');
+assert.match(tour.view().note, /Signpost · Mainland/);
+tour.close();
+assert.equal(guide.state(), 'playing', 'Closing the guide leaves the music and record alone');
+
 deck.dispose();
-assert.deepEqual([ctx.shared.deck, audio.url, stage.all().length], [undefined, '', 1], 'Disposal leaves no remote, no source and no HUD');
+assert.deepEqual([ctx.shared.deck, ctx.shared.vinylTour, audio.url, stage.all().length], [undefined, undefined, '', 1], 'Disposal leaves no remote, no guide, no source and no HUD');
 
 // The sources: where the IDs come from, and the rules of the HUD the row follows
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -321,4 +375,4 @@ assert.ok(/\.room-stage :is\(button,select,summary,input\):focus-visible\{outlin
 assert.ok(/\.deck-hud-text,[^{]*\{border:1px solid ButtonText;\}/.test(css) && /\.deck-hud-text\):is\([^)]*\[aria-pressed=true\][^)]*\)\{border-color:Highlight;background:Highlight;color:HighlightText;\}/.test(css), 'and in forced colours a border, and the highlight when it is the one on the platter');
 assert.ok(read('../package.json').includes('node scripts/check-rpg-records.mjs'), 'This check runs with npm test');
 
-console.log('PASS check-rpg-records: locked and unknown records never a source, no save read and nothing fetched or played on a claim, source without preload on the choice, song title, credit and length on the HUD and the remote, finite seek, skip and end with no restart, three shipped files of the stated length, newest record on a use of the empty deck, the four Adele sides at their measured offsets, single to LP and back, the HUD of a single and of an LP side, HUD rules.');
+console.log('PASS check-rpg-records: locked and unknown records never a source, no save read and nothing fetched or played on a claim, source without preload on the choice, song title, credit and length on the HUD and the remote, finite seek, skip and end with no restart, three shipped files of the stated length, newest record on a use of the empty deck, the four Adele sides at their measured offsets, single to LP and back, the HUD of a single and of an LP side, HUD rules, and a silent opt-in vinyl tour with playback retry.');

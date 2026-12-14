@@ -1,0 +1,68 @@
+.room-vinyl-tour {
+  position: absolute;
+  z-index: 3;
+  top: calc(max(16px, env(safe-area-inset-top)) + 52px);
+  right: max(16px, env(safe-area-inset-right));
+  display: grid;
+  justify-items: end;
+  width: max-content;
+  max-width: calc(100% - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right)));
+  max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - 68px);
+  font-family: 'Hanken Grotesk', sans-serif;
+  color: var(--hud-text);
+}
+.room-vinyl-tour[hidden],
+.room-vinyl-tour [hidden] { display: none; }
+.room-vinyl-tour > :is(button, section) {
+  border: 1px solid;
+  border-color: var(--hud-rim);
+  border-radius: var(--hud-radius);
+  background: var(--hud-sheen) padding-box, linear-gradient(var(--hud-fill), var(--hud-fill)) padding-box;
+  -webkit-backdrop-filter: var(--hud-filter);
+  backdrop-filter: var(--hud-filter);
+  box-shadow: var(--hud-depth);
+}
+.room-vinyl-tour section {
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: min(18rem, 100%);
+  padding: 12px;
+}
+.room-vinyl-tour :is(h2, p) { margin: 4px 0; }
+.room-vinyl-tour small {
+  color: var(--hud-muted);
+  font: 600 .6875rem 'JetBrains Mono', monospace;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.room-vinyl-tour h2 { font-size: 1.125rem; line-height: 1.2; }
+.room-vinyl-tour p { color: var(--hud-muted); font-size: .875rem; line-height: 1.4; }
+.room-vinyl-tour section div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.room-vinyl-tour button {
+  min-height: var(--hud-hit);
+  padding: 0 10px;
+  color: var(--hud-text);
+  font: 700 .8125rem 'Hanken Grotesk', sans-serif;
+  cursor: pointer;
+}
+.room-vinyl-tour section button { border: 1px solid var(--hud-line); border-radius: 10px; background: var(--hud-chip); }
+.room-vinyl-tour button[data-vinyl-next]:not([aria-disabled=true]) {
+  background: var(--hud-pill);
+  color: var(--hud-pill-ink);
+}
+.room-vinyl-tour button[aria-disabled=true] { color: var(--hud-muted); cursor: default; }
+.room-vinyl-tour button:not([aria-disabled=true]):hover { border-color: var(--hud-accent); }
+@media (max-width: 700px) {
+  .room-stage:has(.room-route button:not([hidden])) .room-vinyl-tour {
+    top: calc(max(16px, env(safe-area-inset-top)) + 106px);
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - 122px);
+  }
+}
+@media (forced-colors: active) {
+  .room-vinyl-tour :is(button, section, button[data-vinyl-next]:not([aria-disabled=true])) {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonBorder;
+  }
+}

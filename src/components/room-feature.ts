@@ -3,6 +3,7 @@ import type { LedMode } from './room-lights';
 import type { ActionPose, Gesture } from './room-character';
 import type { PulseInput } from './room-pulse-input';
 import type { Navigation, Surface } from './room-navigation';
+import type { TourDeckState } from './room-vinyl-tour';
 
 /** where: album, side and track position. status: the state of the deck in one or two words. playing: the visitor asked for music, also while the deck still starts. */
 export type VinylState = { title: string; where: string; status: string; cur: number; dur: number; playing: boolean; muted: boolean; line?: string; words?: string[]; sung?: number; lyricKey?: string; lyricAt?: number; wordTimes?: number[]; lineEnd?: number };
@@ -76,7 +77,11 @@ export type RoomContext = {
     stopTime?: number;
     impact?: number;
     track?: (camera: THREE.PerspectiveCamera, interest: THREE.Vector3, dt: number) => void;
-    ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[] };
+    ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[];
+    vinylTour?: {
+      shelf: THREE.Object3D; deck: THREE.Object3D;
+      state(): TourDeckState; cue(): boolean; play(): boolean;
+    } };
   readonly player: THREE.Object3D;
   isLight(): boolean;
   still(): boolean;

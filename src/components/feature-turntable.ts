@@ -147,12 +147,12 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   const onSound = () => speakers.fade(phase === 'playing');
   audio.addEventListener('playing', onSound);
   const ear = new THREE.Vector3();
-  const load = (next: Side) => {
+  const load = (next: Side, preload = true) => {
     side = next;
     failed = false;
     pos = 0;
+    audio.preload = preload ? 'auto' : 'none';
     audio.src = new URL(`media/vinyl/adele-30-${next.toLowerCase()}.m4a`, ctx.base).href;
-    audio.preload = 'auto';
   };
 
   const press = (cap: THREE.Object3D | undefined) => {
@@ -253,16 +253,16 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     fly(disc, disc.parent, disc.pos, disc.quat, instant ? 0 : 0.7, () => { if (!isLp(onDeck) && record) record.visible = true; });
   };
   const takeOff = (disc: Disc | Single) => { if (isLp(disc)) shelve(disc); else unload(disc); };
-  function place(disc: Disc, fromHands = exploring) {
+  function place(disc: Disc, fromHands = exploring, startPlaying = true) {
     if (held === disc) { held = null; ctx.carry(false); }
     if (onDeck && onDeck !== disc) takeOff(onDeck);
     onDeck = disc;
     speakers.connect();
     if (record) record.visible = false;
-    load(disc.sides[0]);
+    load(disc.sides[0], startPlaying);
     if (fromHands) ctx.gesture('place');
     fly(disc, holder, HOVER, upFor(side), fromHands ? 0.55 : 0.35, () => {
-      fly(disc, holder, ZERO, upFor(side), fromHands ? 0.4 : 0.2, () => play(0), 0);
+      fly(disc, holder, ZERO, upFor(side), fromHands ? 0.4 : 0.2, () => { if (startPlaying) play(0); else report(); }, 0);
     }, fromHands ? 0.02 : 0.06);
   }
   // A single goes on when the visitor chooses it, in the HUD or by a use of the empty deck, and it plays then. One that is not among the singles is no choice.
@@ -730,6 +730,34 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   });
   const jacket = node('Adele_30_Jacket');
   if (jacket) ctx.addTarget({ object: jacket, label: 'Adele · 30', detail: 'Columbia · 2021 · 2LP · 12 tracks · take out an LP to play it' });
+  const first = discs.find((disc) => disc.n === 1);
+  if (jacket && deck && first) ctx.shared.vinylTour = {
+    shelf: jacket,
+    deck,
+    state() {
+      if (held || onDeck && onDeck !== first) return 'occupied';
+      if (flights.has(first) || phase === 'stopping') return 'moving';
+      if (!onDeck) return 'empty';
+      if (failed) return 'error';
+      if (playbackBlocked) return 'blocked';
+      if (!audio.paused && phase === 'playing') return 'playing';
+      if (live()) return 'starting';
+      return 'cued';
+    },
+    cue() {
+      // Only cue when there is nothing to replace, and never start music from a route arrival.
+      const state = ctx.shared.vinylTour?.state();
+      if (state === 'empty') place(first, true, false);
+      else if (!onDeck || onDeck !== first) return false;
+      return true;
+    },
+    play() {
+      if (onDeck !== first || held || flights.has(first)) return false;
+      if (failed) { load(side, false); play(0); }
+      else play();
+      return true;
+    },
+  };
 
   const canvasSprite = document.createElement('canvas');
   canvasSprite.width = 1024;
@@ -879,6 +907,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       for (const retry of lyricRetries) clearTimeout(retry);
       lyricRetries.clear();
       clearInterval(pump);
+      delete ctx.shared.vinylTour;
       if (ctx.shared.deck) delete ctx.shared.deck;
       ctx.reportVinyl(null);
       ctx.shared.vinyl = false;
