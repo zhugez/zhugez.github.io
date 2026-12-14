@@ -27,7 +27,7 @@ export const KITS: Record<Weapon, Kit> = {
     moves: {
       gale:   { name: 'Gale', title: 'Ap Chagi · Gale', effect: 'Front kick sends a blue arc ahead.', range: 3.6, damage: 2, hits: [7], end: 17, forward: .64 },
       bloom:  { name: 'Bloom', title: 'Yeop Chagi · Bloom', effect: 'Side kick opens a jade ring and restores 1 HP on contact.', range: 2.2, damage: 2, hits: [13], end: 26 },
-      spiral: { name: 'Spiral', title: 'Dollyeo Chagi · Spiral', effect: 'Three roundhouse beats in a pink halo.', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29 },
+      spiral: { name: 'Spiral', title: 'Dollyeo Chagi · Spiral', effect: 'Three separate roundhouse kicks in pink arcs.', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29 },
       nova:   { name: 'Starfall', title: 'Naeryeo Chagi · Starfall', effect: 'Jumping axe kick lands in a starburst for 5 damage.', range: 5, damage: 5, hits: [40], end: 72 },
     },
   },

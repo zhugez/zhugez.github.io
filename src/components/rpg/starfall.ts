@@ -95,7 +95,10 @@ export function starfall() {
           alpha*=1.-smoothstep(.12,.44,after);
         } else {
           // Roundhouse / back kick: successive, distinct slices of one circle.
-          theta=(u-.54)*(kind==3.?3.8:2.3) + sideSign*.45 + grain*.54;
+          theta=(u-.54)*(kind==3.?2.02:2.3) * (kind==3.?sideSign:1.) + sideSign*.45 + grain*.54;
+          if(kind==3. && held<.5) {
+            alpha*=smoothstep(-.075,-.025,after)*(1.-smoothstep(.034,.09,after));
+          }
           y=.65+.22*sin(u*PI*1.42)+.16*grain+edge*width*1.36;
           radius*=.86+.13*taper;
           radius+=edge*width*.76;
@@ -154,7 +157,7 @@ export function starfall() {
     mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.13 : 1) * (.88 + .12 * Math.min(1, age / 3)));
     uniforms.kind.value = names.indexOf(name);
     uniforms.kit.value = p.weapon === 'staff' ? 1 : p.weapon === 'nunchaku' ? 2 : simple && p.chain > 0 && p.chain < 3 ? 3 : 0;
-    uniforms.sideSign.value = (simple ? p.chain : beat) === 2 || beat === 1 ? -1 : 1;
+    uniforms.sideSign.value = (simple ? p.chain === 2 : p.weapon === 'unarmed' && name === 'spiral' ? beat % 2 === 1 : beat === 1) ? -1 : 1;
     uniforms.held.value = Number(still);
     const color = p.weapon === 'staff' ? (name === 'nova' ? 0xffc570 : 0xaa9bff)
       : p.weapon === 'nunchaku' ? (beat % 2 ? 0x7deaff : 0xe898ff) : COLORS[name];

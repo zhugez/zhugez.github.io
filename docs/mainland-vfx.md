@@ -4,7 +4,7 @@ The fight uses crisp silhouettes, brief local flashes, and a marked decision
 point instead of moving the camera or flashing the whole screen.
 
 - Taekwondo: compact straight punches, a rising front-kick blade, jade petals
-  for Bloom, pink roundhouse slices and a descending Starfall with an amber
+  for Bloom, three separate pink roundhouse slices without a full-body spin and a descending Starfall with an amber
   floor ring. Each contact in a multi-hit move has its own stroke.
 - Staff: long violet-gold orbits. Nunchaku: two crossing violet-cyan waves.
 - Enemy windup: stationary, bracketed red floor mark with an inward timer.

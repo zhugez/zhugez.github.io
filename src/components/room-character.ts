@@ -42,9 +42,13 @@ const smooth = (x: number) => x * x * (3 - 2 * x);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const blank = (): Pose => Object.fromEntries(POSE_KEYS.map((key) => [key, 0])) as Pose;
 
-// Choreography is sampled on the simulation clock, not a second animation
-// loop. The room already supplies the full-body turn for Spiral. Each contact
-// gets its own leg silhouette, even when a drawn frame skips over a tick.
+// Only the weapon spell keeps its existing flourish. Unarmed Spiral turns
+// the torso for each contact while the avatar stays aimed at the same target.
+export function combatTurn(action: ActionPose | undefined, animate: boolean) {
+  if (!animate || action?.move !== 'spiral' || !action.weapon || action.weapon === 'unarmed') return 0;
+  return ramp(action.age / 22) * Math.PI * 4;
+}
+// Choreography is sampled on the simulation clock, not a second animation loop.
 const ramp = (t: number) => smooth(clamp(t, 0, 1));
 function kickPose(p: Pose, action: ActionPose) {
   const { age, impact, end, move, chain, beat = 0 } = action;
@@ -78,8 +82,8 @@ function kickPose(p: Pose, action: ActionPose) {
     : triple ? .79 : finisher ? .55 : left ? .66 : .1;
   const air = sky ? ramp((age - 5) / 20) * ramp(-offset / 9) : 0;
   const landing = sky ? Math.sin(Math.PI * clamp((offset + 1) / 10, 0, 1)) : 0;
-  const hop = triple || finisher || crescent ? Math.sin(Math.PI * clamp((age + 1) / (end - 2), 0, 1)) : 0;
-  const float = .74 * air + (triple ? .29 : .16) * hop;
+  const hop = finisher || crescent ? Math.sin(Math.PI * clamp((age + 1) / (end - 2), 0, 1)) : 0;
+  const float = .74 * air + .16 * hop + (triple ? .045 * beatWeight : 0);
 
   const support = -.17 * weight - .51 * float - .29 * landing;
   const angle = sky ? -2.22 * air - .82 * flick : -.92 - (pulse && !finisher ? .67 : 1.02) * flick;
@@ -94,7 +98,7 @@ function kickPose(p: Pose, action: ActionPose) {
   p.krx = lerp(p.krx, left ? -1.85 * support : knee, weight);
 
   const turn = side * beatWeight * (finisher ? .52 + 1.1 * flick : .22 + .38 * flick);
-  p.by -= .025 * weight + .06 * landing;
+  p.by -= .025 * weight + .06 * landing + (triple ? .026 * (1 - beatWeight) * weight : 0);
   p.brx += -.24 * flick - .23 * air + .49 * landing;
   p.bry += turn;
   p.brz += .39 * bank;

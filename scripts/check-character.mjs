@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { KITS, beatAt } from '../src/components/rpg/combat.ts';
-import { createRig } from '../src/components/room-character.ts';
+import { combatTurn, createRig } from '../src/components/room-character.ts';
 
 const NAMES = ['body', 'head', 'leg_l', 'leg_r', 'knee_l', 'knee_r', 'arm_l', 'arm_r', 'elbow_l', 'elbow_r', 'tail_l', 'tail_r'];
 const pivots = () => Object.fromEntries(NAMES.map((n) => [n, { rotation: { x: 0, y: 0, z: 0 }, position: { y: n === 'body' ? 0.4 : 0 } }]));
@@ -189,6 +189,32 @@ for (const [weapon, kit] of Object.entries(KITS)) {
 }
 
 
+// The three authored contacts stay aimed forward and alternate legs, so the
+// rapid kick string is not masked by two revolutions of the whole avatar.
+{
+  const { rig, joints } = setup(), { hits, end } = KITS.unarmed.moves.spiral;
+  const leg = [], opposite = [], settle = [];
+  for (let age = 0; age < end; age++) {
+    const beat = beatAt(hits, age);
+    const shot = { move: 'spiral', weapon: 'unarmed', age, impact: hits[beat], end, beat };
+    assert.equal(combatTurn(shot, true), 0);
+    const update = rig.update({ ...base, action: shot });
+    assert.ok(update.lift <= .046, 'the avatar is nearly grounded instead of floating through all three contacts');
+    if (hits.includes(age)) {
+      leg.push(joints[beat === 1 ? 'leg_l' : 'leg_r'].rotation.x);
+      opposite.push(joints[beat === 1 ? 'leg_r' : 'leg_l'].rotation.x);
+    }
+    if (age === 9 || age === 15) settle.push(Math.min(joints.leg_l.rotation.x, joints.leg_r.rotation.x));
+  }
+  assert.equal(leg.length, 3);
+  assert.ok(leg.every((x, n) => x < -1.15 && x < opposite[n] - .55));
+  assert.ok(settle.every(x => x > -.97), 'both legs settle before the next strike');
+  for (const weapon of ['staff', 'nunchaku']) {
+    const shot = { move: 'spiral', age: 22, end: 29, impact: 17, weapon };
+    assert.equal(combatTurn(shot, true), Math.PI * 4);
+    assert.equal(combatTurn(shot, false), 0);
+  }
+}
 const handPose = (chain) => {
   const { rig, joints } = setup();
   for (let age = 0; age < 4; age++) rig.update({ ...base, action: { move: 'pulse', age, impact: 0, end: 12, chain, weapon: 'unarmed' } });

@@ -13,7 +13,7 @@ import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { clearPulse, setPulseKey } from './room-pulse-input';
 import { toonify } from './toon';
-import { createRig, type Gesture } from './room-character';
+import { combatTurn, createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
 import { nextPaint, presented } from './studio-readiness';
 import { createEntrance, frameInterior } from './room-entrance';
@@ -1201,8 +1201,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     });
     shared.walkPhase = pose?.walkPhase;
     skin?.update(animate ? dt : 1, moving && animate, running);
-    const spin = animate && shared.action?.move === 'spiral' ? THREE.MathUtils.smoothstep(shared.action.age, 0, 22) * Math.PI * 4 : 0;
-    player.rotation.y = heading + spin;
+    player.rotation.y = heading + combatTurn(shared.action, animate);
     const anchor = seat?.seat;
     // Stepping off the open front of the slab drops the character onto the lawn.
     standY += (nav.height() - standY) * blend(16);
