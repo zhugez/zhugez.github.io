@@ -109,7 +109,7 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
 
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
-    if (now - last < FRAME * 1000 - 2) return;
+    if (now - last < FRAME * 1000 - 2 || document.documentElement.classList.contains('room-locked')) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     draw(now / 1000, dt);

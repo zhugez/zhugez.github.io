@@ -160,10 +160,11 @@ export class ProfileRuntime {
     };
     window.addEventListener('keydown', this._onKey);
     const loop = () => {
+      this._raf = requestAnimationFrame(loop);
+      if (document.documentElement.classList.contains('room-locked')) return;
       if (this._curDot) this._curDot.style.transform = 'translate(' + this._tx + 'px,' + this._ty + 'px) translate(-50%,-50%)';
       this._crx += (this._tx - this._crx) * 0.25; this._cry += (this._ty - this._cry) * 0.25;
       if (this._curRing) this._curRing.style.transform = 'translate(' + this._crx + 'px,' + this._cry + 'px) translate(-50%,-50%)';
-      this._raf = requestAnimationFrame(loop);
     };
     if (this._fine && !this._rm) this._raf = requestAnimationFrame(loop);
     this._startTyping();
@@ -416,7 +417,7 @@ export class ProfileRuntime {
     this._pResize = resize; window.addEventListener('resize', resize);
     const draw = () => {
       this._pRaf = requestAnimationFrame(draw);
-      if (this._loading) return; // idle behind the intro overlay
+      if (this._loading || document.documentElement.classList.contains('room-locked')) return;
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       for (const p of flies) {
