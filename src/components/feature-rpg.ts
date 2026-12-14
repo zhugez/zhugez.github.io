@@ -9,6 +9,7 @@ import { createMainland, type CardContent } from './rpg/mainland.ts';
 import { content } from './rpg/content.ts';
 import { createErrands, journalOf, type ErrandCard } from './rpg/errands.ts';
 import { createCues } from './rpg/cues.ts';
+import { pressPulsePointer, releasePulsePointer } from './room-pulse-input.ts';
 import { graphicsNames, loadPlayPreferences, nextGraphics, savePlayPreferences } from './rpg/preferences.ts';
 import { mantle } from './rpg/guardians.ts';
 import { rectDistance } from './collide.ts';
@@ -158,16 +159,19 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   dodgeButton.addEventListener('click', () => fight.press('dodge'));
   attackButton.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !mainland.active || !journal.hidden) return;
-    attackButton.setPointerCapture(event.pointerId);
-    ctx.shared.chaining = true;
+    if (!pressPulsePointer(ctx.shared, event.pointerId)) return;
+    try { attackButton.setPointerCapture(event.pointerId); }
+    catch { releasePulsePointer(ctx.shared, event.pointerId); }
     fight.press('attack');
   });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    attackButton.addEventListener(type, () => { ctx.shared.chaining = false; });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    attackButton.addEventListener(type, (event) => releasePulsePointer(ctx.shared, event.pointerId));
   }
   actions.append(attackButton, dodgeButton);
   attackButton.dataset.key = 'J';
   dodgeButton.dataset.key = 'K';
+  attackButton.setAttribute('aria-keyshortcuts', 'J');
+  dodgeButton.setAttribute('aria-keyshortcuts', 'K');
   const sigils = {
     gale: 'M4 19Q19 19 25 4Q25 23 4 24L11 20M6 15Q15 14 18 8',
     bloom: 'M15 26C3 20 9 11 15 4C21 11 27 20 15 26ZM15 26Q3 26 3 13L9 15M15 26Q27 26 27 13L21 15M15 14V23',

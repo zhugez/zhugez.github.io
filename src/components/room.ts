@@ -11,6 +11,7 @@ import { keyLegend, noteName } from './piano/input';
 import { EARLY, FRAME, bufferRatio, mainlandQuality, mainlandRatio, mainlandShadowGap, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
+import { clearPulse, setPulseKey } from './room-pulse-input';
 import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
@@ -1253,7 +1254,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   function clearInput() {
     momentum.set(0, 0);
     held.clear();
-    shared.chaining = false;
+    clearPulse(shared);
     running = false;
     releaseStick();
     touches.clear();
@@ -1375,7 +1376,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   const onPlayKey = (event: KeyboardEvent) => {
-    if (event.type === 'keyup' && event.code === 'KeyJ') shared.chaining = false;
+    if (event.type === 'keyup' && event.code === 'KeyJ') setPulseKey(shared, false);
     if (event.key === 'Tab' || (graphicsPaused && event.key !== 'Escape')) return;
     running = event.shiftKey;
     if (event.key === 'Escape' && screen.querySelector('[aria-expanded="true"]')) return;
@@ -1413,7 +1414,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     else if (event.key === '-' || event.key === '_') zoomBy(0.8);
     else {
       handled = rpg.key(event.code, event.repeat, !!control);
-      if (handled && event.code === 'KeyJ' && !event.repeat && !rpg.modal()) shared.chaining = true;
+      if (handled && event.code === 'KeyJ' && !event.repeat && !rpg.modal()) setPulseKey(shared, true);
     }
     if (handled) event.preventDefault();
     if (handled || !control) event.stopImmediatePropagation();

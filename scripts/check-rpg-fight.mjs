@@ -5,6 +5,29 @@ import { BENCH_REST, SIGN_SPOT } from '../src/components/feature-garden.ts';
 import { lazyFeature } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
+import { clearPulse, pressPulsePointer, releasePulsePointer, setPulseKey } from '../src/components/room-pulse-input.ts';
+
+{
+  const input = {};
+  setPulseKey(input, true);
+  assert.equal(pressPulsePointer(input, 1), true);
+  setPulseKey(input, false);
+  assert.equal(input.chaining, true, 'Releasing J does not release the active pointer');
+  assert.equal(pressPulsePointer(input, 2), false);
+  releasePulsePointer(input, 2);
+  assert.equal(input.chaining, true, 'A different pointer cannot end the hold');
+  setPulseKey(input, true);
+  releasePulsePointer(input, 1);
+  assert.equal(input.chaining, true, 'Losing pointer capture does not release a held J');
+  setPulseKey(input, false);
+  assert.equal(input.chaining, false);
+  setPulseKey(input, true);
+  pressPulsePointer(input, 4);
+  clearPulse(input);
+  assert.equal(input.chaining, false);
+  assert.equal(pressPulsePointer(input, 5), true, 'Pause also releases the active pointer ID');
+}
+
 import { AIM_REACH, createFight } from '../src/components/rpg/fight.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
 import { SAVE_KEY, decode } from '../src/components/rpg/progress.ts';
@@ -555,9 +578,9 @@ feature.dispose();
 const dir = new URL('../src/components/', import.meta.url);
 const read = (file) => readFileSync(new URL(file, dir), 'utf8');
 const room = read('room.ts'), keys = room.slice(room.indexOf('const onPlayKey ='), room.indexOf('const onStageClick ='));
-const order = ["closest?.('.room-screen,.room-tv')", "control?.matches('select, input, summary')", 'piano.key(event)', "if (event.type === 'keyup') {", "event.code === 'KeyE'", 'handled = rpg.key(event.code, event.repeat, !!control);', 'shared.chaining = true;'].map((text) => keys.indexOf(text));
+const order = ["closest?.('.room-screen,.room-tv')", "control?.matches('select, input, summary')", 'piano.key(event)', "if (event.type === 'keyup') {", "event.code === 'KeyE'", 'handled = rpg.key(event.code, event.repeat, !!control);', 'setPulseKey(shared, true);'].map((text) => keys.indexOf(text));
 assert.ok(order.every((index, i) => index > (order[i - 1] ?? 0)), 'J and K are asked for last in onPlayKey: after the computer and the TV, the fields, the piano, the key-up and every key of the room');
-assert.ok(keys.indexOf('shared.chaining = false;') > 0 && keys.indexOf('shared.chaining = false;') < order[0], 'A J release over a focused control still ends the combo');
+assert.ok(keys.indexOf('setPulseKey(shared, false);') > 0 && keys.indexOf('setPulseKey(shared, false);') < order[0], 'A J release over a focused control still ends the combo');
 const loop = room.indexOf('rpg.step(dt, ');
 assert.ok(loop > 0 && loop < room.indexOf('updateExplore(dt / steps, animate, fought)') && room.split('rpg.step(').length === 2, 'The fixed tick runs once per drawn frame, before the room reads the position');
 const body = (name) => room.slice(room.indexOf(name), room.indexOf('\n  }\n', room.indexOf(name)));

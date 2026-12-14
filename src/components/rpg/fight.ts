@@ -9,6 +9,7 @@ import { advance, createCombatWorld, createEncounters, type EncounterEvent } fro
 import type { createMainland } from './mainland.ts';
 import { maxHp, type BenchId, type Save } from './progress.ts';
 import { levelOf } from './quests.ts';
+import { clearPulse } from '../room-pulse-input.ts';
 import { DUMMY, LANDMARKS } from './world.ts';
 
 /** How far a swing from a standstill looks for a bug to turn to: the reach of the swing plus about a step. */
@@ -80,7 +81,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     previous = null;
     buffer = 0;
     if (shared) {
-      shared.chaining = false;
+      clearPulse(shared);
       shared.renderX = shared.renderZ = undefined;
       shared.impact = shared.stopTime = 0;
     }
