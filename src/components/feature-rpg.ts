@@ -239,7 +239,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   const help = ctx.stage.querySelector<HTMLDetailsElement>('.room-help'), card = ctx.stage.querySelector('.room-card');
   const keys = [[KITS[equipped()].pulse, 'J'], ['Dodge', 'K'], ['Makgi · Block', 'L']].map(([name, key]) => {
     const row = el('div'), value = el('dd');
-    value.append(el('kbd', '', key), ' on the mainland');
+    value.append(el('kbd', '', key), ' in the Lantern Quarter');
     row.append(el('dt', '', name), value);
     return row;
   });
@@ -398,22 +398,28 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     pack.setAttribute('aria-keyshortcuts', 'B');
     pack.append(el('kbd', '', 'B'));
     pack.addEventListener('click', renderBackpack);
-    const parts: Node[] = [head, pack, el('p', 'room-journal-stats', `Level ${data.level} · ${data.xp} XP · ${next} · Max HP ${data.maxHp}`), el('h3', '', 'Errands')];
-    if (!data.errands.length) parts.push(el('p', '', 'No errands yet. Encore waits by the gallery on the mainland.'));
-    for (const errand of data.errands) parts.push(el('h4', '', errand.title), el('p', '', `${errand.from} · ${STATUS[errand.status]}`), stepList(errand.steps));
-    parts.push(el('h3', '', 'Records'));
-    if (!data.records.length) parts.push(el('p', '', 'No records yet. A mascot hands one over for each errand.'));
-    for (const record of data.records) parts.push(el('p', 'room-rpg-sleeve', `${record.name} · “${record.song}” · plays on the turntable in the studio`));
+    const stats = el('div', 'room-journal-record');
+    stats.append(el('span', 'world-journal-eyebrow', 'Zhuge World · Field journal'),
+      el('p', 'room-journal-stats', `Level ${data.level} · ${data.xp} XP · ${next} · Max HP ${data.maxHp}`), pack);
+    const errandsLog = el('section', 'room-journal-sheet'), recordLog = el('section', 'room-journal-sheet');
+    errandsLog.append(el('h3', '', 'Errands'));
+    if (!data.errands.length) errandsLog.append(el('p', '', 'No errands yet. Encore waits by the gallery in the Lantern Quarter.'));
+    for (const errand of data.errands) errandsLog.append(el('h4', '', errand.title),
+      el('p', '', `${errand.from} · ${STATUS[errand.status]}`), stepList(errand.steps));
+    recordLog.append(el('h3', '', 'Records'));
+    if (!data.records.length) recordLog.append(el('p', '', 'No records yet. A mascot hands one over for each errand.'));
+    for (const record of data.records) recordLog.append(el('p', 'room-rpg-sleeve',
+      `${record.name} · “${record.song}” · plays on the turntable in the studio`));
     const toggle = el('label', 'room-rpg-peaceful'), box = el('input');
     box.type = 'checkbox';
     box.checked = store.progress.save.peaceful;
     toggle.append(box, 'Peaceful mode · the bugs leave you alone');
     const weapon = equipped(), kit = KITS[weapon];
     const name = weapon === 'unarmed' ? 'Taekwondo' : weaponNames[weapon];
-    const guide = el('div', 'room-rpg-guide');
+    const guide = el('section', 'room-rpg-guide room-journal-sheet');
     guide.append(
       el('h3', '', name + ' · Skills'),
-      el('p', '', 'Try the training dummy by the island sign. Hold J or ' + kit.pulse + ' for a three-beat combo. K dodges. A perfect dodge sets up the finisher.'),
+      el('p', '', 'Try the training guardian at Lantern Gate. Hold J or ' + kit.pulse + ' for a three-beat combo. K dodges. A perfect dodge sets up the finisher.'),
       ...(weapon === 'unarmed' ? [
         el('p', '', 'J · ' + TAE_COMBO.join(' → ')),
         el('p', '', 'L · Makgi. Time a block against the flashing moth attack, then press J to counter.'),
@@ -429,8 +435,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       }),
       el('p', '', 'R also shields you during its cast. Switching kits keeps your cooldowns.')
     );
-    parts.push(guide, el('h3', '', 'Encounters'), toggle);
-    journal.replaceChildren(...parts);
+    const encountersLog = el('section', 'room-journal-sheet');
+    encountersLog.append(el('h3', '', 'Encounters'), toggle);
+    journal.replaceChildren(head, stats, errandsLog, recordLog, guide, encountersLog);
   }
   journal.addEventListener('change', (event) => {
     if (!(event.target instanceof HTMLInputElement)) return;
@@ -458,20 +465,30 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   const sign = ctx.scene.getObjectByName('garden_sign');
   if (sign) ctx.addTarget({
     object: sign,
-    label: 'Signpost · Mainland',
-    action: () => 'Cross to the mainland',
-    use: () => mainland.cross() ? 'You are on the mainland. The trail leads to the gallery, the workshop and the lighthouse.' : 'The crossing is not ready yet.',
+    label: 'Signpost · Lantern Quarter',
+    action: () => 'Cross to the Lantern Quarter',
+    use: () => mainland.cross() ? 'You reached the Lantern Quarter. The trail leads to the gallery, the workshop and the lighthouse.' : 'The crossing is not ready yet.',
   });
   return {
     enter() {
+      const newer = loadPlayPreferences(() => localStorage);
+      preferences.graphics = newer.graphics;
+      ctx.shared.graphics = newer.graphics;
+      preferences.sound = newer.sound;
+      sound.setAttribute('aria-pressed', String(newer.sound));
+      cues.enable(newer.sound);
+      updateQuality();
       sync();
       // A new visit begins with full HP, before the crossing places the character. A crossing within a visit keeps the HP it had.
       fight.refill();
       const { bench } = store.progress.save;
       // A save that names an unknown bench starts in the room, not wherever the last visit ended.
-      if (ctx.shared.startMainland) {
+      if (ctx.shared.startStudio) {
+        ctx.shared.startStudio = false;
+        ctx.spawn(...ctx.home());
+      } else if (ctx.shared.startMainland) {
         ctx.shared.startMainland = false;
-        if (!ctx.spawn(...SIGN_SPOT) || !mainland.cross()) ctx.showCard('Mainland', 'Choose Signpost · Mainland in Go to… to cross from the garden.');
+        if (!ctx.spawn(...SIGN_SPOT) || !mainland.cross()) ctx.showCard('Lantern Quarter', 'Choose Signpost · Lantern Quarter in Go to… to cross from the garden.');
       } else if (!store.resume) { if (store.status === 'saved') ctx.spawn(...ctx.home()); }
       else if (bench === 'garden') ctx.spawn(...BENCH_REST);
       // spawn refuses once the character has moved since it entered play mode. Then it stays on the island.

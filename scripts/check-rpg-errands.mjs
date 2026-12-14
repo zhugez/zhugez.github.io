@@ -102,7 +102,7 @@ const quiet = (label, why) => { const { said, ...moved } = during(() => use(labe
 assert.deepEqual([labels(), requests.length], [[], 0], 'Before the crossing there is no errand target and no request for a model');
 assert.equal(mainland.cross(), true);
 const ERRANDS = ['Encore · Gallery', 'Encore · Lighthouse', 'Gallery print', 'Lighthouse beacon', 'Miku · Workshop', 'Workshop console'];
-assert.deepEqual(labels(), [...ERRANDS, 'Arrival bench', 'Gallery', 'Gallery bench', 'Lighthouse', 'Lighthouse bench', 'Signpost · Island', 'Workshop', 'Workshop bench'].sort(), 'The mainland has three mascots and three props besides its landmarks');
+assert.deepEqual(labels(), [...ERRANDS, 'Arrival bench', 'Gallery', 'Gallery bench', 'Lighthouse', 'Lighthouse bench', 'Signpost · Studio Garden', 'Workshop', 'Workshop bench'].sort(), 'The mainland has three mascots and three props besides its landmarks');
 assert.deepEqual(errands.npcs.map(({ quest }) => [quest.giver, quest.at]), [['encore', 'gallery'], ['miku', 'workshop'], ['encore', 'lighthouse']], 'Encore is at the gallery and the lighthouse, Miku at the workshop');
 for (const label of ERRANDS) {
   const target = find(label), box = new THREE.Box3().setFromObject(target.object), rect = { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z };

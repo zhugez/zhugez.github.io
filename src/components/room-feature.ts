@@ -69,7 +69,7 @@ export type RoomContext = {
    * records: the records claimed on the mainland, each with its song (rpg/content.ts). The play feature sets it when it loads and after each quest action, and the deck reads it; the embedded studio never sets it.
    */
   readonly shared: PulseInput & {
-    action?: ActionPose; startMainland?: boolean; weapon?: Weapon;
+    action?: ActionPose; startMainland?: boolean; startStudio?: boolean; weapon?: Weapon;
     graphics?: 'auto' | 'detail' | 'eco';
     smooth?: boolean; lean?: boolean; sceneryLean?: boolean; shadowsDirty?: boolean;
     walkPhase?: number;

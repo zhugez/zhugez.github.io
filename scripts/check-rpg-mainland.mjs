@@ -99,7 +99,7 @@ assert.equal(mainland.world.chunks.size, 9, 'The resident window is loaded');
 assert.equal(mainland.view.attached.size, 9, 'The whole window is drawn before the first frame on the far side');
 assert.deepEqual(studioVisible(), [false, false, false, false, true, true, true], 'The studio, its island and its lamps are out of sight; the character, the sky light and the key light are not');
 assert.ok(scene.fog === mainland.view.fog && mainland.view.group.parent === scene, 'The mainland and its fog are in the scene');
-const MAINLAND = ['Arrival bench', 'Gallery', 'Gallery bench', 'Lighthouse', 'Lighthouse bench', 'Signpost · Island', 'Workshop', 'Workshop bench'];
+const MAINLAND = ['Arrival bench', 'Gallery', 'Gallery bench', 'Lighthouse', 'Lighthouse bench', 'Signpost · Studio Garden', 'Workshop', 'Workshop bench'];
 assert.deepEqual(labels(), MAINLAND, 'The mainland has its sign, three landmarks and four benches as targets');
 assert.ok(state.targets.every((target) => target.mainland && target.at && target.object.visible === false), 'Each is a mainland target with a spot to stand on and pick bounds that are never drawn');
 assert.equal(mainland.cross(), true);
@@ -182,7 +182,7 @@ for (const target of state.targets) {
 }
 
 // The return sign: a round trip, with the targets of the mainland gone
-assert.equal(use('Signpost · Island'), 'Back on the island.');
+assert.equal(use('Signpost · Studio Garden'), 'Back in the Studio garden.');
 assert.deepEqual([mainland.active, nav.away, nav.x, nav.z], [false, false, ...SIGN_SPOT], 'The return sign crosses back to the island, next to its sign');
 assert.deepEqual([labels(), studioVisible(), scene.fog, mainland.view.group.parent], [[], everything, null, null], 'Back on the island the mainland targets, its fog and its view are gone and the studio is as it was');
 for (let trip = 0; trip < 3; trip++) {
@@ -310,8 +310,10 @@ const imports = (file) => [...readFileSync(new URL(file, dir), 'utf8').matchAll(
 const lazy = ['feature-rpg.ts', ...files.filter((file) => file.startsWith('rpg/'))];
 for (const file of files.filter((name) => !lazy.includes(name))) {
   const reached = imports(file).filter((path) => /(^|\/)rpg\/|feature-rpg|world-view|mainland/.test(path));
-  assert.deepEqual(reached, file === 'room.ts' ? ['./feature-rpg'] : [], `${file} imports nothing of the RPG`);
+  assert.deepEqual(reached, file === 'room.ts' ? ['./feature-rpg'] : file === 'GameMenu.svelte' ? ['./rpg/entry-menu'] : [], `${file} keeps the RPG import boundary`);
 }
+const title = readFileSync(new URL('GameMenu.svelte', dir), 'utf8');
+assert.ok(title.indexOf("import('./rpg/entry-menu')") > title.indexOf('function open()'), 'The title reads local progress only when opened');
 const room = readFileSync(new URL('room.ts', dir), 'utf8');
 assert.equal(room.split("import('./feature-rpg')").length, 2, 'room.ts reaches the RPG by one dynamic import');
 assert.ok(imports('feature-rpg.ts').includes('./rpg/mainland.ts'), 'The mainland loads with the RPG, so the embedded preview never fetches it');

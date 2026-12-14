@@ -267,7 +267,7 @@ const census = () => {
 /** One trip: over, along the trail to the three landmarks, a fight with the starter bug, back, a rest in the garden, and out of play mode and in again. What was counted on the way. */
 async function trip() {
   const seen = { models: 0, requests: requests.length };
-  assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+  assert.match(find('Signpost · Lantern Quarter').use(), /^You reached the Lantern Quarter/);
   frames(3);
   seen.arrival = census();
   for (const place of ['Gallery', 'Lighthouse', 'Workshop']) {
@@ -295,7 +295,7 @@ async function trip() {
   }
   frames(20);
   assert.equal(bugs(), 0, 'A few swings clear the bug');
-  walkTo('Signpost · Island');
+  walkTo('Signpost · Studio Garden');
   until(() => !nav.away, 4000, 'The walk to the sign crosses back');
   frames(3);
   seen.island = census();
@@ -361,11 +361,11 @@ const island = display(60, true);
 assert.deepEqual([island.drawn, island.ticks], [120, 0], 'On the island every frame of the display is drawn, and the fight ticks nothing');
 /** The same walk from the head of the trail, on a display of its own. */
 function walk(hz, pace, ticks) {
-  assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+  assert.match(find('Signpost · Lantern Quarter').use(), /^You reached the Lantern Quarter/);
   // The first frame of a crossing runs no tick. Then the time begins.
   frames(2);
   const from = [nav.x, nav.z], run = display(hz, pace, ticks);
-  find('Signpost · Island').use();
+  find('Signpost · Studio Garden').use();
   frames(2);
   return { ...run, walked: Math.hypot(run.at[0] - from[0], run.at[1] - from[1]) };
 }
@@ -383,7 +383,7 @@ assert.deepEqual(unpaced.at, paced.at, 'The pacing is no part of the simulation:
 // Leaving play mode on the mainland, next to a mascot who has her model, lets go of all of it as the crossing back does
 /** Over, and to the gallery, where Encore gets her model. */
 async function toGallery() {
-  assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+  assert.match(find('Signpost · Lantern Quarter').use(), /^You reached the Lantern Quarter/);
   walkTo('Gallery');
   until(() => !nav.routing, 4000, 'The walk to the gallery ends');
   ctx.hideCard();

@@ -132,9 +132,9 @@ export function createMainland(ctx: Context, opts: Options) {
   const forge = ctx.links.find(([, href]) => /shadowforge/i.test(href)), mail = ctx.links.find(([, href]) => href.startsWith('mailto:'));
   const target = (id: string, label: string, stand: Point, rest: Omit<FeatureTarget, 'object' | 'label' | 'mainland' | 'at'>): FeatureTarget => ({ object: view.marks[id], label, mainland: true, at: place(stand), ...rest });
   const targets: FeatureTarget[] = [
-    target('arrival', 'Signpost · Island', landmark('arrival').interact, {
+    target('arrival', 'Signpost · Studio Garden', landmark('arrival').interact, {
       action: () => 'Cross back to the island',
-      use: () => { leave(); return 'Back on the island.'; },
+      use: () => { leave(); return 'Back in the Studio garden.'; },
     }),
     ...LANDMARKS.map(({ id, bench }) => target(id + ':bench', NAME[id] + ' bench', bench, { action: () => 'Rest on the bench', gesture: () => 'stretch', use: () => opts.rest(id) })),
     target('gallery', 'Gallery', landmark('gallery').interact, {

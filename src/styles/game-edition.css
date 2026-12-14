@@ -1,0 +1,101 @@
+/* The same card, brass rule and slate palette frame the menu and the playable world. */
+.world-console{
+  --world-ink:#fff3dd;--world-quiet:#c9c0b6;--world-brass:#edc58b;--world-card:#171c2b;--world-line:#a77c4d7a;
+  position:fixed;inset:0;margin:auto;padding:0;width:min(960px,calc(100% - 34px));max-width:none;
+  max-height:calc(100dvh - 34px);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--world-line);border-radius:10px;color:var(--world-ink);background:#101521;
+  box-shadow:0 18px 85px #070b15c4;cursor:auto;
+  font-family:'Hanken Grotesk',sans-serif;
+}
+.world-console[open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(345px,.79fr);}
+.world-console::backdrop{background:#050813c9;}
+.world-console-photo{position:relative;min-height:100%;overflow:hidden;background:#282c45;}
+.world-console-photo picture,.world-console-photo img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;object-position:52% center;}
+.world-console-photo::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,#080e19ec 0%,transparent 34%),linear-gradient(90deg,transparent 86%,#10152180);}
+.world-caption{position:absolute;z-index:1;bottom:22px;left:clamp(15px,4vw,32px);right:18px;color:#ffe8bf;
+  display:flex;align-items:center;gap:9px;font:600 .63rem/1.4 'JetBrains Mono',monospace;letter-spacing:.12em;}
+.world-caption span{font-size:.92rem}.world-caption i{height:1px;max-width:90px;flex:1;background:#ffe3b182;}
+.world-console-body{position:relative;padding:40px 35px 27px;background:radial-gradient(ellipse at 0 0,#283347 0%,transparent 60%),#141925;}
+.world-eyebrow,.world-footer{margin:0;color:var(--world-brass);font:500 .61rem/1.5 'JetBrains Mono',monospace;letter-spacing:.12em;}
+.world-eyebrow span,.world-footer span{margin-right:4px}
+.world-console h2{margin:13px 0 5px;color:var(--world-ink);font:500 clamp(2.2rem,5.5vw,4rem)/.89 Georgia,serif;letter-spacing:-.068em;}
+.world-console h2 em{font-weight:400;color:var(--world-brass);}
+.world-line{margin:17px 0 22px;max-width:29ch;color:var(--world-quiet);font-size:.88rem;line-height:1.45;}
+.world-close{position:absolute;right:13px;top:12px;width:44px;height:44px;border:1px solid var(--world-line);border-radius:6px;background:#172030;color:var(--world-ink);font-size:1.5rem;line-height:1;}
+.world-destinations{display:grid;gap:7px}
+.world-entry{display:grid;grid-template-columns:2.3ch minmax(0,1fr) 1em;align-items:center;text-align:left;gap:12px;width:100%;min-height:56px;
+  padding:8px 12px;border:1px solid var(--world-line);border-radius:5px;color:#fff1dc;background:#1b2435;font:inherit;}
+.world-entry b,.world-entry small{display:block;line-height:1.22}
+.world-entry b{font-size:.99rem}.world-entry small{color:#d1c4b4;margin-top:4px;font-size:.74rem}
+.world-entry .world-num,.world-entry>span:last-child{color:#edc58b;font:500 .72rem 'JetBrains Mono',monospace;}
+.world-primary{background:#edc58b;color:#202131;border-color:#ffe2b1;}
+.world-primary .world-num,.world-primary>span:last-child,.world-primary small{color:#453d42;}
+.world-entry:not(.world-primary):hover{background:#324058;}
+.world-primary:hover{background:#ffdda6;}
+.world-console :is(button,summary,select,input){cursor:pointer;}
+.world-console :is(button,summary,select,input):focus-visible{outline:2px solid #fff1cb;outline-offset:3px;}
+.world-settings{margin-top:12px;border-block:1px solid var(--world-line);}
+.world-settings summary{display:flex;justify-content:space-between;align-items:center;min-height:44px;list-style:none;color:#efdfca;font-weight:650;font-size:.83rem;}
+.world-settings summary::-webkit-details-marker{display:none}
+.world-settings[open] summary span{transform:rotate(45deg);}
+.world-settings-inner{padding:0 0 10px;display:grid;gap:4px}
+.world-settings-inner label{display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:.82rem;color:var(--world-quiet);}
+.world-settings select{min-height:44px;background:#262c38;border:1px solid var(--world-line);border-radius:5px;padding:0 11px;color:var(--world-ink);font:inherit;}
+.world-settings input{width:22px;height:22px;accent-color:#edc58b;margin-right:9px;}
+.world-footer{margin-top:12px;color:#d4c6af;letter-spacing:.025em}
+@media(max-width:700px){
+  .world-console{width:calc(100% - 22px);max-height:calc(100dvh - 22px);}
+  .world-console[open]{grid-template-columns:1fr;grid-template-rows:auto auto;}
+  .world-console-photo{min-height:clamp(96px,22dvh,185px);}
+  .world-console-photo picture,.world-console-photo img{object-position:52% 46%;}
+  .world-caption{bottom:11px;}
+  .world-console-body{padding:19px 17px 16px;}
+  .world-console h2{font-size:clamp(2.3rem,11vw,3.4rem);margin-top:9px;}
+  .world-line{margin:10px 0 13px;max-width:32ch;}
+}
+@media(max-height:550px) and (min-width:701px){
+  .world-console-body{padding-block:22px;}
+  .world-line{margin:9px 0 12px;}
+}
+
+/* In-world chrome is common to the indoor and outdoor parts of the same game. */
+.room-stage{
+  --hud-rim:#b8976579;--hud-accent:#f1c78c;--hud-depth:0 5px 18px #0b102457;
+  --hud-sheen:linear-gradient(155deg,#f7e1b913,transparent 58%);
+}
+.room-stage[data-theme=light]{--hud-rim:#9b765780;--hud-accent:#774919;}
+.world-scene-brand{position:absolute;z-index:3;top:max(20px,env(safe-area-inset-top));left:50%;translate:-50% 0;
+  pointer-events:none;display:flex;align-items:center;gap:7px;padding:5px 10px;border-block:1px solid var(--hud-rim);
+  background:#151b2ce8;color:#fae7bf;border-radius:3px;font:500 .57rem/1.4 'JetBrains Mono',monospace;letter-spacing:.105em;white-space:nowrap;}
+.world-scene-brand span{color:#edc58b;}
+.world-scene-brand i::after{content:'STUDIO 808';font-style:normal;color:#cbb999;}
+.room-stage[data-world-place=quarter] .world-scene-brand i::after{content:'LANTERN QUARTER';}
+.world-scene-brand i{border-left:1px solid #c49a637c;padding-left:7px;}
+.room-stage .room-journal{border-radius:8px 8px 5px 5px;border-top:2px solid var(--hud-accent);}
+.room-stage .room-journal h2{font:500 1.55rem/1 Georgia,serif;}
+.room-stage .room-journal h3{padding-top:10px;margin-top:4px;color:var(--hud-text);}
+.room-stage .room-journal .room-open-pack{border:1px solid var(--hud-rim);border-radius:5px;}
+.room-stage .room-journal .wardrobe-choices button{border-radius:5px;border:1px solid var(--hud-line);}
+.room-stage .room-rpg-actions button[data-key]{border-radius:12px 12px 9px 9px;background:radial-gradient(ellipse at bottom,#3b455b,#151d2e 83%);}
+.room-stage .room-rpg-actions button[data-key][aria-disabled=true]{background:linear-gradient(to top,#151b2beb var(--wait),#354363f2 var(--wait));}
+.room-stage .room-rpg-actions button[data-key="R"]:not([aria-disabled=true]){background:radial-gradient(ellipse at bottom,#854b30,#3e2431 75%);}
+.room-stage .room-rpg-actions button[data-link=yes]{box-shadow:0 0 0 2px #fff0c7,inset 0 0 0 3px #26283a;}
+.room-stage .room-rpg-actions button[data-key]::before{background:#f9e1b7;border-radius:4px;color:#30251d;}
+.room-stage .room-rpg-fight{border-radius:8px;border-left:2px solid var(--hud-accent);}
+.room-stage .room-rpg-fight .rpg-quality{justify-self:center;}
+@media(max-width:850px){.world-scene-brand{display:none;}}
+@media(max-width:500px){.room-stage .room-rpg-actions button[data-key]{border-radius:9px 9px 6px 6px;}}
+@media(forced-colors:active){
+  .world-entry,.world-close{border:1px solid ButtonText;}
+  .world-primary,.room-stage .room-rpg-actions button[data-link=yes]{outline:2px solid Highlight;}
+}
+html:has(.world-console[open]){overflow:hidden;}
+.room-stage .room-journal:not([data-backpack]){width:min(26rem,100%);gap:10px;}
+.room-journal-record,.room-journal-sheet{display:grid;gap:7px;}
+.room-journal-record{background:var(--hud-hover);border:1px solid var(--hud-line);padding:10px;border-radius:5px;}
+.world-journal-eyebrow{font:500 .63rem/1.35 'JetBrains Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--hud-text);}
+.room-stage .room-journal .room-journal-sheet h3{margin:0;padding-top:8px;}
+@media(max-width:560px){
+  .room-stage .room-journal:not([data-backpack]){position:fixed;top:auto;bottom:max(8px,env(safe-area-inset-bottom));width:auto;max-height:70dvh;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));}
+  .room-stage:has(.room-journal:not([hidden])) :is(.room-stick,.room-rpg-actions,.room-prompt){visibility:hidden;}
+}

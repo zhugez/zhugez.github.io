@@ -208,9 +208,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   stage.tabIndex = -1;
   stage.setAttribute('role', 'dialog');
   stage.setAttribute('aria-modal', 'true');
-  stage.setAttribute('aria-label', 'Studio explorer');
+  stage.setAttribute('aria-label', 'Zhuge World');
   stage.innerHTML = `
-    <div class="room-hud" role="group" aria-label="Explorer controls">
+    <div class="world-scene-brand" aria-hidden="true"><span>◈</span> ZHUGE WORLD <i></i></div>
+    <div class="room-hud" role="group" aria-label="Game controls">
       <div class="room-nav">
         <label class="room-goto"><span class="sr-only">Destination</span><select><option value="" disabled selected>Go to…</option></select></label>
         <div class="room-route"><p role="status"></p><button type="button" data-stop-route hidden>Stop<span class="sr-only"> walking</span></button></div>
@@ -423,7 +424,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     deck: () => shared.vinylTour?.state() ?? 'occupied',
     cue: () => shared.vinylTour?.cue() ?? false,
     play: () => shared.vinylTour?.play() ?? false,
-    mainland: () => targets.some((target) => target.label === 'Signpost · Mainland' && here(target)),
+    mainland: () => targets.some((target) => target.label === 'Signpost · Lantern Quarter' && here(target)),
   }, () => { help.open = false; });
   function updateVinylGuide() {
     vinylGuide.update(exploring && !!shared.vinylTour && !nav.away && !overview && !activity && !rpg.modal());
@@ -1330,6 +1331,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     start();
   }
 
+  let fromGameTitle = false;
   function enterExplore() {
     if (!loaded || exploring || !nav.ready || recovery.isConnected) return;
     exploring = true;
@@ -1339,6 +1341,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     finishEntrance();
     restoreFocus = document.activeElement as HTMLElement | null;
     syncStageTheme();
+    stage.dataset.gameEdition = fromGameTitle ? 'world' : 'walk';
+    stage.dataset.worldPlace = 'studio';
+    stage.querySelector<HTMLButtonElement>('[data-exit]')!.textContent = fromGameTitle ? 'Menu' : 'Exit';
     document.body.append(stage);
     stage.prepend(canvas, tip);
     inertState = [...document.body.children].filter((el): el is HTMLElement => el !== stage && el instanceof HTMLElement).map((el) => [el, el.inert]);
@@ -1375,7 +1380,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exploring = false;
     vinylGuide.close(false);
     updateVinylGuide();
-    shared.startMainland = false;
+    shared.startMainland = shared.startStudio = false;
     rpg.exit();
     window.removeEventListener('keydown', onPlayKey, true);
     window.removeEventListener('keyup', onPlayKey, true);
@@ -1407,6 +1412,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     focus(null);
     resize();
     (recovery.isConnected ? restartButton : restoreFocus?.isConnected ? restoreFocus : enter).focus({ preventScroll: true });
+    if (fromGameTitle && !recovery.isConnected) {
+      fromGameTitle = false;
+      window.dispatchEvent(new Event('zhugezgametitle'));
+    } else fromGameTitle = false;
   }
 
   const onPlayKey = (event: KeyboardEvent) => {
@@ -1515,11 +1524,21 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   stage.addEventListener('wheel', onWheel, { passive: false });
   goto.addEventListener('change', onGoto);
   play.onclick = () => {
-    shared.startMainland = true;
+    const mode = play.dataset.gameEntry;
+    delete play.dataset.gameEntry;
+    fromGameTitle = !!mode;
+    shared.startMainland = mode !== 'continue';
     enterExplore();
   };
   tour.onclick = () => { enterExplore(); houseView('roof'); };
-  enter.addEventListener('click', enterExplore);
+  const onWalkEntry = () => {
+    const mode = enter.dataset.gameEntry;
+    delete enter.dataset.gameEntry;
+    fromGameTitle = mode === 'studio';
+    shared.startStudio = fromGameTitle;
+    enterExplore();
+  };
+  enter.addEventListener('click', onWalkEntry);
 
   function showTip(text: string, clientX: number, clientY: number) {
     if (tip.textContent !== text) tip.textContent = text;
@@ -2252,6 +2271,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           rooms.hidden = rooms.disabled = !!surface;
           for (const option of goto.options) if (option.value && option.parentElement === goto) option.hidden = option.disabled = !here(targets[Number(option.value)]);
           host.dataset.roomZone = surface ? 'mainland' : 'island';
+          stage.dataset.worldPlace = surface ? 'quarter' : 'studio';
           zoomBy(1);
           return true;
         },
@@ -2562,7 +2582,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       stage.removeEventListener('click', onStageClick);
       goto.removeEventListener('change', onGoto);
       stage.removeEventListener('wheel', onWheel);
-      enter.removeEventListener('click', enterExplore);
+      enter.removeEventListener('click', onWalkEntry);
       rpg.dispose();
       features.forEach((feature) => feature.dispose?.());
       features = [];

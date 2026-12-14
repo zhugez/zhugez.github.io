@@ -2,9 +2,12 @@ import { ARTWORKS } from './artworks';
 import { backdropFrames } from './backdrop-frames';
 import type { VinylState } from './room-feature';
 
-type StudioEntry = 'explore' | 'walk' | 'play';
+import type { GameEntry } from './game-entry';
+type StudioEntry = 'explore' | 'walk' | 'play' | GameEntry;
 type StudioStatus = 'waiting' | 'loading' | 'ready' | 'error';
-const ENTRY_CONTROL = { walk: '.room-enter', play: '.mainland-play' } as const;
+const ENTRY_CONTROL = { walk: '.room-enter', play: '.mainland-play',
+  start: '.mainland-play', continue: '.mainland-play', training: '.mainland-play', studio: '.room-enter',
+} as const;
 
 export const GEAR = [
   { ic: '🖱️', name: 'ATK Blazing Sky X1 Ultimate', desc: 'Wireless mouse · PAW3950 8K', variation: 'X1 Ultimate · White', img: '', url: 'https://shopee.vn/-S%E1%BA%B4N-GIAO-Chu%E1%BB%99t-kh%C3%B4ng-d%C3%A2y-ATK-Blazing-Sky-X1-Ultra-X1-Promax-X1-Pro-X1-SE-PAW3950-8K-(T%E1%BA%B7ng-k%C3%A8m-dongle-8K)-i.113486214.27651954149' },
@@ -246,9 +249,9 @@ export class ProfileRuntime {
       { id: 'go-about', label: 'Go to · About', hint: 'section', icon: '§', run: () => go('sec-about') },
       { id: 'go-socials', label: 'Go to · Socials', hint: 'section', icon: '§', run: () => go('sec-socials') },
       { id: 'go-tech', label: 'Go to · Zhuge in Tech', hint: 'section', icon: '§', run: () => go('sec-tech') },
-      { id: 'play-rpg', label: 'Play RPG · Mainland', hint: 'combat', icon: '✦', run: () => {
+      { id: 'play-rpg', label: 'Play Zhuge World', hint: 'game menu', icon: '✦', run: () => {
         this._closePalette();
-        this.openStudio('play');
+        window.dispatchEvent(new Event('zhugezgametitle'));
       } },
       { id: 'go-music', label: 'Go to · Studio', hint: 'section', icon: '§', run: () => go('sec-music') },
       { id: 'go-works', label: 'Go to · Artworks', hint: 'section', icon: '§', run: () => go('sec-works') },
@@ -397,7 +400,10 @@ export class ProfileRuntime {
     if (button) {
       // The room restores focus to the active element on exit. Prefer the hero
       // link, or the room's own button when a temporary Start button disappears.
-      const origin = event?.currentTarget && event.currentTarget instanceof HTMLAnchorElement ? event.currentTarget : button;
+      const fromTitle = mode !== 'walk' && mode !== 'play' && mode !== 'explore';
+      if (fromTitle) button.dataset.gameEntry = mode;
+      const origin = fromTitle ? document.querySelector?.<HTMLElement>('.after-rpg-link') ?? button
+        : event?.currentTarget && event.currentTarget instanceof HTMLAnchorElement ? event.currentTarget : button;
       origin.focus({ preventScroll: true });
       button.click();
       return;

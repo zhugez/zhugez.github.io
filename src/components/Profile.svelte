@@ -2,6 +2,9 @@
   import { onMount, untrack } from 'svelte';
   import Rise from './Rise.svelte';
   import Boot from './Boot.svelte';
+  import GameMenu from './GameMenu.svelte';
+  import '../styles/game-edition.css';
+  import type { GameEntry } from './game-entry';
   import '../styles/after-hours.css';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
@@ -11,6 +14,17 @@
   let props: ProfileProps = $props();
   const state = $state(createProfileState());
   const runtime = new ProfileRuntime(state, () => props);
+  let titleMenu: ReturnType<typeof GameMenu>;
+  let gameLink: HTMLAnchorElement;
+  function openGame(event?: MouseEvent) {
+    if (event?.metaKey || event?.ctrlKey || event?.altKey || event?.shiftKey) return;
+    event?.preventDefault();
+    titleMenu?.open();
+  }
+  function launchGame(entry: GameEntry) {
+    gameLink?.focus({ preventScroll: true });
+    runtime.openStudio(entry);
+  }
   function turnPage(delta: number) {
     if (state.modalIndex !== null) state.modalIndex = (state.modalIndex + delta + ARTWORKS.length) % ARTWORKS.length;
   }
@@ -25,7 +39,12 @@
   const themeButton = (selected: boolean) => "font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600;cursor:pointer;border-radius:10px;padding:8px 0;flex:1;transition:.15s;" +
     (selected ? 'border:1px solid var(--accent);background:var(--accent-soft);color:var(--t1)' : 'border:1px solid var(--bd);background:transparent;color:var(--t2)');
   $effect(() => runtime._applyTheme(runtime._page));
-  onMount(() => { runtime.mount(); return () => runtime.dispose(); });
+  onMount(() => {
+    runtime.mount();
+    const fromRoom = () => openGame();
+    window.addEventListener('zhugezgametitle', fromRoom);
+    return () => { window.removeEventListener('zhugezgametitle', fromRoom); runtime.dispose(); };
+  });
 </script>
 
 <svelte:window onkeydown={(event) => {
@@ -44,6 +63,7 @@
 
 <div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page after-hours">
         {#if state.boot}<Boot {state} skip={runtime.reveal} />{/if}
+        <GameMenu bind:this={titleMenu} launch={launchGame} ready={state.studioStatus === 'ready'} />
         <a class="skip-link" href="#content">Skip to content</a>
         <p class="copy-status" role="status">{state.copyStatus}</p>
 
@@ -80,7 +100,7 @@
           <div class="hero-actions" role="group" aria-label="Explore Studio 808">
             <a class="hero-primary" href="#sec-music" data-studio-entry="walk" onclick={(event) => runtime.openStudio('walk', event)}>Enter 3D Studio {@render outwardArrow()}</a>
             <a class="hero-secondary after-gallery-link" href="#sec-works">Browse artworks <span aria-hidden="true">↓</span></a>
-            <a class="hero-secondary after-rpg-link" href="#sec-music" data-studio-entry="play" onclick={(event) => runtime.openStudio('play', event)}>Play RPG</a>
+            <a class="hero-secondary after-rpg-link" href="#sec-music" bind:this={gameLink} aria-haspopup="dialog" onclick={openGame}>Play Zhuge World {@render outwardArrow()}</a>
           </div>
           {#if state.mounted}<button class="hero-intro" type="button" onclick={runtime.playIntro}><span aria-hidden="true">♪</span> Play intro</button>{/if}
           </div>
@@ -145,10 +165,10 @@
             {#if state.studioEntry}
               <div class="studio-entry">
                 {#if state.studioEntryReady}
-                  <button type="button" class="studio-load" onclick={() => runtime.openStudio(state.studioEntry ?? 'explore')}>{state.studioEntry === 'play' ? 'Start RPG' : 'Start walking'}</button>
-                  <span class="sr-only" role="status">{state.studioEntry === 'play' ? 'The RPG is ready.' : 'Walking mode is ready.'}</span>
+                  <button type="button" class="studio-load" onclick={() => runtime.openStudio(state.studioEntry ?? 'explore')}>{state.studioEntry === 'play' ? 'Start RPG' : state.studioEntry === 'walk' ? 'Start walking' : 'Enter game'}</button>
+                  <span class="sr-only" role="status">{state.studioEntry === 'walk' ? 'Walking mode is ready.' : 'The game is ready.'}</span>
                 {:else}
-                  <span role="status">{state.studioEntry === 'play' ? 'Getting the RPG ready…' : 'Getting walking mode ready…'}</span>
+                  <span role="status">{state.studioEntry === 'walk' ? 'Getting walking mode ready…' : 'Getting the game ready…'}</span>
                 {/if}
                 <button type="button" class="studio-entry-cancel" onclick={runtime.cancelStudioEntry}>Cancel</button>
               </div>

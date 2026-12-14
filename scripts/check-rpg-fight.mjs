@@ -143,7 +143,7 @@ feature = rpgFeature(ctx);
 const hud = byClass('room-rpg-fight'), hp = () => byClass('room-rpg-hp').children[0].textContent, incoming = byClass('room-rpg-incoming'), said = byClass('room-rpg-say');
 const actions = byClass('room-rpg-actions'), [attackButton, dodgeButton, guardButton] = actions.children, hits = byClass('room-rpg-hits');
 const journal = byClass('room-journal'), journalButton = stage.all().find((node) => 'journal' in node.dataset);
-assert.deepEqual(helpKeys.children.map((row) => row.text), ['Combo J on the mainland', 'Dodge K on the mainland', 'Makgi · Block L on the mainland'], 'The help lists attack, dodge, and block');
+assert.deepEqual(helpKeys.children.map((row) => row.text), ['Combo J in the Lantern Quarter', 'Dodge K in the Lantern Quarter', 'Makgi · Block L in the Lantern Quarter'], 'The help lists attack, dodge, and block');
 assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Combo', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
 assert.ok(said.role === 'status' && !hits.contains(said) && hits['aria-hidden'] === 'true' && hits.children.length === 8, 'Only the news is a live region: the −1 labels are a pool for the eye, outside it');
 // Every write to the live region is counted: a reader hears each one.
@@ -362,7 +362,7 @@ assert.ok(!journal.hidden && journal.contains(page.active) && page.active.text =
   assert.equal(feature.modal(), true, 'The open journal lies over the play');
   use(find('Arrival bench'));
   walkTo('Arrival bench');
-  walkTo('Signpost · Island');
+  walkTo('Signpost · Studio Garden');
   frames(5);
   assert.deepEqual([disk.writes, log.cards.length, log.arrives, nav.routing, nav.away, card.classList.contains('on')], [...before, true, false], 'No rest and no crossing behind the journal');
 }
@@ -401,9 +401,9 @@ for (let i = 0; i < 4; i++) { feature.key('KeyJ', false, false); frames(15); }
 assert.deepEqual([save().xp, disk.writes, said.textContent, announced, hp(), bugs()], [40, 1, 'Clearing cleared · Level 2 · max HP 7', 1, 'HP 6/7', 0], 'Nothing pays twice, and the live region is written once: the level is announced one time; it raises the most HP, not the HP of now; the bug is gone');
 
 // A crossing within a visit keeps the HP. A new visit begins with all of it at the saved bench, and that is no rest: nothing is written and the clearing stays cleared
-walkTo('Signpost · Island');
+walkTo('Signpost · Studio Garden');
 until(() => !nav.away, 3000, 'The walk to the sign crosses back');
-assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+assert.match(find('Signpost · Lantern Quarter').use(), /^You reached the Lantern Quarter/);
 frame();
 assert.deepEqual([nav.away, hp()], [true, 'HP 6/7'], 'Crossing back and over again keeps the HP');
 feature.exit();
@@ -461,13 +461,13 @@ const waypoint = [nav.x + way[0] * 2 * DODGE_STEP, nav.z + way[1] * 2 * DODGE_ST
 surface.path = () => ({ route: [waypoint] });
 assert.equal(nav.routeToPoint(...waypoint), true);
 surface.path = path;
-routeTarget = find('Signpost · Island');
+routeTarget = find('Signpost · Studio Garden');
 feature.key('KeyK', false, false);
 frame();
 assert.ok(nav.away && nav.routing && Math.abs(off(waypoint) - DODGE_STEP) < 1e-9, 'The dodge begins along the route');
 // Three ticks: onto the waypoint, the arrival that crosses back, and one that must not run with the dodge still under way
 frame(3 * TICK);
-assert.deepEqual([nav.away, off(SIGN_SPOT), log.cards.at(-1)], [false, 0, 'Signpost · Island: Back on the island.'], 'The sign is used in the tick that ends the route, and the character stands by the island sign');
+assert.deepEqual([nav.away, off(SIGN_SPOT), log.cards.at(-1)], [false, 0, 'Signpost · Studio Garden: Back in the Studio garden.'], 'The sign is used in the tick that ends the route, and the character stands by the island sign');
 
 // On the island the fight is gone, and an open journal pauses the island walk too
 frame();
@@ -604,7 +604,7 @@ page.active = stage;
 feature = rpgFeature(ctx);
 feature.enter();
 assert.ok(!nav.away && off(BENCH_REST) < 1e-9, 'The visit resumes at the garden bench');
-assert.match(find('Signpost · Mainland').use(), /^You are on the mainland/);
+assert.match(find('Signpost · Lantern Quarter').use(), /^You reached the Lantern Quarter/);
 frame();
 log.cards.length = 0;
 approach();

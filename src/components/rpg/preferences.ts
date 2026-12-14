@@ -1,5 +1,5 @@
-export type GraphicsMode = 'auto' | 'detail' | 'eco';
-export type PlayPreferences = { graphics: GraphicsMode; sound: boolean };
+export type { GameGraphics as GraphicsMode, GamePreferences as PlayPreferences } from '../game-entry.ts';
+import type { GameGraphics as GraphicsMode, GamePreferences as PlayPreferences } from '../game-entry.ts';
 
 export const PREFERENCES_KEY = 'zhugez.rpg.preferences.v1';
 
