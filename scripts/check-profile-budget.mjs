@@ -52,6 +52,7 @@ assert.equal(callbacks.size, 0);
 const asset = (file) => readFileSync(new URL('../public/' + file, import.meta.url));
 const studio = asset('models/studio-room.glb');
 assert.ok(studio.length < 5_650_000, 'The essential room model should stay below 5.65 MB');
+assert.ok(asset('media/studio-preview.webp').length < 45_000, 'The optional still should remain lightweight');
 assert.ok(asset('media/konichiwa.mp3').length < 42_000, 'The greeting should not download the unused tail');
 const records = asset('models/adele-30.glb');
 assert.ok(records.length < 850_000, 'The interactive record set should stay below 850 kB');

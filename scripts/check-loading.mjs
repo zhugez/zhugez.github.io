@@ -27,21 +27,27 @@ const until = async (check, seconds, message) => {
   assert.fail(message);
 };
 
-// The product has no test switch. This proxy stands between the browser and the page: it can hold or fail the largest model,
-// and it can serve the document with no script.
-let studio = 'pass', release = () => {};
+// The product has no test switch. The proxy holds or fails the largest model and can emulate SSR and Data Saver.
+let studio = 'pass', release = () => {}, requests = [];
 const proxy = http.createServer((request, response) => {
-  const bare = request.url.includes('noscript');
+  requests.push(request.url);
+  const bare = request.url.includes('noscript'), saver = request.url.includes('savedata');
+  const alterHtml = bare || saver;
   const forward = () => {
-    const upstream = http.request({ host: target.hostname, port: target.port, path: request.url, method: request.method, headers: { ...request.headers, ...(bare && { 'accept-encoding': 'identity' }) } }, async answer => {
-      if (!bare) {
-        const headers = { ...answer.headers };
+    if (response.destroyed) return;
+    const upstream = http.request({ host: target.hostname, port: target.port, path: request.url, method: request.method, headers: {
+      ...request.headers, ...(alterHtml && { 'accept-encoding': 'identity' })
+    } }, async answer => {
+      if (!alterHtml) {
+        const headers = { ...answer.headers, 'cache-control': 'no-store' };
         if (studio === 'unknown' && request.url.includes('/models/')) delete headers['content-length'];
         response.writeHead(answer.statusCode, headers); answer.pipe(response); return;
       }
       let html = '';
       for await (const chunk of answer.setEncoding('utf8')) html += chunk;
-      response.writeHead(200, { 'content-type': 'text/html' }).end(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+      if (bare) html = html.replace(/<script[\s\S]*?<\/script>/g, '');
+      if (saver) html = html.replace('<head>', '<head><script>Object.defineProperty(navigator, "connection", { value: { saveData: true } });</script>');
+      response.writeHead(answer.statusCode, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(html);
     });
     upstream.on('error', () => response.destroy());
     request.pipe(upstream);
@@ -52,93 +58,105 @@ const proxy = http.createServer((request, response) => {
 });
 await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${proxy.address().port}${target.pathname}`;
-const open = async (mode, address = url) => { studio = mode; await run('open', address); };
-const shown = `(()=>{const hero=document.querySelector('.hero');return !document.querySelector('.boot')&&!hero.inert&&!hero.querySelector('.intro')})()`;
+const open = async (mode, address = url) => { studio = mode; requests = []; release = () => {}; await run('open', address); };
+const shown = `(()=>{
+  const hero=document.querySelector('.hero'), main=document.querySelector('main');
+  const style=getComputedStyle(hero.querySelector('h1'));
+  return !document.querySelector('.boot,[inert]') && !hero.inert && !main.inert && style.visibility==='visible' && style.opacity==='1';
+})()`;
+const ready = `document.querySelector('.room').dataset.roomState==='ready' && !document.querySelector('.studio-placeholder')`;
+const loading = `document.querySelector('.studio-placeholder')?.dataset.state==='loading'`;
+const requested = fragment => requests.some(path => path.includes(fragment));
+const waitForModel = () => until(() => requested('/models/studio-room.glb'), 40, 'the studio model was requested');
 
 try {
-  // 1. The loading screen is in the first response: it needs no script to appear.
   const html = await (await fetch(target)).text();
-  assert.match(html, /<div class="boot">[\s\S]*<progress[^>]*aria-label="[^"]+"[\s\S]*role="status"/, 'the first response holds the loading screen, a named progress element and a status text');
+  assert.doesNotMatch(html, /class="boot"|bootBail/, 'no blocking overlay or watchdog is sent in the first response');
+  assert.match(html, /<h1 class="hero-word">Zhuge[\s\S]*?Play RPG[\s\S]*?Studio floor plan/, 'portfolio, entry links and plan are in the first response');
+  assert.match(html, /<audio[^>]*preload="none"/, 'the greeting is fetched only when chosen');
 
   await run('open');
   await run('set', 'viewport', '1280', '800');
   await run('set', 'media', 'dark');
 
-  // 2. A slow studio: the screen stays, the progress only grows, and the screen goes when the studio is ready.
   await open('hold');
-  await evaluate(`(()=>{
-    const boot=document.querySelector('.boot'),bar=boot.querySelector('progress'),enter=boot.querySelector('.boot-enter');
-    const now=()=>({at:Math.round(performance.now()),value:bar.value,max:bar.max,out:boot.classList.contains('out'),up:boot.isConnected,enter:!enter.hidden,room:document.querySelector('.room').dataset.roomState??''});
-    window.loadLog=[now()];
-    new MutationObserver(()=>window.loadLog.push(now())).observe(boot,{attributes:true,subtree:true,attributeFilter:['value','class']});
-    setTimeout(()=>{window.at7=now()},7000-performance.now());
-    return 1})()`);
-  await until(() => evaluate(`document.querySelector('.hero').inert&&document.querySelector('main').inert&&!document.querySelector('.boot').inert`), 30, 'the app starts, and the page behind the loading screen is inert');
-  const at7 = await until(() => evaluate('window.at7'), 30, 'the loading screen is still up after 7 seconds');
-  assert.ok(at7.at >= 7000 && at7.up && !at7.out, 'a delayed studio keeps the loading screen up after 7 seconds');
-  assert.ok(at7.value < at7.max, 'the progress is below its maximum while the studio loads');
-  assert.equal(at7.enter, false, 'the enter button waits for 8 seconds');
-  assert.equal(await evaluate(`document.querySelector('.boot').getAnimations().length`), 0, 'the script cancels the CSS failsafe');
+  await waitForModel();
+  await until(() => evaluate(loading), 40, 'the delayed studio reports loading in place');
+  assert.equal(await evaluate(shown), true, 'slow 3D never makes the portfolio inert');
+  assert.ok(!requested('/media/konichiwa.mp3'), 'the greeting does not preload or autoplay');
+  assert.ok(!requested('/models/encore.glb'), 'no mascot model underlies the first portfolio paint');
+  await until(() => evaluate(`document.querySelector('.studio-placeholder.has-still .studio-still')?.naturalWidth===720`), 30, 'a lightweight authentic studio still replaces the floor plan while loading');
   if (screenshots) await run('screenshot', screenshots + '/verified-slow-desktop.png');
-  release();
-  await until(() => evaluate(shown), 180, 'the loading screen goes when the studio is ready');
-  const log = await evaluate('window.loadLog');
-  if (screenshots) await run('screenshot', screenshots + '/verified-ready-desktop.png');
-  assert.ok(log.length > 3, 'the progress moves in steps');
-  log.forEach((entry, index) => assert.ok(!index || entry.value >= log[index - 1].value, `the progress never decreases (${log.map(e => e.value).join(' ')})`));
-  const full = log.findIndex(entry => entry.value >= entry.max), out = log.find(entry => entry.out);
-  assert.ok(full > 0 && log.at(-1).value === log.at(-1).max, 'the progress reaches its maximum');
-  assert.equal(log[full].room, 'ready', 'the maximum comes when the studio is ready');
-  assert.ok(out && out.at - log[full].at < 100, 'the maximum shows only together with the reveal');
 
-  // 3. The way in: a button after 8 seconds, for the keyboard, while the studio still loads.
-  await open('hold');
-  const enterAt = await until(() => evaluate(`!document.querySelector('.boot-enter').hidden&&performance.now()`), 60, 'the enter button appears');
-  assert.ok(enterAt >= 8000, 'the enter button appears after 8 seconds');
-  assert.match(await evaluate(`document.querySelector('.boot-enter').textContent`), /studio keeps loading/, 'the button says that the studio keeps loading');
+  // Ordinary interactions must not trigger the sound; the explicit intro does.
   await run('press', 'Tab');
-  assert.equal(await evaluate(`document.activeElement.className`), 'boot-enter', 'Tab moves the focus to the enter button');
   await run('press', 'Enter');
-  await until(() => evaluate(shown), 20, 'the enter button clears the loading screen');
-  assert.equal(await evaluate(`document.querySelector('.room').dataset.roomState+'|'+!!document.querySelector('.room .room-load')`), 'loading|true', 'the studio still loads, with its own status in place');
+  assert.ok(!requested('/media/konichiwa.mp3'), 'keyboard interaction is not treated as consent to play a greeting');
+  await run('click', '.hero-intro');
+  await until(() => requested('/media/konichiwa.mp3'), 30, 'choosing the intro starts a greeting audio request');
+
+  // A route chosen before the room finishes remains available without auto-opening the fullscreen dialog.
+  await run('click', '.hero-actions a:last-child');
+  assert.match(await evaluate(`document.querySelector('.studio-entry').textContent`), /Getting the RPG ready/);
+  assert.equal(await evaluate(`document.activeElement.id`), 'make-title');
   release();
-  await until(() => evaluate(`document.querySelector('.room').dataset.roomState==='ready'`), 180, 'the studio then finishes in place');
+  await until(() => evaluate(ready), 180, 'the room replaces the floor plan in place');
+  await until(() => evaluate(`document.querySelector('.studio-entry .studio-load')?.textContent==='Start RPG'`), 180, 'the selected route is offered after the character loads');
+  assert.equal(await evaluate(`document.querySelector('.room').dataset.roomMode==='play'`), false, 'loading never opens fullscreen later without another click');
+  if (screenshots) await run('screenshot', screenshots + '/verified-ready-desktop.png');
+  await run('click', '.studio-entry .studio-load');
+  await until(() => evaluate(`document.querySelector('.room').dataset.roomMode==='play'`), 40, 'the selected Start button enters the real RPG');
 
-  // Unknown Content-Length must not invent a byte percentage or stall readiness.
   await open('unknown');
-  await evaluate(`(()=>{const boot=document.querySelector('.boot'),bar=boot.querySelector('progress');window.unknownLog=[];new MutationObserver(()=>window.unknownLog.push({value:bar.value,room:document.querySelector('.room').dataset.roomState})).observe(boot,{subtree:true,attributes:true,attributeFilter:['value','class']})})()`);
-  await until(() => evaluate(shown), 180, 'unknown model sizes still finish');
-  const unknown = await evaluate('window.unknownLog');
-  assert.ok(unknown.length > 0, 'unknown-size progress was observed');
-  unknown.forEach((entry, index) => {
-    assert.ok(Number.isFinite(entry.value) && entry.value <= 100 && (!index || entry.value >= unknown[index - 1].value), 'unknown-size progress stays finite, bounded and monotonic');
-    assert.ok(entry.value < 100 || entry.room === 'ready', 'unknown-size progress is full only when ready');
-  });
+  await until(() => evaluate(ready), 180, 'unknown-length model responses still finish');
+  assert.equal(await evaluate(shown), true);
 
-  // 4. A failed studio: the screen clears and the page shows the error state of the studio.
   await open('fail');
-  await until(() => evaluate(shown), 60, 'a failed studio clears the loading screen');
-  assert.equal(await evaluate(`document.querySelector('.room').dataset.roomState`), 'error');
+  await until(() => evaluate(`document.querySelector('.studio-placeholder')?.dataset.state==='error'`), 60, 'failed studio replaces the loading status with an error');
+  assert.equal(await evaluate(shown), true);
+  assert.match(await evaluate(`document.querySelector('.studio-placeholder a').textContent`), /Browse artworks/);
 
-  // 5. Reduced motion: the wordmark stays at home while readiness still gates the reveal.
   await run('set', 'viewport', '390', '844');
   await run('set', 'media', 'dark', 'reduced-motion');
   await open('hold');
-  await until(() => evaluate(`document.querySelector('.hero').inert&&!document.querySelector('.boot-enter').hidden`), 30, 'reduced motion still waits for readiness and offers entry');
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.hero-word')).transform`), 'none', 'reduced motion keeps the wordmark at home');
-  assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth`), true, 'mobile loading has no horizontal overflow');
+  await until(() => evaluate(shown), 20, 'reduced-motion mobile lands directly on the hero');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.hero-word')).transform`), 'none');
+  const bounds = await evaluate(`[...document.querySelectorAll('.hero-actions a')].map(a=>{const r=a.getBoundingClientRect();return [r.top,r.bottom,r.left,r.right,r.height,innerWidth,innerHeight]})`);
+  assert.equal(bounds.length, 3);
+  for (const [top, bottom, left, right, height, width, viewport] of bounds) {
+    assert.ok(top >= 0 && bottom <= viewport && left >= 0 && right <= width && height >= 44, 'each mobile entry fits the initial viewport and has a 44px tap target');
+  }
+  assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth`), true, 'mobile entry has no horizontal overflow');
   if (screenshots) await run('screenshot', screenshots + '/verified-reduced-mobile.png');
+  await run('click', '.hero-actions a:nth-child(2)');
+  await waitForModel();
+  await until(() => evaluate(loading), 40, 'Walk starts the delayed studio');
+  assert.match(await evaluate(`document.querySelector('.studio-entry').textContent`), /Getting walking mode ready/);
+  await run('click', '.studio-entry-cancel');
+  assert.equal(await evaluate(`!document.querySelector('.studio-entry')`), true, 'a pending route can be canceled');
   release();
-  await until(() => evaluate(shown), 180, 'reduced motion reveals when ready');
+  await until(() => evaluate(ready), 180, 'reduced-motion room finishes without gating the hero');
+  assert.equal(await evaluate(`document.querySelector('.room').dataset.roomBuild`), 'complete', 'reduced motion skips assembly animation');
   await run('set', 'media', 'dark');
 
-  // 6. No script: the CSS failsafe clears the screen at 4 seconds.
-  await open('pass', url + '?noscript');
-  assert.equal(await evaluate(`document.scripts.length+document.querySelector('.boot').getAnimations().map(a=>a.animationName+a.effect.getTiming().delay).join()`), '0pf-bail4000', 'with no script the CSS failsafe is set for 4 seconds');
-  const fallback = await until(() => evaluate(`(()=>{const visibility=getComputedStyle(document.querySelector('.boot')).visibility,transform=getComputedStyle(document.querySelector('.hero-word')).transform;return visibility==='hidden'&&(transform==='none'||new DOMMatrixReadOnly(transform).isIdentity)&&{visibility,transform}})()`), 20, 'with no script the CSS failsafe clears the loading screen');
-  console.log('No-script final state:', fallback);
+  await open('hold', url + '?savedata');
+  await until(() => evaluate(`document.querySelector('.studio-placeholder .studio-load') != null`), 30, 'Data Saver offers an opt-in');
+  assert.ok(!requested('/models/studio-room.glb'), 'Data Saver does not fetch the room without opt-in');
+  assert.ok(!requested('/media/studio-preview.webp'), 'Data Saver does not fetch the optional still without opt-in');
+  assert.ok(!requested('/media/konichiwa.mp3'), 'Data Saver does not fetch the greeting without opt-in');
+  await run('click', '.studio-placeholder .studio-load');
+  await waitForModel();
+  await until(() => evaluate(loading), 40, 'explicit Data Saver opt-in starts the inline load');
+  release();
+  await until(() => evaluate(ready), 180, 'the room finishes after Data Saver opt-in');
 
-  console.log('PASS: loading in the first response; monotonic progress full only at reveal; slow studio; keyboard entry after 8 s; unknown model sizes; failed studio; reduced-motion mobile; no-script failsafe.');
+  await open('pass', url + '?noscript');
+  assert.equal(await evaluate(`document.scripts.length`), 0);
+  assert.equal(await evaluate(shown), true, 'SSR content is immediately visible without JavaScript');
+  assert.match(await evaluate(`document.querySelector('.studio-placeholder [role=status]').textContent`), /needs JavaScript/);
+  assert.ok(!requested('/models/studio-room.glb'));
+
+  console.log('PASS: SSR-first standalone portfolio, intentional greeting, delayed and failed 3D preview, pending RPG/Walk entry, reduced-motion mobile, Data Saver opt-in, and no-script navigation.');
 } finally {
   try { await run('close'); } finally { proxy.close(); proxy.closeAllConnections(); }
 }

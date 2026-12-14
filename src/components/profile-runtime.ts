@@ -3,15 +3,9 @@ import { mountAurora } from './aurora';
 import { backdropFrames } from './backdrop-frames';
 import type { VinylState } from './room-feature';
 
-// The parts of the loading progress, in the order that the screen names them, with their weights. The weights sum to 100.
-const LOAD = {
-  bytes: [50, 'Fetching the studio'], parse: [14, 'Unpacking the models'], compile: [14, 'Compiling shaders'], frame: [6, 'Drawing the first frame'],
-  mascot: [6, 'Waking the mascot'], fonts: [5, 'Loading fonts'], greet: [5, 'Saying konichiwa']
-} as const;
-type LoadPart = keyof typeof LOAD;
-const LOAD_PARTS = Object.keys(LOAD) as LoadPart[];
-// From this time on the loading screen offers a way in, in ms from navigation start.
-const ENTER_MS = 8000;
+type StudioEntry = 'explore' | 'walk' | 'play';
+type StudioStatus = 'waiting' | 'loading' | 'ready' | 'error';
+const ENTRY_CONTROL = { walk: '.room-enter', play: '.mainland-play' } as const;
 
 export const GEAR = [
   { ic: '🖱️', name: 'ATK Blazing Sky X1 Ultimate', desc: 'Wireless mouse · PAW3950 8K', variation: 'X1 Ultimate · White', img: '', url: 'https://shopee.vn/-S%E1%BA%B4N-GIAO-Chu%E1%BB%99t-kh%C3%B4ng-d%C3%A2y-ATK-Blazing-Sky-X1-Ultra-X1-Promax-X1-Pro-X1-SE-PAW3950-8K-(T%E1%BA%B7ng-k%C3%A8m-dongle-8K)-i.113486214.27651954149' },
@@ -43,7 +37,7 @@ export const STEPS = [
 ];
 
 
-export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, musicOpen: false, vinyl: null as VinylState | null });
+export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, studioStill: false, studioStatus: 'waiting' as StudioStatus, studioEntry: null as Exclude<StudioEntry, 'explore'> | null, studioEntryReady: false, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
 export type ProfileState = ReturnType<typeof createProfileState>;
 export type ProfileProps = { artistName?: string; handle?: string; statusText?: string; aboutText?: string };
 
@@ -55,19 +49,19 @@ export class ProfileRuntime {
   }
   // ---- mutable instance refs / runtime handles ----
   _root: any; _page: any; _curDot: any; _curRing: any;
-  _disposed = false; _abort = new AbortController(); _greet: (() => void) | undefined;
-  _sfx: any; _loading = true;
+  _disposed = false; _abort = new AbortController();
+  _sfx: HTMLAudioElement | undefined;
   _paletteInput: any; _gearClose: any; _lastFocus: any;
   _fine = false; _rm = false; _lyricWords: HTMLElement[] = []; _lyricKey = ''; _lyricHidden = false; _room: any;
   _float: HTMLElement[] = []; _fi = 0; _sung = 0; _aurora: any;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
-  _typeT: any; _loadT: any; _sfxStop: any; _copyT: any;
-  _roomAsked = false; _roomEager = false; _load: Partial<Record<LoadPart, number>> = {}; _shown = -1; _held: Element[] = []; _capT: any;
+  _typeT: any; _sfxStop: any; _copyT: any;
+  _studioHost?: HTMLElement; _studioNear?: IntersectionObserver; _studioControls?: MutationObserver; _studioFrame = 0;
   _roomZone = -1; _loadStudio?: () => Promise<void>;
-  _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any;
+  _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any;
   _cursorFrames?: ReturnType<typeof backdropFrames>; _particleFrames?: ReturnType<typeof backdropFrames>;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
-  _pResize: any; _heroResize?: ResizeObserver;
+  _pResize: any;
 
   _startTyping() {
     if (this._rm) { this.setState({ typed: this.props.statusText ?? 'designing · building · producing' }); return; }
@@ -96,6 +90,7 @@ export class ProfileRuntime {
     step();
   }
   mount() {
+    this.setState({ mounted: true });
     try { this.setState({ musicOpen: localStorage.getItem('zhugez.music.open') === '1' }); } catch {}
     // custom cursor follow
     this._tx = window.innerWidth / 2; this._ty = window.innerHeight / 2; this._crx = this._tx; this._cry = this._ty;
@@ -171,7 +166,7 @@ export class ProfileRuntime {
       return moving;
     });
     this._startTyping();
-    this._startLoader();
+    this._particleFrames?.wake();
     this._ghT = setTimeout(() => this._fetchGitHub(), 2600);
   }
   _wireHover() {
@@ -190,64 +185,6 @@ export class ProfileRuntime {
       return pr || Promise.resolve();
     } catch (e) { return Promise.reject(e); }
   }
-  _startLoader() {
-    // play the konichiwa sfx; if autoplay is blocked, play on the first interaction
-    this._playSfx().catch(() => {
-      const h = () => { this._playSfx().catch(() => {}); window.removeEventListener('pointerdown', h); window.removeEventListener('keydown', h); };
-      if (this._disposed) return;
-      this._greet = h;
-      window.addEventListener('pointerdown', h, { once: true }); window.addEventListener('keydown', h, { once: true });
-    });
-    this._loadMascot();
-    const boot: HTMLElement | null = this._page.querySelector('.boot');
-    // A reload restored the scroll below the hero: no greeting at the centre, and the reveal is a plain fade.
-    const plain = window.scrollY > 80;
-    this._page.classList.toggle('plain', plain);
-    // This script is in charge now: cancel the CSS failsafe and its watchdog (src/app.html) for good.
-    // A script so late that the failsafe has shown the page already must not cover that page again.
-    clearTimeout((window as any).bootBail);
-    if (!boot || +getComputedStyle(boot).opacity < 1) { this.reveal(); return; }
-    document.documentElement.classList.add('js');
-    this._held = [...this._page.children].filter((el) => el !== boot);
-    this._held.forEach((el) => { (el as HTMLElement).inert = true; });
-    document.fonts.ready.then(() => this._progress('fonts'));
-    // With Data Saver on, the studio loads only after the visitor requests it.
-    if (!this._roomEager) this._studioDone();
-    // wordmark and mascot greet at centre, then fly home into the hero while the screen clears.
-    // performance.now() counts from navigation start, so a slow load adds no extra wait.
-    this._loadT = setTimeout(() => this._progress('greet'), (this._rm || plain) ? 0 : Math.max(300, 1500 - performance.now()));
-    this._capT = setTimeout(() => { boot.querySelector<HTMLElement>('.boot-enter')!.hidden = false; }, Math.max(0, ENTER_MS - performance.now()));
-    this._progress();
-  }
-  // Each part only grows, so the value never decreases. 100 shows only together with the reveal.
-  _progress = (part?: LoadPart, done = 1) => {
-    if (this._disposed || !this._loading) return;
-    if (part) this._load[part] = Math.max(this._load[part] ?? 0, Math.min(1, done));
-    const next = LOAD_PARTS.find((key) => (this._load[key] ?? 0) < 1);
-    const value = next ? Math.min(99, Math.floor(LOAD_PARTS.reduce((sum, key) => sum + LOAD[key][0] * (this._load[key] ?? 0), 0))) : 100;
-    const boot: HTMLElement | null = this._page?.querySelector('.boot');
-    if (boot && value !== this._shown) {
-      this._shown = value;
-      boot.style.setProperty('--p', String(value / 100));
-      boot.querySelector('progress')!.value = value;
-      boot.querySelector('.boot-pct')!.textContent = value + '%';
-    }
-    // The step text is a live region: write it only when the step changes.
-    const step = boot?.querySelector('.boot-step'), text = next ? LOAD[next][1] : 'Ready';
-    if (step && step.textContent !== text) step.textContent = text;
-    if (!next) this.reveal();
-  };
-  _studioDone = () => (['bytes', 'parse', 'compile', 'frame'] as const).forEach((part) => this._progress(part));
-  /** Clears the loading screen. Also the action of its enter button, while the studio still loads. */
-  reveal = () => {
-    if (!this._loading) return;
-    this._loading = false;
-    this._particleFrames?.wake();
-    clearTimeout(this._loadT); clearTimeout(this._capT);
-    this._held.forEach((el) => { (el as HTMLElement).inert = false; });
-    this.setState({ boot: 1 });
-    this._bootT = setTimeout(() => this.setState({ boot: 2 }), this._rm ? 200 : 1000);
-  };
   // ---- ⌘K command palette ----
   _commands() {
     const go = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: this._rm ? 'auto' : 'smooth', block: 'start' }); this._closePalette(); };
@@ -262,11 +199,8 @@ export class ProfileRuntime {
       { id: 'go-socials', label: 'Go to · Socials', hint: 'section', icon: '§', run: () => go('sec-socials') },
       { id: 'go-tech', label: 'Go to · Zhuge in Tech', hint: 'section', icon: '§', run: () => go('sec-tech') },
       { id: 'play-rpg', label: 'Play RPG · Mainland', hint: 'combat', icon: '✦', run: () => {
-        go('sec-music');
-        this.loadStudio();
-        const play = document.querySelector<HTMLButtonElement>('.mainland-play:not([hidden])');
-        play?.focus({ preventScroll: true });
-        play?.click();
+        this._closePalette();
+        this.openStudio('play');
       } },
       { id: 'go-music', label: 'Go to · Studio', hint: 'section', icon: '§', run: () => go('sec-music') },
       { id: 'go-works', label: 'Go to · Artworks', hint: 'section', icon: '§', run: () => go('sec-works') },
@@ -296,7 +230,29 @@ export class ProfileRuntime {
       set('stars', stars);
     }).catch(() => unavailable('stars'));
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); this._loadStudio = undefined; this._heroResize?.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._copyT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); this._cursorFrames?.dispose(); this._particleFrames?.dispose(); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() {
+    this._disposed = true;
+    this._abort.abort();
+    this._clearLyrics();
+    this._sfx?.pause();
+    this._aurora?.();
+    this._loadStudio = undefined;
+    this._studioNear?.disconnect();
+    this._studioControls?.disconnect();
+    if (this._studioFrame) cancelAnimationFrame(this._studioFrame);
+    this._room?.dispose();
+    this._mascot?.dispose();
+    for (const timer of [this._typeT, this._copyT, this._sfxStop, this._tiltT, this._ghT]) clearTimeout(timer);
+    this._cursorFrames?.dispose();
+    this._particleFrames?.dispose();
+    window.removeEventListener('mousemove', this._onMove);
+    window.removeEventListener('keydown', this._onKey);
+    window.removeEventListener('pointerover', this._onOver);
+    if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true);
+    document.documentElement.classList.remove('dc-cursor-on');
+    document.body.classList.remove('dc-modal-lock');
+    if (this._pResize) window.removeEventListener('resize', this._pResize);
+  }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -367,40 +323,103 @@ export class ProfileRuntime {
   }
   auroraRef = (el: any) => { if (el && !this._aurora) this._aurora = mountAurora(el, () => this.state.hue, () => [this._tx || 0, this._ty || 0]); };
   selectStudioZone = (studioZone: StudioZone) => { this.setState({ studioZone }); };
+  _entryButton(mode: Exclude<StudioEntry, 'explore'>) {
+    if (this.state.studioStatus !== 'ready') return;
+    return this._studioHost?.querySelector<HTMLButtonElement>(`${ENTRY_CONTROL[mode]}:not([hidden]):not(:disabled)`);
+  }
+  _syncStudioEntry = () => {
+    const mode = this.state.studioEntry;
+    const studioEntryReady = !!mode && !!this._entryButton(mode);
+    if (!mode || studioEntryReady) this._studioControls?.disconnect();
+    if (this.state.studioEntryReady !== studioEntryReady) this.setState({ studioEntryReady });
+  };
+  cancelStudioEntry = () => {
+    this._studioControls?.disconnect();
+    this.setState({ studioEntry: null, studioEntryReady: false });
+    document.getElementById('make-title')?.focus({ preventScroll: true });
+  };
+  openStudio = (mode: StudioEntry, event?: MouseEvent) => {
+    if (event?.metaKey || event?.ctrlKey || event?.altKey || event?.shiftKey) return;
+    event?.preventDefault();
+    const entry = mode === 'explore' || this.state.studioStatus === 'error' ? null : mode;
+    const button = entry ? this._entryButton(entry) : undefined;
+    this._studioControls?.disconnect();
+    this.setState({ studioEntry: button ? null : entry, studioEntryReady: false });
+    if (entry && !button && this._studioHost) {
+      this._studioControls ??= new MutationObserver(this._syncStudioEntry);
+      this._studioControls.observe(this._studioHost, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    }
+    if (button) {
+      // The room restores focus to the active element on exit. Prefer the hero
+      // link, or the room's own button when a temporary Start button disappears.
+      const origin = event?.currentTarget && event.currentTarget instanceof HTMLAnchorElement ? event.currentTarget : button;
+      origin.focus({ preventScroll: true });
+      button.click();
+      return;
+    }
+    const heading = document.getElementById('make-title');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ behavior: this._rm ? 'instant' : 'smooth', block: 'start' });
+    this.loadStudio();
+  };
   loadStudio = () => {
     if (!this._loadStudio) return;
-    this.setState({ studioDeferred: false });
+    this._studioNear?.disconnect();
+    if (this._studioFrame) { cancelAnimationFrame(this._studioFrame); this._studioFrame = 0; }
+    this.setState({ studioDeferred: false, studioStill: false, studioStatus: 'loading' });
     const load = this._loadStudio;
     this._loadStudio = undefined;
     void load();
   };
-  roomRef = (el: any) => {
-    if (!el || this._roomAsked) return;
-    this._roomAsked = true;
+  roomRef = (el: HTMLElement) => {
+    if (!el || this._studioHost) return;
+    this._studioHost = el;
+    const failed = () => {
+      if (this._disposed) return;
+      this._studioControls?.disconnect();
+      this.setState({ studioStatus: 'error', studioEntry: null, studioEntryReady: false });
+    };
     this._loadStudio = () => import('./room').then((m) => {
-        if (this._disposed || !el.isConnected) return;
-        this._room = m.mountRoom(el, {
-          get: () => ({ active: this._roomZone >= 0 ? this._roomZone : this.state.studioZone, cam: this.state.studioZone }),
-          onHover: (z) => { this._roomZone = z; },
-                    onVinyl: (vinyl) => {
-            if (vinyl?.line && (vinyl.lyricKey !== this._lyricKey || (vinyl.sung ?? 0) < this._sung)) this._floatLyric(vinyl.words ?? [], vinyl.lyricKey ?? '', vinyl.wordTimes ?? [], vinyl.lyricAt ?? 0, vinyl.lineEnd ?? 0);
-            if (!vinyl?.line) this._clearLyrics();
-            this._sing(vinyl?.line && !this._lyricHidden ? vinyl.sung ?? 0 : 0);
-            this.setState({ vinyl });
-          },
-          art: ARTWORKS[0].src,
-          gear: GEAR.map((g) => g.name),
-          details: Object.fromEntries(GEAR.map((g) => [g.name, g.desc])),
-          works: ARTWORKS.map((work) => work.src),
-          links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string]),
-          onReady: this._studioDone,
-          onLoad: this._progress,
-          warm: () => this._loading
-        });
-      }).catch(() => { el.classList.add('room-off'); this._studioDone(); });
-    this._roomEager = !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (this._roomEager) this.loadStudio();
-    else this.setState({ studioDeferred: true });
+      if (this._disposed || !el.isConnected) return;
+      this._room = m.mountRoom(el, {
+        get: () => ({ active: this._roomZone >= 0 ? this._roomZone : this.state.studioZone, cam: this.state.studioZone }),
+        onHover: (z) => { this._roomZone = z; },
+        onVinyl: (vinyl) => {
+          if (vinyl?.line && (vinyl.lyricKey !== this._lyricKey || (vinyl.sung ?? 0) < this._sung)) this._floatLyric(vinyl.words ?? [], vinyl.lyricKey ?? '', vinyl.wordTimes ?? [], vinyl.lyricAt ?? 0, vinyl.lineEnd ?? 0);
+          if (!vinyl?.line) this._clearLyrics();
+          this._sing(vinyl?.line && !this._lyricHidden ? vinyl.sung ?? 0 : 0);
+          this.setState({ vinyl });
+        },
+        art: ARTWORKS[0].src,
+        gear: GEAR.map((g) => g.name),
+        details: Object.fromEntries(GEAR.map((g) => [g.name, g.desc])),
+        works: ARTWORKS.map((work) => work.src),
+        links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string]),
+        onReady: () => {
+          if (this._disposed) return;
+          if (el.dataset.roomState !== 'ready') { failed(); return; }
+          this.setState({ studioStatus: 'ready' });
+          this._syncStudioEntry();
+        }
+      });
+    }).catch(failed);
+    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
+      this.setState({ studioDeferred: true });
+      return;
+    }
+    // Give the portfolio a paint before loading 3D, and don't start at all for visitors far from the studio.
+    const afterPaint = () => {
+      this._studioNear?.disconnect();
+      if (!this._loadStudio || this._studioFrame) return;
+      this._studioFrame = requestAnimationFrame(() => {
+        this._studioFrame = requestAnimationFrame(() => { this._studioFrame = 0; this.loadStudio(); });
+      });
+    };
+    if (typeof IntersectionObserver === 'undefined') afterPaint();
+    else {
+      this._studioNear = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) afterPaint(); }, { rootMargin: '180px 0px' });
+      this._studioNear.observe(el);
+    }
   };
   _makeSprite(rgb: string) {
     const s = 64, cv = document.createElement('canvas'); cv.width = cv.height = s;
@@ -427,7 +446,6 @@ export class ProfileRuntime {
     resize();
     this._pResize = resize; window.addEventListener('resize', resize);
     this._particleFrames = backdropFrames(() => {
-      if (this._loading) return false;
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       for (const p of flies) {
@@ -457,15 +475,8 @@ export class ProfileRuntime {
   // ---- stable refs & handlers (defined once) ----
   pageRef = (el: HTMLElement) => {
     this._page = el; this._applyTheme(el);
-    const hero = el.querySelector<HTMLElement>('.hero'), mascot = el.querySelector<HTMLElement>('.mascot');
-    if (hero && mascot) {
-      const align = () => el.style.setProperty('--mascot-home-y', mascot.offsetTop + 'px');
-      align();
-      this._heroResize = new ResizeObserver(align);
-      this._heroResize.observe(hero);
-    }
   };
-  sfxRef = (el: any) => { this._sfx = el; };
+  sfxRef = (el: HTMLAudioElement) => { this._sfx = el; };
   curDotRef = (el: any) => { this._curDot = el; };
   curRingRef = (el: any) => { this._curRing = el; };
   rootRef = (el: any) => { this._root = el; };
@@ -508,11 +519,18 @@ export class ProfileRuntime {
     this._mascotLoading = true;
     import('./mascot3d').then((m) => {
       if (this._disposed || !el.isConnected) return;
-      this._mascot = m.mountMascot(el, { base: new URL(import.meta.env.BASE_URL, location.origin), get: () => ({ playing: !!this.state.vinyl?.playing }), onReady: () => this._progress('mascot') });
-    }).catch(() => this._progress('mascot'));
+      this._mascot = m.mountMascot(el, { base: new URL(import.meta.env.BASE_URL, location.origin), get: () => ({ playing: !!this.state.vinyl?.playing }) });
+    }).catch(() => { this._mascotLoading = false; });
+  };
+  playIntro = () => {
+    this._loadMascot();
+    this._mascot?.poke();
+    this._playSfx().catch(() => {});
+    this.setState((s) => ({ say: 'konichiwa~ ✦', poke: s.poke + 1 }));
   };
   onMascot = () => {
-    if (this._mascot) this._mascot.poke();
+    this._loadMascot();
+    this._mascot?.poke();
     this._playSfx().catch(() => {});
     const lines = ['hi! ✦', 'konichiwa~ ✦', 'ouch >_<', 'hehe ✦', 'try ⌘K ✦', 'play a song? ♪'];
     // always a different line than the one showing

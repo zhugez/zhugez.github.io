@@ -37,10 +37,6 @@ type Opts = {
   onVinyl?: (state: VinylState | null) => void;
   /** Called once: the studio drew its first frame, or it failed. */
   onReady?: () => void;
-  /** Load progress, each from 0 to 1: the share of the model bytes, the models parsed, the shaders compiled. */
-  onLoad?: (part: 'bytes' | 'parse' | 'compile', done: number) => void;
-  /** True while something hides the page, so GPU warm-up cannot stall what the user sees. */
-  warm?: () => boolean;
 };
 
 type Kind = 'deck' | 'lamp' | 'gear' | 'solid' | 'piano' | 'computer' | 'seat' | 'tv' | 'laptop' | 'light' | 'speaker' | 'rack' | 'plant';
@@ -374,7 +370,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let yaw = 0, yawGoal = 0, zoom = 1, zoomGoal = 1;
   // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
   const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
-  let disposed = false, loaded = false, visible = false, slow = lowQuality, graphicsPaused = false;
+  let disposed = false, loaded = false, reportedFrame = false, visible = false, slow = lowQuality, graphicsPaused = false;
   const quality = mainlandQuality();
   let rescue = lowQuality, tier = 0;
   let frame = 0, drawn = 0, due = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
@@ -460,22 +456,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     shadowAt = -Infinity;
     syncEnter();
   }
-  // Every model starts at once and reports its bytes, so the loading screen shows a real share and no file size is written here.
-  // ponytail: the share starts when every file has answered, and stays 0 on a host that sends no Content-Length. Read the sizes from a manifest if that host exists.
-  let asked = 0, answered = 0, parsed = 0, got = 0, all = 0, totalsKnown = true;
-  const loadModel = (file: string) => {
-    asked++;
-    let loaded = -1;
-    const answer = (now: number, total: number) => {
-      if (loaded < 0) { answered++; all += total; totalsKnown &&= total > 0; loaded = 0; }
-      got += now - loaded;
-      loaded = now;
-      if (answered === asked && totalsKnown && all) opts.onLoad?.('bytes', got / all);
-    };
-    return loader.loadAsync(new URL('models/' + file, baseUrl).href, (event) => answer(event.loaded, event.total))
-      .finally(() => { answer(Math.max(loaded, 0), 0); opts.onLoad?.('parse', ++parsed / asked); });
-  };
-  const character = loadModel('character.glb').then((gltf) => {
+  const loadModel = (file: string) => loader.loadAsync(new URL('models/' + file, baseUrl).href);
+  void loadModel('character.glb').then((gltf) => {
     if (disposed) { release(gltf.scene); return; }
     // A skinned mesh keeps the bounds of its rest pose, so a raised arm could be culled.
     gltf.scene.traverse((node) => {
@@ -702,6 +684,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       recovery.remove();
       syncEnter();
       if (hadFocus) (exploring ? stage : enter).focus({ preventScroll: true });
+    }
+    if (!reportedFrame) {
+      reportedFrame = true;
+      opts.onReady?.();
     }
     return true;
   }
@@ -1712,7 +1698,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     if (sway.distanceToSquared(swayGoal) > 1e-7) busy = true;
     else sway.copy(swayGoal);
     if (entrance) {
-      if (seen && !opts.warm?.()) {
+      if (seen) {
         const previous = entrance.stage;
         if (!entrance.update(dt)) {
           finishEntrance();
@@ -2436,17 +2422,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       if (status === document.activeElement && !enter.hidden) enter.focus({ preventScroll: true });
       status.remove();
       resize();
-      // Warm the GPU behind the boot overlay: shaders compile off the main thread where the driver allows it,
-      // then one frame uploads the textures. The first scroll into view then has nothing left to wait for.
-      // Without the overlay the warm-up would stall the visible page, so the first frame in view does it instead.
-      if (!opts.warm?.()) { opts.onReady?.(); return; }
-      // The character is in the first frame too: the loading screen must not show a studio that still loads.
-      character.then(() => parallel && !disposed ? renderer.compileAsync(scene, view()) : undefined).catch(() => {}).then(() => {
-        if (disposed) return;
-        opts.onLoad?.('compile', 1);
-        renderFrame();
-        opts.onReady?.();
-      });
     })
     .catch((error: Error) => {
       if (disposed || error.name === 'AbortError') return;

@@ -14,6 +14,7 @@ const runtime = new ProfileRuntime(state, () => ({ handle: '@test', statusText: 
 const nativeNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 const nativeFetch = globalThis.fetch;
 const nativeDocument = globalThis.document;
+const nativeMutationObserver = globalThis.MutationObserver;
 const metrics = Object.fromEntries(['repos', 'followers', 'stars'].map(key => [key, {
   textContent: '…', title: 'Waiting', setAttribute() {}, removeAttribute() { this.title = ''; }
 }]));
@@ -59,12 +60,44 @@ try {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { connection: { saveData: true } } });
   runtime.roomRef({});
   assert.equal(state.studioDeferred, true);
+  assert.equal(state.studioStatus, 'waiting');
   let studioLoads = 0;
   runtime._loadStudio = async () => { studioLoads++; };
   runtime.loadStudio();
   runtime.loadStudio();
   assert.equal(state.studioDeferred, false);
   assert.equal(studioLoads, 1);
+  assert.equal(state.studioStatus, 'loading');
+
+  let observeControls, playVisible = false, playClicks = 0, prevented = false;
+  globalThis.MutationObserver = class {
+    constructor(fn) { observeControls = fn; }
+    observe() {}
+    disconnect() {}
+  };
+  runtime._studioHost = {
+    querySelector(selector) {
+      return selector.includes('.mainland-play') && playVisible ? { focus() {}, click() { playClicks++; } } : null;
+    }
+  };
+  const navEvent = { preventDefault() { prevented = true; } };
+  runtime.openStudio('play', { ...navEvent, ctrlKey: true });
+  assert.equal(prevented, false, 'modified clicks keep native link behavior');
+  runtime.openStudio('play', navEvent);
+  assert.equal(prevented, true);
+  assert.equal(state.studioEntry, 'play');
+  assert.equal(state.studioEntryReady, false);
+  state.studioStatus = 'ready';
+  observeControls();
+  assert.equal(state.studioEntryReady, false, 'the room alone is insufficient if the character controls are hidden');
+  playVisible = true;
+  observeControls();
+  assert.equal(state.studioEntryReady, true);
+  assert.equal(playClicks, 0, 'the studio never opens a previously requested route automatically');
+  runtime.openStudio('play');
+  assert.equal(playClicks, 1);
+  assert.equal(state.studioEntry, null);
+
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: {} } });
 
   globalThis.fetch = async url => ({ ok: true, json: async () => url.includes('/repos?') ? [{ stargazers_count: 2 }, { stargazers_count: 3 }] : { public_repos: 7, followers: 9 } });
@@ -93,6 +126,7 @@ try {
   clearTimeout(runtime._copyT);
   globalThis.fetch = nativeFetch;
   globalThis.document = nativeDocument;
+  globalThis.MutationObserver = nativeMutationObserver;
   if (nativeNavigator) Object.defineProperty(globalThis, 'navigator', nativeNavigator);
   else delete globalThis.navigator;
 }

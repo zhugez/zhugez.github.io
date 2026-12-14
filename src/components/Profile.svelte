@@ -38,13 +38,7 @@
         <a class="skip-link" href="#content">Skip to content</a>
         <p class="copy-status" role="status">{state.copyStatus}</p>
 
-        <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="auto"></audio>
-        {#if state.boot < 2}<div class={'boot' + (state.boot ? ' out' : '')}><div class="boot-ui">
-            <progress max="100" value="0" aria-label="Loading the page and the studio"></progress>
-            <div class="boot-bar" aria-hidden="true"><span class="boot-fill"></span><span class="boot-tip"><span class="wob">✦</span></span></div>
-            <p class="boot-row"><span class="boot-step" role="status">Starting up</span><span class="boot-pct" aria-hidden="true">0%</span></p>
-            <button type="button" class="boot-enter" hidden onclick={runtime.reveal}>Enter now · the studio keeps loading</button>
-          </div></div>{/if}
+        <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="none"></audio>
 
         <div class="sky" aria-hidden="true"></div>
         <canvas {@attach (element) => { untrack(() => runtime.auroraRef(element)); }} class="aurora" aria-hidden="true"></canvas>
@@ -65,10 +59,15 @@
           </nav>
           <div class="hero-main">
           <div class="hero-copy">
-          <h1 class={'hero-word' + (state.boot === 0 ? ' intro' : '') + (state.boot < 2 ? ' greet' : '')}>Zhuge<span class="word-z">Z</span></h1>
+          <h1 class="hero-word">Zhuge<span class="word-z">Z</span></h1>
           <p class="hero-role">Designer, developer<br /><em>&amp; music lover.</em></p>
           <p class="hero-note">Play a record, try the piano<br />or follow the trail to the mainland.</p>
-          <div class="hero-actions"><a class="hero-primary" href="#sec-music">Explore the studio <span aria-hidden="true">↓</span></a><a class="hero-secondary" href="#sec-about">Meet the maker <span aria-hidden="true">↓</span></a></div>
+          <div class="hero-actions" role="group" aria-label="Ways to enter the studio">
+            <a class="hero-primary" href="#sec-music" onclick={(event) => runtime.openStudio('explore', event)}>Explore <span aria-hidden="true">↓</span><span class="sr-only"> the studio</span></a>
+            <a class="hero-secondary" href="#sec-music" onclick={(event) => runtime.openStudio('walk', event)}>Walk <span class="sr-only">around the studio</span></a>
+            <a class="hero-secondary" href="#sec-music" onclick={(event) => runtime.openStudio('play', event)}>Play RPG</a>
+          </div>
+          {#if state.mounted}<button class="hero-intro" type="button" onclick={runtime.playIntro}><span aria-hidden="true">♪</span> Play intro</button>{/if}
           <div class="hero-id">
             <div class="hero-who">
                   <div style="position:relative;flex:none;">
@@ -105,24 +104,64 @@
             <div class="studio-head">
               <h2 id="make-title" tabindex="-1">Inside the studio</h2>
             </div>
-            {#if state.studioDeferred}
-              <button type="button" class="studio-load" onclick={runtime.loadStudio}>Load 3D studio</button>
+            <div class="studio-frame">
+              <div id="studio-preview" class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
+              {#if state.studioStatus !== 'ready'}
+                <div class="studio-placeholder" class:has-still={state.studioStill} data-state={state.studioStatus}>
+                  {#if state.studioStatus === 'loading' || state.studioStatus === 'error'}
+                    <img class="studio-still" src="media/studio-preview.webp" width="720" height="378" loading="lazy" decoding="async" alt="" onload={() => state.studioStill = true} onerror={() => state.studioStill = false} />
+                  {/if}
+                  <svg viewBox="0 0 190 100" fill="none" aria-hidden="true" focusable="false">
+                    <g fill="currentColor" opacity=".07">
+                      <rect x="13" y="14" width="164" height="72" rx="6" />
+                      <rect x="28" y="28" width="59" height="22" rx="2" /><rect x="112" y="50" width="48" height="22" rx="2" />
+                    </g>
+                    <g stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="13" y="14" width="164" height="72" rx="6" opacity=".46" />
+                      <path opacity=".46" d="M94 14v42h-6m24 25v5M172 31h5M13 62h5M112 14v15h48v-15" />
+                      <path stroke-dasharray="2 6" opacity=".48" d="M36 69h52c12 0 14-12 14-20s10-11 19-11h16" />
+                      <rect x="28" y="28" width="59" height="22" rx="2" /><path d="M30 36h55M42 36v12m11-12v12m11-12v12m11-12v12" />
+                      <rect x="112" y="50" width="48" height="22" rx="2" /><circle cx="129" cy="61" r="7" /><circle cx="129" cy="61" r="1" /><path d="M149 56v8l-6 4" />
+                      <path d="M138 33v10m-5-5h10" />
+                    </g>
+                  </svg>
+                  <div class="studio-placeholder-label">{state.studioStill ? 'Studio 808 · still preview' : 'Studio floor plan'}</div>
+                  {#if state.studioDeferred}
+                    <p>Data Saver is on.</p>
+                    <button type="button" class="studio-load" onclick={() => runtime.openStudio('explore')}>Load 3D studio</button>
+                  {:else}
+                    <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.mounted ? 'The 3D studio loads as you get close.' : 'The interactive studio needs JavaScript.'}</p>
+                    {#if state.studioStatus === 'error'}
+                      <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
+            </div>
+            {#if state.studioEntry}
+              <div class="studio-entry">
+                {#if state.studioEntryReady}
+                  <button type="button" class="studio-load" onclick={() => runtime.openStudio(state.studioEntry ?? 'explore')}>{state.studioEntry === 'play' ? 'Start RPG' : 'Start walking'}</button>
+                  <span class="sr-only" role="status">{state.studioEntry === 'play' ? 'The RPG is ready.' : 'Walking mode is ready.'}</span>
+                {:else}
+                  <span role="status">{state.studioEntry === 'play' ? 'Getting the RPG ready…' : 'Getting walking mode ready…'}</span>
+                {/if}
+                <button type="button" class="studio-entry-cancel" onclick={runtime.cancelStudioEntry}>Cancel</button>
+              </div>
             {/if}
-            <div id="studio-preview" class="room" hidden={state.studioDeferred} {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
             <div class="studio-stops" role="group" aria-label="Studio camera views">
               {#each STUDIO_STOPS as [zone, label], i}
                 <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}><span aria-hidden="true">0{i + 1}</span>{label}</button>
               {/each}
             </div>
             <p class="studio-caption" aria-live="polite">{STUDIO_STOPS.find(([zone]) => zone === state.studioZone)?.[2]}</p>
-            <p class="studio-off">The 3D studio needs WebGL.</p>
           </section>
           </div>
 
-          <button type="button" aria-label="Greet Encore" class={'mascot' + (state.boot === 0 ? ' intro' : '') + (state.boot < 2 ? ' greet' : '') + (live ? ' dance' : '')} onclick={runtime.onMascot}>
+          <button type="button" aria-label="Greet Encore" class={'mascot' + (live ? ' dance' : '')} onclick={runtime.onMascot}>
             <span class="mascot-bob">
               <span class={'mascot-pop' + (state.poke ? (state.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
-              <span class="say">{state.boot < 2 ? 'konichiwa~ ✦' : state.say}</span>
+              <span class="say">{state.say}</span>
             </span>
           </button>
         </header>
@@ -288,7 +327,7 @@
           <span style="display:flex;align-items:center;gap:3px;"><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">⌘</kbd><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">K</kbd></span>
         </button>
 
-        <aside class={'music-badge' + (live ? ' is-playing' : '')} style="--track-progress:{dur ? Math.min(1, cur / dur) * 100 : 0}%" aria-label="Music controls" hidden={!state.vinyl || state.boot < 2 || !!modalWork || state.gearOpen || state.paletteOpen}>
+        <aside class={'music-badge' + (live ? ' is-playing' : '')} style="--track-progress:{dur ? Math.min(1, cur / dur) * 100 : 0}%" aria-label="Music controls" hidden={!state.vinyl || !!modalWork || state.gearOpen || state.paletteOpen}>
           <button type="button" class="music-record" onclick={runtime.toggleMusicBadge} aria-expanded={musicOpen} aria-controls="music-options" aria-label="Vinyl player" title={musicOpen ? 'Hide player' : 'Show player'}>
             <span class="music-disc" aria-hidden="true"></span>
           </button>
