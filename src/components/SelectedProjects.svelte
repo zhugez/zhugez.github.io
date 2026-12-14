@@ -47,12 +47,14 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: 0 0 22px;
-    font-size: .9375rem;
-    font-weight: 600;
-    color: var(--t2);
+    margin: 0 0 clamp(22px, 3vw, 32px);
+    font-size: clamp(1.625rem, 3vw, 2.5rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -.035em;
+    color: var(--t1);
   }
-  h2 span { color: var(--accent); }
+  h2 span { font-size: .65em; color: var(--accent); }
   .project-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -88,8 +90,9 @@
     right: 0;
     top: 0;
     color: var(--accent);
+    stroke-width: 1.5;
   }
-  .project > p { margin: 0; max-width: 43ch; line-height: 1.55; }
+  .project > p { margin: 0; max-width: 46ch; line-height: 1.55; text-wrap: pretty; }
   footer { margin-top: auto; padding-top: 2px; }
   footer a {
     display: inline-flex;

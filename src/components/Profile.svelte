@@ -34,6 +34,12 @@
   }
 }} />
 
+{#snippet outwardArrow()}
+  <svg class="outward-arrow" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 13 13 3M4 3h9v9" />
+  </svg>
+{/snippet}
+
 <div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page">
         <a class="skip-link" href="#content">Skip to content</a>
         <p class="copy-status" role="status">{state.copyStatus}</p>
@@ -54,8 +60,13 @@
         <header class="hero" id="top">
           <nav class="hero-nav" aria-label="Main navigation">
             <a class="site-mark" href="#top" aria-label="ZhugeZ home">z<span class="wob" aria-hidden="true">✦</span></a>
-            <div class="nav-links"><a href="#sec-works">Artworks</a><a href="#sec-about">About</a><a href="#sec-music">Studio</a></div>
-            <a class="nav-contact" href="mailto:dezzhuge@gmail.com">Say hello <span aria-hidden="true">↗</span></a>
+            <div class="nav-links">
+              <a href="#sec-music">Studio</a>
+              <a href="#sec-works">Artworks</a>
+              <a href="#sec-projects">Projects</a>
+              <a href="#sec-about">About</a>
+            </div>
+            <a class="nav-contact" href="mailto:dezzhuge@gmail.com">Say hello <span aria-hidden="true">{@render outwardArrow()}</span></a>
           </nav>
           <div class="hero-main">
           <div class="hero-copy">
@@ -92,12 +103,18 @@
                   <span style="display:inline-flex;align-items:center;gap:4px;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:#ffcf6b;background:rgba(255,207,107,.1);border:1px solid rgba(255,207,107,.28);padding:3px 9px;border-radius:8px;">♪ Music lover</span>
                   <span style="display:inline-flex;align-items:center;gap:4px;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:#f2a88a;background:rgba(232,130,96,.1);border:1px solid rgba(232,130,96,.28);padding:3px 9px;border-radius:8px;">🛡 Security</span>
                 </div>
-                <div class="glass" style="display:inline-flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:7px 11px;">
+                <div class="glass hero-status" style="display:inline-flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:7px 11px;">
                   <span style="font-size:0.75rem;">🎨</span>
                   <span style="font-size:0.75rem;color:var(--t2);">{state.typed}</span>
                   <span style="display:inline-block;width:7px;height:13px;background:var(--accent);border-radius:1px;animation:pf-blink 1.1s steps(1) infinite"></span>
                 </div>
                 <div class="hero-joined" style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">Joined since 2024</div>
+                <button type="button" aria-label="Greet Encore" class={'mascot' + (live ? ' dance' : '')} onclick={runtime.onMascot}>
+                  <span class="mascot-bob">
+                    <span class={'mascot-pop' + (state.poke ? (state.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
+                    <span class="say">{state.say}</span>
+                  </span>
+                </button>
           </div>
           </div>
           <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
@@ -156,12 +173,6 @@
           </section>
           </div>
 
-          <button type="button" aria-label="Greet Encore" class={'mascot' + (live ? ' dance' : '')} onclick={runtime.onMascot}>
-            <span class="mascot-bob">
-              <span class={'mascot-pop' + (state.poke ? (state.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
-              <span class="say">{state.say}</span>
-            </span>
-          </button>
         </header>
 
         <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
@@ -285,17 +296,17 @@
                 <a class="glass" href="mailto:dezzhuge@gmail.com?subject=Resume%20request" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;transition:.18s;" data-style-hover="border-color:var(--accent);transform:translateX(3px);">
                   <span style="width:8px;height:8px;border-radius:50%;background:var(--accent);"></span>
                   <span style="flex:1;font-size:0.875rem;color:var(--t1);font-weight:500;">📄 Resume / CV</span>
-                  <span style="color:var(--t4);">↗</span>
+                  <span style="color:var(--t4);">{@render outwardArrow()}</span>
                 </a>
                 <a class="glass" href="#sec-links" onclick={runtime.openGear} style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;transition:.18s;cursor:pointer;" data-style-hover="border-color:var(--accent2);transform:translateX(3px);">
                   <span style="width:8px;height:8px;border-radius:50%;background:var(--accent2);"></span>
                   <span style="flex:1;font-size:0.875rem;color:var(--t1);font-weight:500;">🛠️ Tech Stack & Setup</span>
-                  <span style="color:var(--t4);">↗</span>
+                  <span style="color:var(--t4);">{@render outwardArrow()}</span>
                 </a>
                 <a class="glass" href="https://github.com/zhugez?tab=repositories" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;transition:.18s;" data-style-hover="border-color:var(--accent);transform:translateX(3px);">
                   <span style="width:8px;height:8px;border-radius:50%;background:var(--accent);"></span>
                   <span style="flex:1;font-size:0.875rem;color:var(--t1);font-weight:500;">⭐ GitHub Repos</span>
-                  <span style="color:var(--t4);">↗</span>
+                  <span style="color:var(--t4);">{@render outwardArrow()}</span>
                 </a>
               </div>
             </div>
@@ -313,14 +324,14 @@
 
           <section class="outro">
             <Rise as="h2" chars class="display big" text="Let’s make something that sticks." />
-            <a class="outro-mail" href="mailto:dezzhuge@gmail.com">dezzhuge@gmail.com <span aria-hidden="true">↗</span></a>
+            <a class="outro-mail" href="mailto:dezzhuge@gmail.com">dezzhuge@gmail.com <span aria-hidden="true">{@render outwardArrow()}</span></a>
           </section>
 
           <div style="text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);padding:26px 0 6px;">© 2026 zhugez<br />Mascot: <a href="https://sketchfab.com/3d-models/encorenew1-1-wuthering-waves-7bfa0d20d0bd4422a35d56cef71e9de6" target="_blank" rel="noopener noreferrer" style="color:var(--t2);">Encore · ilyakardailskiy</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" style="color:var(--t2);">CC BY 4.0</a> · adapted for this site</div>
 
         </main>
 
-        <button type="button" class="mag glass-strong" onclick={runtime.openPalette} aria-label="Open command palette" style="position:fixed;left:18px;bottom:18px;z-index:55;display:flex;align-items:center;gap:8px;height:44px;padding:0 14px;border:1px solid var(--bd);border-radius:99px;color:var(--t2);cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);font-family:'JetBrains Mono',monospace;font-size:0.75rem;transition:transform .15s,border-color .15s,color .15s;" data-style-hover="transform:translateY(-2px);border-color:var(--accent);color:var(--t1);">
+        <button type="button" class="mag glass-strong command-trigger" onclick={runtime.openPalette} aria-label="Open command palette" style="position:fixed;left:18px;bottom:18px;z-index:55;display:flex;align-items:center;gap:8px;height:44px;padding:0 14px;border:1px solid var(--bd);border-radius:99px;color:var(--t2);cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);font-family:'JetBrains Mono',monospace;font-size:0.75rem;transition:transform .15s,border-color .15s,color .15s;" data-style-hover="transform:translateY(-2px);border-color:var(--accent);color:var(--t1);">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
           <span style="display:flex;align-items:center;gap:3px;"><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">⌘</kbd><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">K</kbd></span>
         </button>
@@ -389,7 +400,7 @@
                 {#each GEAR as g, i}<div style="scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:12px;padding:13px 14px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                       <div style="flex:none;width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,transparent);display:flex;align-items:center;justify-content:center;font-size:1.25rem;">{g.ic}</div>
-                      {#if g.url}<a href={g.url} target="_blank" rel="noopener" onclick={runtime.stop} style="color:var(--accent2);text-decoration:none;font-size:0.8125rem;">↗</a>{/if}
+                      {#if g.url}<a href={g.url} aria-label={`Visit ${g.name}`} target="_blank" rel="noopener" onclick={runtime.stop} style="color:var(--accent2);text-decoration:none;font-size:0.8125rem;">{@render outwardArrow()}</a>{/if}
                     </div>
                     <div style="min-width:0;">
                       <div style="font-size:0.8125rem;color:var(--t1);font-weight:600;line-height:1.3;">{g.name}</div>
