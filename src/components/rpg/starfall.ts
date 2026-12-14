@@ -1,155 +1,132 @@
 import * as THREE from 'three';
 import { beatAt, KITS, TICK, type CombatState } from './combat.ts';
 
+const COLORS = { pulse: 0xffb07c, gale: 0x67ddff, bloom: 0x73ffc6, spiral: 0xff87bb, nova: 0xffc371 };
+const names = Object.keys(COLORS);
 const FIRST = [0];
-const COLORS = { pulse: 0xffbf66, gale: 0x59ddff, bloom: 0x63ffb0, spiral: 0xfb84d1, nova: 0xffad4c };
+const LANES = 14, SPANS = 24;
 
+/** A single indexed batch of flat ink ribbons for every authored contact. */
 export function starfall() {
-  const vertices: number[] = [], faces: number[] = [], sparse: number[] = [];
+  const vertices: number[] = [], full: number[] = [], lean: number[] = [];
   const counts = [0], reduced = [0];
-  // One indexed surface per stroke. The shader sweeps the cross sections along the changing trajectory.
-  for (let stroke = 0; stroke < 148; stroke++) {
-    const span = stroke < 12 ? 56 : stroke < 36 ? 14 : 4;
-    const start = vertices.length / 3;
-    for (let i = 0; i <= span; i++) for (let j = 0; j < 6; j++) {
-      vertices.push(i / span, j * Math.PI / 3, stroke);
-      const a = start + i * 6 + j, b = start + i * 6 + (j + 1) % 6;
-      if (i) faces.push(a - 6, b - 6, b, a - 6, b, a);
-      if (i && i % 2 === 0 && j % 2 === 0) {
-        const c = start + i * 6 + (j+2) % 6;
-        sparse.push(a-12, c-12, c, a-12, c, a);
-      }
+  function strip(index: number[], a: number, b: number) {
+    index.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  for (let lane = 0; lane < LANES; lane++) {
+    const first = vertices.length / 3;
+    for (let x = 0; x <= SPANS; x++) {
+      vertices.push(x / SPANS, -1, lane, x / SPANS, 1, lane);
+      if (x) strip(full, first + (x - 1) * 2, first + x * 2);
+      if (x && lane % 2 === 0 && x % 2 === 0) strip(lean, first + (x - 2) * 2, first + x * 2);
     }
-    counts.push(faces.length);
-    reduced.push(sparse.length);
+    counts.push(full.length);
+    reduced.push(lean.length);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setIndex(faces.concat(sparse));
+  geometry.setIndex(full.concat(lean));
   const uniforms = {
-    tint: { value: new THREE.Color() }, phase: { value: new THREE.Vector4() }, kind: { value: 0 }, kit: { value: 0 },
+    tint: { value: new THREE.Color() }, phase: { value: new THREE.Vector4() },
+    kind: { value: 0 }, kit: { value: 0 }, sideSign: { value: 1 }, held: { value: 0 },
   };
   const material = new THREE.ShaderMaterial({
     uniforms, side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false,
     vertexShader: `
       uniform vec4 phase;
-      uniform float kind, kit;
+      uniform float kind, kit, sideSign, held;
       varying vec4 ink;
+      const float PI=3.14159265;
       const float TAU=6.2831853;
       void main() {
-        float u=position.x, v=position.y, id=position.z;
-        float t=phase.x, after=phase.y, reach=phase.z, fade=phase.w;
-        float k=fract(id*.618034), q=fract(id*.324718);
-        bool nova=kind==4., wave=kind<=1., spiral=kind==3.;
-        bool punch=kind==0. && kit==3.;
-        float flare=smoothstep(-.14,.06,after);
-        float front=1.-pow(1.-smoothstep(-.10,nova?.4:.15,after),3.);
-        float power=nova?1.55:1.;
-        float theta=(u-.5)*(wave?1.86:3.84)+k*TAU;
-        float r=.37+.28*k, h=.6;
-        float width=.026;
-        float alpha=fade;
-        float glow=.5+.5*cos(v);
-        float envelope=sin(3.14159*u);
-        if(id<12.){
-          float band=mod(id,3.);
-          if(wave) theta=(u-.5)*(kind==0.?1.8:kit==1.?1.15:kit==2.?2.32:1.75)+(k-.5)*.16;
-          else theta+=t*(spiral?9.:3.)+cos(u*4.)*.12;
-          float gather=.72+.22*sin(t*6.+id);
-          r=mix(gather,reach*(.95-.22*k),front);
-          h=.64+(u-.5)*(.8+q)*cos(id*3.)+.14*sin(5.*u+id)+.21*q;
-          if(nova) h+=mix(t*(u+.46),q*.65,flare);
-          if(kit==1.){
-            // Long, level orbits around a constellation.
-            if(!wave) theta=u*TAU+t*2.+k*TAU;
-            h=.76+.3*sin(theta+band*2.)+.08*q;
-          } else if(kit==2.){
-            // Paired ripples, out of phase, using the same indexed surface.
-            float pair=mod(id,2.);
-            if(!wave) theta=theta*(pair*2.-1.)+t*6.;
-            r*=.8+.2*pair;
-            h=.53+.5*pair+.24*sin(u*TAU+t*9.);
-          } else if(punch){
-            theta=(u-.5)*1.02+(k-.5)*.15;
-            h=.82+.18*envelope+.1*q;
-          } else if(wave){
-            // Trace the rising kick rather than a flat hand-height slash.
-            h=.39+.78*u+.19*envelope+.07*q;
-          } else if(spiral) h+=.4*sin(id+u*4.+t*10.);
-          else if(!nova) h=.4+.8*envelope+.18*q;
-          width=(band==0.?.089:.024)*power*(.48+flare);
-          alpha*=band==0.?.95:.61;
-          if(id>5. && wave) alpha=0.;
-          if(nova) alpha*=.28+.63*flare;
-          r+=sin(v)*width*envelope*1.65;
-          h+=cos(v)*width*envelope;
-          if(nova && id>=6.) {
-            float f=clamp(after*1.32-q*.15,0.,1.);
-            theta=TAU*(u+.04*k);
-            r=.25+reach*(1.-pow(1.-f,3.))*(.83+.22*q)+sin(v)*(.032+.12*k);
-            h=.09+cos(v)*.047+.07*sin(theta*6.+k*TAU);
-            alpha=fade*flare*(1.-f);
-          }
-        } else if(id<36.) {
-          float count=nova?12.:8.;
-          float petal=mod(id,count);
-          theta=petal*TAU/count+t*1.25+.52*u;
-          if(wave) theta=(petal/count-.5)*1.65+.26*u;
-          float arc=sin(3.14159*u);
-          float shoot=smoothstep(-.07,.23,after-.06*q);
-          r=.21+u*mix(.69,reach*(.55+.38*q),shoot);
-          h=.22+u*.19+arc*(.34+k)*power;
-          if(nova) h+=mix(1.8*t*u,2.45*u*u*(.32+k),shoot);
-          theta+=sin(v)*arc*.11;
-          h+=cos(v)*arc*.058*power;
-          alpha*=.77;
-          if(nova) alpha*=.08+.92*flare;
-          if(kind==0. || (wave && id>19.)) alpha=0.;
-          if(nova && id<21.) {
-            float descent=smoothstep(-.52,-.012,after+.045*k);
-            float melt=smoothstep(.015,.43,after);
-            h=mix(9.,.07,descent)+u*8.+melt*3.;
-            theta=id*2.4+u*.58;
-            r=.18+k*1.35+u*(.56+q)+sin(v)*(.045+.165*k)*(1.-melt)*envelope;
-            alpha=fade*descent*(1.-melt);
-            glow=.84+.14*cos(v);
-          }
+        float u=position.x, edge=position.y, id=position.z;
+        float t=phase.x, after=phase.y, reach=phase.z;
+        float heat=smoothstep(-.13,.02,after), travel=smoothstep(-.045,.31,after);
+        float grain=fract(id*.618034), side=mod(id,2.)*2.-1.;
+        float primary=step(id,1.);
+        float alpha=phase.w*(.32+.68*heat)*(primary*.36+.64);
+        float taper=pow(max(0.,sin(u*PI)),.75), width=(primary*.08+.025)*taper;
+        float radius=mix(.4,reach*.74,heat)+.16*grain, y=.65, theta=0.;
+        bool staff=kit==1., twins=kit==2., hand=kit==3., ultimate=kind==4.;
+        if (ultimate && id>=6.) {
+          float wave=smoothstep(0.,.64,after);
+          theta=u*TAU + side*.06;
+          radius=.18+reach*wave*(.88+.1*grain);
+          radius+=edge*(.025+.08*grain)*taper;
+          y=.058+.09*grain+.016*sin(theta*8.);
+          alpha*=smoothstep(-.02,.018,after)*(1.-wave)*.8;
+        } else if (staff) {
+          // A constellation orbit: long, level, broken by a thin gold rim.
+          theta=(u-.5)*(kind<=1.?1.44:4.9)+grain*.42+t*.62;
+          radius*=.82+.24*grain+.18*cos((u-.5)*PI);
+          y=.56+grain*.23+.24*sin(u*PI)+edge*width;
+          radius+=edge*width*.82;
+          if(ultimate) y+=1.4*sin(u*PI)*(1.-travel);
+          alpha*=id<4.?1.:.58;
+        } else if (twins) {
+          // Paired waveforms, crossing at their centre instead of one wide ring.
+          theta=side*((u-.5)*(kind<=1.?1.45:2.8)+.22)+sideSign*.1;
+          radius*=.73+.16*grain+.35*u;
+          y=.53+.25*(side*.5+.5)+.19*sin(u*TAU+side*1.6)+edge*width;
+          radius+=edge*width*.72;
+          if(ultimate) y+=1.25*sin(u*PI)*(1.-travel);
+          alpha*=id<4.?1.:.57;
+        } else if (hand) {
+          theta=(u-.5)*(.79+grain*.32)+sideSign*.19;
+          radius=.44+u*(.43+travel*.35)+edge*width*.36;
+          y=.73+grain*.21+(u-.5)*.27+edge*width;
+        } else if (kind==1.) {
+          // Front kick: a rising cyan blade, narrow at the bottom.
+          theta=(u-.52)*(1.35+.22*grain)+side*.08;
+          y=.31+u*1.03+.19*taper+edge*width*1.35;
+          radius*=.61+.42*u;
+          radius+=edge*width*.6;
+        } else if (kind==2.) {
+          // Side kick: a cut-jade petal for each lane.
+          theta=(u-.5)*2.3 + id*.72;
+          radius*=.6+.38*taper;
+          y=.36+.24*taper+.44*u+.08*grain+edge*width;
+          radius+=edge*width;
+        } else if (ultimate) {
+          // The axe drops in a close, drawn arc before the floor splits outward.
+          theta=(u-.5)*.75 + (grain-.5)*.39;
+          y=mix(2.64,.14,heat)*(.37+u*.81)+sin(u*PI)*.48+edge*width;
+          radius=.33+u*mix(.52,1.62,heat)+edge*width;
+          alpha*=1.-smoothstep(.12,.44,after);
         } else {
-          float life=clamp(after*(nova?1.38:2.65)-q*.24,0.,1.);
-          float travel=1.-(1.-life)*(1.-life);
-          theta=k*TAU+id;
-          if(wave) theta=(k-.5)*1.99;
-          float speed=.32+.85*fract(id*.14159);
-          r=.25+.58*q+travel*reach*speed;
-          h=.42+sin(life*3.14159)*power*2.*speed;
-          float shard=.024*power*(.42+k);
-          if(nova && after<0.){
-            h=fract(t*.85+k)*3.8;
-            r=1.+q-t*.34;
-            theta+=t*2.;
-          } else alpha*=smoothstep(-.03,.033,after)*(1.-life);
-          h+=sin(v)*shard*envelope+(u-.5)*shard*6.;
-          r+=cos(v)*shard*envelope+u*shard*(nova?11.:6.);
-          glow=q;
+          // Roundhouse / back kick: successive, distinct slices of one circle.
+          theta=(u-.54)*(kind==3.?3.8:2.3) + sideSign*.45 + grain*.54;
+          y=.65+.22*sin(u*PI*1.42)+.16*grain+edge*width*1.36;
+          radius*=.86+.13*taper;
+          radius+=edge*width*.76;
         }
-        vec3 p=vec3(r*sin(theta),max(.03,h),-r*cos(theta));
-        if(nova && after<0. && id>=36.) alpha*=.65;
-        ink=vec4(u,glow,alpha,id);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        if (id>=4. && !ultimate) {
+          theta+=(grain-.5)*.38;
+          y+=side*(.06+travel*.21);
+          radius+=travel*grain*.54;
+          alpha*=.59;
+        }
+        // Late impact ribbons are static rather than expanding in reduced-motion mode.
+        if (held>.5 && ultimate && id>=6.) {radius=.28+reach*.28+edge*.05;alpha=phase.w*.6;}
+        ink=vec4(u,edge,alpha,id);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(radius*sin(theta),max(.032,y),-radius*cos(theta),1.);
       }
     `,
     fragmentShader: `
       varying vec4 ink;
       uniform vec3 tint;
-      uniform vec4 phase;
+      uniform float kit;
       void main() {
-        float silk=sin(ink.x*48.-phase.x*32.+ink.w)*.5+.5;
-        float filament=smoothstep(.5,.95,ink.y+.14*silk);
-        vec3 base = mix(tint*.54, vec3(.36,.085,.9), (1.-smoothstep(-.3,.08,phase.y))*.76);
-        vec3 c=mix(base,vec3(1.,.985,.86),filament);
-        float opacity=ink.z*smoothstep(0.,.21,min(ink.x,1.-ink.x));
-        if(opacity<.025) discard;
-        gl_FragColor=vec4(c,opacity);
+        float edge=abs(ink.y);
+        float taper=smoothstep(0.,.14,min(ink.x,1.-ink.x));
+        float opacity=(1.-smoothstep(.69,1.,edge))*taper*ink.z;
+        float seam=1.-smoothstep(.025,.13,abs(ink.y-.36));
+        float core=1.-smoothstep(.06,.61,edge);
+        vec3 trim=kit==1.?vec3(1.,.64,.33):kit==2.?vec3(.53,.83,1.):vec3(.96,.94,1.);
+        vec3 color=mix(tint*.44,tint,.35+.54*core);
+        color=mix(color,trim,clamp(seam*.74+core*.34,0.,1.));
+        if(opacity<.018) discard;
+        gl_FragColor=vec4(color,opacity);
         #include <colorspace_fragment>
       }
     `,
@@ -158,30 +135,34 @@ export function starfall() {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'rpg_swing';
   mesh.visible = mesh.frustumCulled = false;
-  const names = Object.keys(COLORS);
-  function frame(p: CombatState['player'], still: boolean, fraction: number, lean: boolean) {
+
+  function frame(p: CombatState['player'], still: boolean, fraction: number, low: boolean) {
     const name = p.cast?.art ?? 'pulse';
     mesh.visible = !!p.cast || p.attackCooldown > 2;
     if (!mesh.visible) return;
-    const kit = KITS[p.weapon];
-    const age = (p.cast?.age ?? kit.duration - p.attackCooldown) + fraction;
+    const kit = KITS[p.weapon], age = (p.cast?.age ?? kit.duration - p.attackCooldown) + fraction;
     const skill = p.cast && kit.moves[p.cast.art];
     const hits = skill?.hits ?? FIRST;
     const end = skill?.end ?? kit.duration - 2, range = skill?.range ?? kit.reach + .19;
-    const last = hits[hits.length - 1];
+    const last = hits[hits.length - 1], beat = beatAt(hits, age);
     const simple = name === 'pulse';
-    const strokes = simple ? 6 : name === 'nova' ? 148 : 86;
-    geometry.setDrawRange(lean ? faces.length : 0, lean ? reduced[strokes] : counts[strokes]);
-    const impact = hits[beatAt(hits, age)];
-    const after = still ? .12 : (age - impact) * TICK;
+    const lanes = simple ? 4 : name === 'nova' ? LANES : 8;
+    const sparse = low || still;
+    geometry.setDrawRange(sparse ? full.length : 0, sparse ? reduced[lanes] : counts[lanes]);
     mesh.position.set(p.x, 0, -p.z);
     mesh.rotation.y = -p.swingFacing;
-    mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.2 : 1) * (.85 + .15 * Math.min(1, age / 2)));
-    if (simple && p.chain === 2) mesh.scale.x *= -1;
+    mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.13 : 1) * (.88 + .12 * Math.min(1, age / 3)));
     uniforms.kind.value = names.indexOf(name);
     uniforms.kit.value = p.weapon === 'staff' ? 1 : p.weapon === 'nunchaku' ? 2 : simple && p.chain > 0 && p.chain < 3 ? 3 : 0;
-    uniforms.tint.value.setHex(simple && p.chain === 3 ? 0xff5445 : COLORS[name]);
-    uniforms.phase.value.set(still ? 0 : age * TICK, after, range, still ? .68 : 1 - THREE.MathUtils.smoothstep(age, last + 2, end));
+    uniforms.sideSign.value = (simple ? p.chain : beat) === 2 || beat === 1 ? -1 : 1;
+    uniforms.held.value = Number(still);
+    const color = p.weapon === 'staff' ? (name === 'nova' ? 0xffc570 : 0xaa9bff)
+      : p.weapon === 'nunchaku' ? (beat % 2 ? 0x7deaff : 0xe898ff) : COLORS[name];
+    uniforms.tint.value.setHex(color);
+    const after = (age - hits[beat]) * TICK;
+    // In reduced motion keep the mark in the same place, including between beats, and avoid flashing per hit.
+    uniforms.phase.value.set(still ? 0 : age * TICK, still ? .08 : after, range,
+      still ? .54 : .94 * (1 - THREE.MathUtils.smoothstep(age, last + 2, end)));
   }
   return { mesh, frame };
 }

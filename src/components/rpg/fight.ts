@@ -84,7 +84,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     if (shared) {
       clearPulse(shared);
       shared.renderX = shared.renderZ = undefined;
-      shared.impact = shared.stopTime = 0;
+      shared.stopTime = 0;
     }
     attack = dodge = guard = walking = false;
     suspended = true;
@@ -161,9 +161,9 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     const contact = result.events.find((event) => event.type === 'hit');
     const hurt = result.events.some((event) => event.type === 'damage');
     const finale = player.cast?.art === 'nova' && player.cast.age === KITS[player.weapon].moves.nova.hits[0];
-    if (shared && !ctx.still() && (contact || hurt || finale)) {
-      shared.impact = finale ? 1 : hurt || player.chain === 3 ? .57 : .33;
-      shared.stopTime = finale ? .085 : contact ? .036 : .05;
+    if (shared && !ctx.still() && (contact || hurt)) {
+      // A short confirmation without a scene-wide flash or camera shake.
+      shared.stopTime = finale ? .032 : .018;
     }
     if (player.counter && !was.counter) {
       opts.say(result.events.some((event) => event.type === 'guard') ? 'Makgi · block! Press J to counter' : 'Perfect dodge · strike now');

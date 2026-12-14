@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { combatMarks, strikeWarning } from './combat-marks.ts';
 import { starfall } from './starfall.ts';
 import { moth } from './guardians.ts';
 import { DUMMY } from './world.ts';
@@ -54,6 +55,7 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
   let nextHitLabel = 0;
 
   function tickHitLabels(player: Point, events: readonly EncounterEvent[]) {
+    marks.tick(player, events);
     for (const label of hitLabels) label.age = Math.min(HIT_LABEL_LIFETIME, label.age + TICK);
     for (const event of events) {
       if (event.type !== 'hit' && event.type !== 'damage') continue;
@@ -69,26 +71,22 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
   }
 
   function clearHitLabels() {
+    marks.clear();
     for (const label of hitLabels) label.age = HIT_LABEL_LIFETIME;
     nextHitLabel = 0;
   }
 
-  function decal(name: string, geometry: THREE.RingGeometry) {
-    const mesh = new THREE.Mesh(geometry.rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ depthWrite: false, toneMapped: false }));
-    mesh.name = name;
-    mesh.visible = false;
-    return mesh;
-  }
-  const incoming = decal('rpg_incoming', new THREE.RingGeometry(0.82, 1, 32));
+  const { mesh: incoming, uniforms: warning } = strikeWarning();
   const { mesh: pulse, frame: swing } = starfall();
-  group.add(bugs, incoming, pulse);
+  const marks = combatMarks();
+  group.add(bugs, incoming, pulse, marks.mesh);
 
   function theme(light: boolean) {
     material.emissiveIntensity = light ? 0.12 : 0.45;
     body.setScalar(light ? 1 : 1.35);
     fading.set(light ? '#514a65' : '#605477');
-    flash.setRGB(5, 3, 1.5);
-    incoming.material.color.set(light ? '#b52228' : '#ff685a');
+    flash.setRGB(1.8, 1.22, .84);
+    marks.daylight.value = warning.daylight.value = Number(light);
   }
   theme(false);
 
@@ -125,19 +123,22 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
     }
     bugs.instanceMatrix.needsUpdate = bugs.instanceColor!.needsUpdate = true;
 
-    const area = state.enemies.find(isTelegraph)?.strikeArea;
+    const telegraph = state.enemies.find(isTelegraph), area = telegraph?.strikeArea;
     incoming.visible = !!area;
     if (area) {
       incoming.position.set(area.x, 0.016, -area.z);
       incoming.scale.setScalar(area.radius);
+      warning.progress.value = still ? .65 : Math.max(0, Math.min(1, 1 - (telegraph!.ticks - fraction) / 20));
     }
 
     swing(state.player, still, fraction, lean);
+    marks.frame(state.player, still, fraction);
   }
 
   function release() {
     bugs.dispose();
-    for (const mesh of [bugs, incoming, pulse]) {
+    marks.mesh.dispose();
+    for (const mesh of [bugs, incoming, pulse, marks.mesh]) {
       mesh.geometry.dispose();
       mesh.material.dispose();
     }

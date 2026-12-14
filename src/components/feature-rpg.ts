@@ -351,6 +351,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       const node = hits.children[i] as HTMLElement, on = projectHitLabel(label, ctx.camera, still, ndc);
       node.hidden = !on;
       if (on && node.textContent !== label.text) node.textContent = label.text;
+      if (on && node.dataset.target !== label.target) node.dataset.target = label.target;
       if (on) node.style.translate = `${((ndc.x + 1) * clientWidth / 2).toFixed(1)}px ${((1 - ndc.y) * clientHeight / 2).toFixed(1)}px`;
     });
   }
@@ -499,11 +500,6 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         wind.y += (speed - wind.y) * ease;
         wind.z += (THREE.MathUtils.clamp(Math.sin(delta) * 2, -.46, .46) - wind.z) * ease;
       }
-      const shot = ctx.shared.action;
-      if (shot?.move === 'nova' && !ctx.still()) {
-        const t = THREE.MathUtils.clamp((shot.age-shot.impact)/23,0,1);
-        mainland.view.wave.set(KITS[shot.weapon ?? 'unarmed'].moves.nova.range * (1 - (1-t)**3), shot.age < shot.impact ? 0 : (1-t)**2);
-      } else mainland.view.wave.set(0,0);
       if (mainland.active && ctx.camera instanceof THREE.PerspectiveCamera &&
           mainland.view.cull(ctx.camera, !!ctx.shared.sceneryLean)) ctx.shared.shadowsDirty = true;
       drawFight();

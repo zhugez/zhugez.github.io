@@ -83,7 +83,7 @@ export function createWorldView(seed: number) {
   const glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: true, toneMapped: false }));
   /** Distance fog toward the sky, for the scene the group is in. The distances are for the play camera of room.ts: clear around the character, the colour of the sky where the loaded ground ends. */
   const fog = new THREE.Fog(0, DAY_FOG, 16);
-  const focus = { value: new THREE.Vector3() }, wave = { value: new THREE.Vector2(-1, 0) };
+  const focus = { value: new THREE.Vector3() };
   const breeze = { value: 0 }, lightWater = { value: false }, zenith = { value: new THREE.Color() };
   water.onBeforeCompile = (shader) => {
     shader.uniforms.breeze = breeze;
@@ -115,9 +115,8 @@ export function createWorldView(seed: number) {
   };
   function landscape(shader: THREE.WebGLProgramParametersWithUniforms) {
     shader.uniforms.focus = focus;
-    shader.uniforms.wave = wave;
     shader.uniforms.breeze = breeze;
-    shader.vertexShader = 'uniform float breeze; uniform vec3 focus; uniform vec2 wave; varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+    shader.vertexShader = 'uniform float breeze; uniform vec3 focus; varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       #include <project_vertex>
       vec4 local = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -141,17 +140,12 @@ export function createWorldView(seed: number) {
           vec2 p = site.xz;
           site.x += .036*sin(breeze*2.2 + p.x + p.y*.8);
           gl_Position = projectionMatrix * viewMatrix * vec4(site,1.);
-          if(wave.y>0.) {
-            vec2 direction = p-focus.xz;
-            float bend = wave.y*exp(-4.*abs(length(direction)-wave.x));
-            gl_Position = projectionMatrix * viewMatrix * vec4(site + vec3(direction.x,-2.,direction.y)*bend*.036,1.);
-          }
           if (abs(p.x-8.) < .66 || abs(p.y+22.) < .66 || abs(p.x-24.) < .66 || abs(p.x-40.5) < .66)
             gl_Position = projectionMatrix * viewMatrix * vec4(site.x, -.01, site.z, 1.);
         }
       #endif
     `);
-    shader.fragmentShader = (shader.instancing ? '#define SCATTER\n' : '') + 'varying vec3 site; varying float grass; uniform vec3 focus; uniform vec2 wave;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    shader.fragmentShader = (shader.instancing ? '#define SCATTER\n' : '') + 'varying vec3 site; varying float grass; uniform vec3 focus;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 eye = cameraPosition - focus;
       float t = clamp(dot(site-focus,eye)/dot(eye,eye),0.,1.);
@@ -197,10 +191,6 @@ export function createWorldView(seed: number) {
           float light = max(0.,dot(normalize(cross(dFdx(site),dFdy(site))),vec3(.52,.78,.26)));
           vec3 mist = gl_FragColor.rgb;
           gl_FragColor.rgb = mix(mist, mist*.54 + vec3(.16,.18,.29) + light*vec3(.21,.13,.14), crest);
-        } else if(wave.y>0.) {
-          float dist = length(site.xz-focus.xz);
-          float edge = abs(dist-wave.x);
-          gl_FragColor.rgb += wave.y * vec3(1.,.54,.22) * (.65*exp(-12.*edge) + .35*exp(-1.2*edge) + .36*exp(-.66*dist));
         }
       #endif
     `);
@@ -555,7 +545,7 @@ export function createWorldView(seed: number) {
   glows.name = 'rpg_glow';
 
   return {
-    group, track, cull, wave: wave.value, breeze,
+    group, track, cull, breeze,
     fog,
     marks,
     stands,

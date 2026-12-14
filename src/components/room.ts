@@ -565,27 +565,21 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   const interest = new THREE.Vector3();
   function followMainland(dt: number) {
-    const shot = shared.action, age = shot?.age ?? 0;
+    const shot = shared.action;
     const smooth = THREE.MathUtils.smoothstep;
-    const nova = !motion.matches && shot?.move === 'nova';
-    const close = nova ? smooth(age, 0, 12) * (1 - smooth(age, shot.impact - 8, shot.impact)) : 0;
-    const wide = nova ? smooth(age, shot.impact - 6, shot.impact + 1) * (1 - smooth(age, shot.impact + 8, shot.end)) : 0;
-    const after = shot ? age - shot.impact : -1;
-    const kick = motion.matches ? 0 : (shared.impact ?? 0) * .1;
+    const accent = !motion.matches && shot?.move === 'nova'
+      ? smooth(shot.age, 0, 12) * (1 - smooth(shot.age, shot.impact + 3, shot.end)) : 0;
     const portrait = 1 - smooth(interior.aspect, .46, .85);
-    const distance = THREE.MathUtils.clamp((5.25 + 2 * portrait) / zoom, 2.65, 5.2) + wide * 3.4;
+    const distance = THREE.MathUtils.clamp((5.25 + 2 * portrait) / zoom, 2.65, 5.2) + accent * .32;
     const direction = yaw + sway.x + Math.atan2(OFFSET.x, OFFSET.z);
-    const front = Math.atan2(facing.x, facing.y) - direction;
-    const arc = direction + close * (Math.atan2(Math.sin(front), Math.cos(front)) + .84 - age * .036);
-    const radius = THREE.MathUtils.lerp(distance, 2.48, close);
     exterior.aspect = interior.aspect;
-    exterior.fov = 51 + Math.max(0, 1 - exterior.aspect) * 28 - close * 11 + wide * 10;
+    exterior.fov = 51 + Math.max(0, 1 - exterior.aspect) * 28;
     exterior.position.set(
-      look.x + Math.sin(arc) * radius + kick * Math.sin(after * 4),
-      THREE.MathUtils.lerp(.86 + distance * .42 + wide * 1.45, 1.18, close) + kick * Math.cos(after * 3),
-      look.z + Math.cos(arc) * radius);
-    const shoulder = (.35 + .1 * portrait) * (1 - close);
-    interest.set(look.x + shoulder * Math.cos(direction), 1.1 + close * (.26 + Math.min(.6, player.position.y)), look.z - shoulder * Math.sin(direction));
+      look.x + Math.sin(direction) * distance,
+      .86 + distance * .42 + accent * .16,
+      look.z + Math.cos(direction) * distance);
+    const shoulder = .35 + .1 * portrait;
+    interest.set(look.x + shoulder * Math.cos(direction), 1.1 + accent * .17, look.z - shoulder * Math.sin(direction));
     shared.track?.(exterior, interest, dt);
     exterior.lookAt(interest);
     exterior.updateProjectionMatrix();
@@ -1658,7 +1652,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const stop = Math.min(shared.stopTime ?? 0, elapsed);
     shared.stopTime = (shared.stopTime ?? 0) - stop;
     const dt = elapsed - stop;
-    shared.impact = Math.max(0, (shared.impact ?? 0) - dt * 5);
     lastTime = now;
     const { active, cam = -1 } = opts.get();
     const playing = shared.vinyl;
@@ -1794,9 +1787,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true;
       shadowAt = now;
     }
-    const flash = shared.impact ?? 0;
-    const rise = shared.action?.move === 'nova' && !motion.matches ? THREE.MathUtils.smoothstep(shared.action.age, 6, 34) * (1 - THREE.MathUtils.smoothstep(shared.action.age, 35, 40)) : 0;
-    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1) * (1 - rise * .28 + flash * .24);
+    renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
     const beat = animate && playing ? shared.level : 0;
     loft?.meter(beat);

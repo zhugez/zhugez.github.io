@@ -262,7 +262,9 @@ const fixture = (solids = []) => {
   const pool = view.group.getObjectByName('rpg_bug'), incoming = view.group.getObjectByName('rpg_incoming'), pulse = view.group.getObjectByName('rpg_swing');
   let meshes = 0;
   view.group.traverse((node) => { if (node.isMesh) meshes++; });
-  assert.ok(pool.isInstancedMesh && meshes === 3, 'hit labels add no Three meshes');
+  const marks = view.group.getObjectByName('rpg_contact_marks');
+  assert.ok(pool.isInstancedMesh && marks.isInstancedMesh && meshes === 4, 'one bounded batch for contact marks; DOM labels add no Three meshes');
+  assert.equal(marks.count, 0);
   assert.deepEqual(scenePoint({ x: 2, z: 3 }), { x: 2, z: -3 });
   const open = { move: (x, z, dx, dz) => [x + dx, z + dz], losBlocked: () => false, rng: (n) => n };
   const start = createCombat({ x: 2, z: 3 }, [{ id: 'flash', x: 2, z: 3.7, hp: 1 }]);
@@ -281,7 +283,10 @@ const fixture = (solids = []) => {
     pool.getMatrixAt(0, matrix);
     return [new THREE.Vector3().setFromMatrixScale(matrix).toArray(), pulse.scale.toArray()];
   };
+  view.tickHitLabels(hit.state.player, hit.events);
   view.frame(hit.state, hit.events, true);
+  assert.equal(marks.count, 1);
+  assert.equal(marks.material.uniforms.reduced.value, 1);
   assert.equal(incoming.visible, false, 'interrupt ends the telegraph');
   assert.equal(pulse.visible, true, 'still shows the swing arc');
   assert.equal(pulse.position.z, -hit.state.player.z);
@@ -298,17 +303,32 @@ const fixture = (solids = []) => {
   const moving = scales();
   view.frame(next.state, next.events, false);
   assert.ok(scales()[0][0] < moving[0][0] && scales()[1][0] > moving[1][0], 'motion shrinks a dissolve and expands the swing ring');
+  view.clearHitLabels();
+  assert.equal(marks.count, 0);
+  view.tickHitLabels(hit.state.player, [{ type: 'guard', enemyId: 'flash' }, { type: 'dodge' }]);
+  view.frame(hit.state, [], false);
+  assert.equal(marks.count, 2, 'a block and a dodge share one draw');
+  assert.equal(marks.geometry.getAttribute('markData').getX(0), 5);
+  view.frame(hit.state, [], true);
+  assert.equal(marks.count, 1, 'reduced motion retains the block confirmation but skips the dodge streak');
+  for (let i = 0; i < 14; i++) view.tickHitLabels(hit.state.player, hit.events);
+  view.frame(hit.state, [], false);
+  assert.equal(marks.count, 8, 'impact marks are bounded, even when events arrive every tick');
+  for (let i = 0; i < 12; i++) view.tickHitLabels(hit.state.player, []);
+  view.frame(hit.state, [], false);
+  assert.equal(marks.visible, false, 'expired effects cost no draws');
   const night = pool.material.emissiveIntensity;
   view.theme(true);
   assert.ok(pool.material.emissiveIntensity < night);
   let disposed = 0;
-  for (const mesh of [pool, incoming, pulse]) {
+  for (const mesh of [pool, incoming, pulse, marks]) {
     mesh.geometry.addEventListener('dispose', () => disposed++);
     mesh.material.addEventListener('dispose', () => disposed++);
   }
   pool.addEventListener('dispose', () => disposed++);
+  marks.addEventListener('dispose', () => disposed++);
   view.dispose();
-  assert.equal(disposed, 7, 'all geometry, materials, and the instance buffer owner are disposed');
+  assert.equal(disposed, 10, 'all geometry, materials, and both instance buffer owners are disposed');
   assert.equal(view.group.parent, null);
   assert.equal(view.group.children.length, 0);
 }

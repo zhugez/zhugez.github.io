@@ -75,7 +75,6 @@ export type RoomContext = {
     walkPhase?: number;
     renderX?: number; renderZ?: number;
     stopTime?: number;
-    impact?: number;
     track?: (camera: THREE.PerspectiveCamera, interest: THREE.Vector3, dt: number) => void;
     ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[];
     vinylTour?: {
