@@ -4,6 +4,7 @@ import ts from 'typescript';
 
 // Exercise the runtime without a GPU or a browser clipboard permission prompt.
 const source = (await readFile(new URL('../src/components/profile-runtime.ts', import.meta.url), 'utf8'))
+  .replace("'./artworks'", JSON.stringify(new URL('../src/components/artworks.ts', import.meta.url).href))
   .replace("import { mountAurora } from './aurora';", 'const mountAurora = () => () => {};')
   .replace("import { backdropFrames } from './backdrop-frames';", 'const backdropFrames = () => ({ wake() {}, dispose() {} });');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });

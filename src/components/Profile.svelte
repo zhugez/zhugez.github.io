@@ -3,15 +3,16 @@
   import Rise from './Rise.svelte';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
+  import SelectedProjects from './SelectedProjects.svelte';
   import { ProfileRuntime, createProfileState, GEAR, STUDIO_STOPS, STEPS, type ProfileProps } from './profile-runtime';
+  import { ARTWORKS } from './artworks';
   let props: ProfileProps = $props();
   const state = $state(createProfileState());
   const runtime = new ProfileRuntime(state, () => props);
-  const works = $derived(state.mounted ? window.ARISE_WORKS || [] : []);
   function turnPage(delta: number) {
-    if (state.modalIndex !== null && works.length) state.modalIndex = (state.modalIndex + delta + works.length) % works.length;
+    if (state.modalIndex !== null) state.modalIndex = (state.modalIndex + delta + ARTWORKS.length) % ARTWORKS.length;
   }
-  const modalSrc = $derived(state.modalIndex == null ? '' : works[state.modalIndex]);
+  const modalWork = $derived(state.modalIndex == null ? undefined : ARTWORKS[state.modalIndex]);
   const musicOpen = $derived(state.musicOpen && !state.panelOpen);
   const cur = $derived(state.vinyl?.cur ?? 0);
   const dur = $derived(state.vinyl?.dur ?? 0);
@@ -26,7 +27,7 @@
 </script>
 
 <svelte:window onkeydown={(event) => {
-  if (!modalSrc || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!modalWork || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     turnPage(event.key === 'ArrowLeft' ? -1 : 1);
@@ -134,14 +135,17 @@
               <span class="works-hint"><span class="spotlight-hint">Move your light. Find the colour.</span><span class="enlarge-hint">Select an artwork to enlarge.</span></span>
             </div>
             <div class="works-row">
-              {#each works as src, i}{@const number = String(i + 1).padStart(2, '0')}<button type="button" class="work-cell" onclick={() => state.modalIndex = i} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={'Enlarge artwork ' + number}>
+              {#each ARTWORKS as { src, label }, i (src)}
+                <button type="button" class="work-cell" onclick={() => state.modalIndex = i} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={`Enlarge ${label}`}>
                   <img class="work-base" loading="lazy" decoding="async" src={src} alt="" />
                   <img class="work-color" loading="lazy" decoding="async" src={src} alt="" aria-hidden="true" />
-                  <span class="work-idx" aria-hidden="true">{number}</span>
-                </button>{/each}
+                  <span class="work-label">{label}</span>
+                </button>
+              {/each}
             </div>
-
           </section>
+
+          <SelectedProjects />
 
           <section class="intro-block">
             <Rise as="h2" chars class="display" text="Design, code & sound." />
@@ -284,7 +288,7 @@
           <span style="display:flex;align-items:center;gap:3px;"><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">⌘</kbd><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">K</kbd></span>
         </button>
 
-        <aside class={'music-badge' + (live ? ' is-playing' : '')} style="--track-progress:{dur ? Math.min(1, cur / dur) * 100 : 0}%" aria-label="Music controls" hidden={!state.vinyl || state.boot < 2 || !!modalSrc || state.gearOpen || state.paletteOpen}>
+        <aside class={'music-badge' + (live ? ' is-playing' : '')} style="--track-progress:{dur ? Math.min(1, cur / dur) * 100 : 0}%" aria-label="Music controls" hidden={!state.vinyl || state.boot < 2 || !!modalWork || state.gearOpen || state.paletteOpen}>
           <button type="button" class="music-record" onclick={runtime.toggleMusicBadge} aria-expanded={musicOpen} aria-controls="music-options" aria-label="Vinyl player" title={musicOpen ? 'Hide player' : 'Show player'}>
             <span class="music-disc" aria-hidden="true"></span>
           </button>
@@ -323,11 +327,14 @@
           <button type="button" class="mag glass-strong" onclick={runtime.togglePanel} aria-label="Theme settings" aria-controls="theme-panel" aria-expanded={state.panelOpen} style="width:50px;height:50px;border-radius:50%;border:1px solid var(--bd);cursor:pointer;color:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .15s;" data-style-hover="transform:scale(1.08) rotate(8deg);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></button>
         </div>
 
-        {#if modalSrc}<Modal close={() => runtime.closeModal()} label="Work detail" style="position:fixed;inset:0;z-index:60;background:rgba(5,9,8,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:64px clamp(16px,3vw,40px) 76px;cursor:zoom-out;overscroll-behavior:contain;">
-            <img src={modalSrc} alt="artwork" style="display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 20px 40px rgba(0,0,0,.65));" />
+        {#if modalWork}<Modal close={() => runtime.closeModal()} label="Work detail" style="position:fixed;inset:0;z-index:60;background:rgba(5,9,8,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:64px clamp(16px,3vw,40px) 76px;cursor:zoom-out;overscroll-behavior:contain;">
+            <img src={modalWork.src} alt={modalWork.alt} style="display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 20px 40px rgba(0,0,0,.65));" />
             <div class="work-browser">
               <button type="button" aria-label="Previous artwork" onclick={() => turnPage(-1)}>←</button>
-              <span aria-live="polite">{(state.modalIndex ?? 0) + 1} / {works.length}</span>
+              <span class="work-caption" aria-live="polite" aria-atomic="true">
+                <strong>{modalWork.label}</strong>
+                <span>{(state.modalIndex ?? 0) + 1} / {ARTWORKS.length}</span>
+              </span>
               <button type="button" aria-label="Next artwork" onclick={() => turnPage(1)}>→</button>
             </div>
             <button type="button" onclick={runtime.closeModal} aria-label="Close artwork" style="position:absolute;top:12px;right:16px;width:44px;height:44px;display:grid;place-items:center;border:1px solid #ffffff50;border-radius:50%;background:#0e1426;color:#fff;cursor:pointer;">

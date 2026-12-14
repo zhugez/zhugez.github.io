@@ -144,8 +144,9 @@ try {
   evaluate(`document.querySelector('.room-screen .w11-icon[data-app="firefox"]').focus()`);
   run('press', 'Enter');
   assert.equal(room('roomActivity'), 'computer', 'Enter on a desktop icon must not stand the character up');
-  const screen = until(() => evaluate(`(()=>{const w=document.querySelector('.room-screen .w11-firefox');return w&&{images:w.querySelectorAll('.w11-art img').length,works:(window.ARISE_WORKS||[]).length,links:[...w.querySelectorAll('a')].map(a=>a.getAttribute('href'))}})()`), 20, 'Enter opens the Firefox window');
-  assert.ok(screen.works > 0 && screen.images === screen.works, 'the screen shows every artwork from this page');
+  const screen = until(() => evaluate(`(()=>{const w=document.querySelector('.room-screen .w11-firefox');return w&&{images:[...w.querySelectorAll('.w11-art img')].map(img=>img.src),works:[...document.querySelectorAll('.work-base')].map(img=>img.src),links:[...w.querySelectorAll('a')].map(a=>a.getAttribute('href'))}})()`), 20, 'Enter opens the Firefox window');
+  assert.ok(screen.works.length > 0);
+  assert.deepEqual(screen.images, screen.works, 'the screen shows every artwork from this page');
   assert.ok(screen.links.includes('https://github.com/zhugez') && screen.links.includes('mailto:dezzhuge@gmail.com'), 'the screen lists the real links from this page');
   run('press', 'Escape');
   assert.equal(room('roomActivity'), '', 'Escape leaves the computer view');

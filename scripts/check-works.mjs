@@ -37,6 +37,13 @@ try {
   ready();
   checkHeroHome();
   run('snapshot', '-i');
+  const labels = ['Starlit Gaze', 'Red Scarf', 'Cosmic Glow'];
+  assert.deepEqual(evaluate("[...document.querySelectorAll('.work-cell')].map(button=>button.textContent.trim())"), labels);
+  assert.deepEqual(evaluate("[...document.querySelectorAll('.work-cell')].map(button=>button.getAttribute('aria-label'))"), labels.map(label => 'Enlarge ' + label));
+  assert.deepEqual(evaluate(`[...document.querySelectorAll('#sec-projects article')].map(project => {
+    const link = project.querySelector('a');
+    return [project.querySelector('h3').textContent, link.getAttribute('href'), !!document.querySelector(link.getAttribute('href'))];
+  })`), [['Studio 808', '#sec-music', true], ['Mainland RPG', '#sec-music', true]]);
   assert.equal(evaluate("document.querySelector('.page').style.getPropertyValue('--accent')"), 'hsl(226 72% 68%)');
   assert.equal(evaluate("getComputedStyle(document.querySelector('.page')).getPropertyValue('--bg')"), '#070a15');
   const forced = evaluate(`(()=>{
@@ -71,6 +78,11 @@ try {
   run('snapshot', '-i');
   assert.equal(evaluate("!!document.querySelector('[aria-label=\"Work detail\"]')"), true);
   assert.equal(evaluate(`(()=>{const i=document.querySelector('[aria-label="Work detail"] img'),b=i.getBoundingClientRect(),r=i.naturalWidth/i.naturalHeight;return Math.min(b.width,b.height*r)>i.naturalWidth})()`), true, 'the lightbox enlarges the artwork beyond thumbnail size');
+  assert.equal(evaluate("document.querySelector('.work-caption strong').textContent"), labels[1]);
+  assert.match(evaluate("document.querySelector('[aria-label=\"Work detail\"] img').alt"), /White-haired figure in a red scarf/);
+  run('press', 'ArrowRight');
+  assert.equal(evaluate("document.querySelector('.work-caption strong').textContent"), labels[2]);
+  assert.match(evaluate("document.querySelector('[aria-label=\"Work detail\"] img').alt"), /Dark-haired figure with amber eyes/);
   run('press', 'Escape');
   run('snapshot', '-i');
   assert.equal(evaluate("!!document.querySelector('[aria-label=\"Work detail\"]')"), false);
@@ -93,7 +105,9 @@ try {
   assert.equal(evaluate("getComputedStyle(document.querySelector('.work-base')).filter"), 'none');
   assert.equal(evaluate("getComputedStyle(document.querySelector('.work-color')).display"), 'none');
   assert.equal(evaluate('document.documentElement.scrollWidth<=innerWidth'), true);
-  console.log('PASS: spotlight movement/reset, keyboard modal, original indigo-violet palette dark/light, reduced motion, mobile viewport/no-hover fallback.');
+  const mobileCards = evaluate("[...document.querySelectorAll('#sec-projects article')].map(card=>card.getBoundingClientRect().toJSON())");
+  assert.ok(mobileCards[1].top >= mobileCards[0].bottom, 'project cards stack on small screens');
+  console.log('PASS: labeled artworks, project links, spotlight movement/reset, keyboard modal, original indigo-violet palette dark/light, reduced motion, mobile viewport/no-hover fallback.');
   if (forced) console.log('Headless has no fine pointer: spotlight mechanics tested with a temporary page-only media override.');
 } finally {
   run('set', 'media', 'dark');

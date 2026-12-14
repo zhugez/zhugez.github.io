@@ -1,3 +1,4 @@
+import { ARTWORKS } from './artworks';
 import { mountAurora } from './aurora';
 import { backdropFrames } from './backdrop-frames';
 import type { VinylState } from './room-feature';
@@ -42,10 +43,9 @@ export const STEPS = [
 ];
 
 
-export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
+export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: 0, say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, musicOpen: false, vinyl: null as VinylState | null });
 export type ProfileState = ReturnType<typeof createProfileState>;
 export type ProfileProps = { artistName?: string; handle?: string; statusText?: string; aboutText?: string };
-declare global { interface Window { ARISE_WORKS: string[]; } }
 
 export class ProfileRuntime {
   constructor(public state: ProfileState, private getProps: () => ProfileProps) {}
@@ -96,7 +96,6 @@ export class ProfileRuntime {
     step();
   }
   mount() {
-    this.setState({ mounted: true });
     try { this.setState({ musicOpen: localStorage.getItem('zhugez.music.open') === '1' }); } catch {}
     // custom cursor follow
     this._tx = window.innerWidth / 2; this._ty = window.innerHeight / 2; this._crx = this._tx; this._cry = this._ty;
@@ -389,10 +388,10 @@ export class ProfileRuntime {
             this._sing(vinyl?.line && !this._lyricHidden ? vinyl.sung ?? 0 : 0);
             this.setState({ vinyl });
           },
-          art: (window.ARISE_WORKS || [])[0],
+          art: ARTWORKS[0].src,
           gear: GEAR.map((g) => g.name),
           details: Object.fromEntries(GEAR.map((g) => [g.name, g.desc])),
-          works: window.ARISE_WORKS || [],
+          works: ARTWORKS.map((work) => work.src),
           links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string]),
           onReady: this._studioDone,
           onLoad: this._progress,
