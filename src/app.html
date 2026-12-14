@@ -8,6 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
     <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <script>
+      // No JS or Data Saver: the server-rendered page is immediately usable.
+      // If hydration never arrives, neither the overlay nor scroll lock survives.
+      if (!navigator.connection?.saveData) {
+        document.documentElement.classList.add('studio-starting');
+        setTimeout(() => document.documentElement.classList.remove('studio-starting'), 6000);
+      }
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

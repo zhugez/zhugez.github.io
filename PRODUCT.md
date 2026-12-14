@@ -18,7 +18,8 @@ The studio is a playable 3D model, not a video or a gallery image. Visitors can 
 
 - Keep the portfolio outside the studio unchanged.
 - Rebuild the room's visual design rather than adjust the existing colors.
-- Keep the assembly animation and the option to enter without waiting for it.
+- Keep ZhugeZ’s loading screen until the portfolio and assembled Studio are ready to interact with. Allow early entry or safe fallback on failure; never wait on music or Mainland.
+- Keep the assembly animation as a replay and the option to enter without waiting for it.
 - Preserve walking, object selection, TV, piano, computer, and vinyl playback.
 - Keep a clear route to the record player and wall-mounted records. Place the sofa opposite the TV.
 - Support keyboard and touch controls. Show the assembled room when reduced motion is active.

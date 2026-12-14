@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Rise from './Rise.svelte';
+  import Boot from './Boot.svelte';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
   import SelectedProjects from './SelectedProjects.svelte';
@@ -41,6 +42,7 @@
 {/snippet}
 
 <div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page">
+        {#if state.boot}<Boot {state} skip={runtime.reveal} />{/if}
         <a class="skip-link" href="#content">Skip to content</a>
         <p class="copy-status" role="status">{state.copyStatus}</p>
 
@@ -120,6 +122,9 @@
           <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
             <div class="studio-head">
               <h2 id="make-title" tabindex="-1">Inside the studio</h2>
+              {#if state.studioStatus === 'ready'}
+                <button type="button" class="studio-replay" onclick={runtime.replayEntrance} aria-label="Replay room assembly">↻ Replay</button>
+              {/if}
             </div>
             <div class="studio-frame">
               <div id="studio-preview" class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
@@ -143,7 +148,7 @@
                     </g>
                   </svg>
                   <div class="studio-placeholder-label">{state.studioStill ? 'Studio 808 · still preview' : 'Studio floor plan'}</div>
-                  <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.studioDeferred ? 'Data Saver is on.' : 'The interactive studio loads only when you choose.'}</p>
+                  <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.studioDeferred ? 'Data Saver is on.' : 'Studio 808'}</p>
                   <noscript><p>The interactive studio needs JavaScript.</p></noscript>
                   {#if state.studioStatus === 'error'}
                     <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
@@ -433,3 +438,11 @@
             </div>
           </Modal>{/if}
       </div>
+
+
+<style>
+  .studio-replay { flex: none; min-height: 44px; margin-block: -10px; border: none; background: none; padding: 0; cursor: pointer; color: var(--t2); font: 600 .8125rem 'Hanken Grotesk', sans-serif; }
+  :global(.studio-tour:has([data-room-quality=still])) .studio-replay { display: none; }
+  .studio-replay:hover { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .studio-replay { display: none; } }
+</style>

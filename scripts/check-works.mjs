@@ -18,7 +18,7 @@ const ready = () => {
   // Poll outside the renderer: WebGL compilation can stall a CDP timer callback.
   while (Date.now() < deadline) {
     try {
-      if (evaluate("[...document.querySelectorAll('.work-base')].filter(img=>img.complete&&img.naturalWidth>0).length===3")) {
+      if (evaluate("!document.querySelector('.boot') && [...document.querySelectorAll('.work-base')].filter(img=>img.complete&&img.naturalWidth>0).length===3")) {
         console.log('Artworks ready after ' + Math.round((Date.now() - started) / 1000) + 's');
         return;
       }

@@ -64,7 +64,7 @@ try {
     studio.roomRef(mount);
     await settle();
     assert.equal(studioState.studioDeferred, saveData);
-    assert.equal(studioState.studioStatus, 'waiting', 'attaching the studio is never consent to load 3D');
+    assert.equal(studioState.studioStatus, 'waiting', 'attachment alone does not race the mount-time gate');
     let studioLoads = 0;
     studio._loadStudio = async () => { studioLoads++; };
     studio.loadStudio();
@@ -73,6 +73,23 @@ try {
     assert.equal(studioLoads, 1);
     assert.equal(studioState.studioStatus, 'loading');
   }
+
+  const boot = createProfileState();
+  const startup = new ProfileRuntime(boot, () => ({}));
+  startup._progress(74, 'Warming up Walk');
+  startup._progress(52, 'Earlier work');
+  assert.equal(boot.bootProgress, 74);
+  startup._pageSettled();
+  assert.notEqual(boot.bootProgress, 100, 'the page cannot announce readiness before the studio');
+  startup.reveal();
+  startup._progress(100, 'Ready');
+  assert.equal(boot.boot, false);
+  assert.equal(boot.bootProgress, 74, 'skip is not a false completion and late callbacks cannot reopen it');
+  const sceneFirst = createProfileState();
+  const second = new ProfileRuntime(sceneFirst, () => ({}));
+  sceneFirst.studioStatus = 'ready';
+  second._pageSettled();
+  assert.deepEqual([sceneFirst.bootProgress, sceneFirst.bootStep], [100, 'Ready']);
 
   let observeControls, playVisible = false, playClicks = 0, prevented = false;
   globalThis.MutationObserver = class {

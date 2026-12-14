@@ -15,6 +15,7 @@ import { clearPulse, setPulseKey } from './room-pulse-input';
 import { toonify } from './toon';
 import { createRig, type Gesture } from './room-character';
 import { rigSkinned, type SkinnedRig } from './room-skin';
+import { nextPaint, presented } from './studio-readiness';
 import { createEntrance, frameInterior } from './room-entrance';
 import { fitStudio, FLOOR, ROOM, WALLS } from './room-layout';
 import { createNavigation, RADIUS, REACH } from './room-navigation';
@@ -35,7 +36,8 @@ type Opts = {
   works?: string[];
   links?: [string, string][];
   onVinyl?: (state: VinylState | null) => void;
-  /** Called once: the studio drew its first frame, or it failed. */
+  onProgress?: (percent: number, stage: string) => void;
+  /** Called once: the complete room and entry controls are ready, or setup failed. */
   onReady?: () => void;
 };
 
@@ -138,7 +140,7 @@ export function mountRoom(host: HTMLElement, opts: Opts) {
     room = mountRoomScene(host, opts, restart, true);
   };
   let room = mountRoomScene(host, opts, restart, false);
-  return { deck: () => room.deck?.(), dispose: () => room.dispose() };
+  return { deck: () => room.deck?.(), replay: () => room.replay?.(), dispose: () => room.dispose() };
 }
 
 function slotTexture() {
@@ -163,6 +165,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   try {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !lowQuality, powerPreference: 'high-performance' });
   } catch {
+    host.dataset.roomState = 'error';
     host.classList.add('room-off');
     opts.onReady?.();
     return { dispose() {} };
@@ -313,7 +316,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       pmrem.dispose();
     }
   }
-  buildEnvironment();
   scene.environmentIntensity = 0.24;
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
   const interior = new THREE.PerspectiveCamera(66, 1, 0.06, 80);
@@ -370,14 +372,14 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let yaw = 0, yawGoal = 0, zoom = 1, zoomGoal = 1;
   // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
   const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
-  let disposed = false, loaded = false, reportedFrame = false, visible = false, slow = lowQuality, balanced = false, graphicsPaused = false;
+  let disposed = false, loaded = false, preparing = false, visible = false, slow = lowQuality, balanced = false, graphicsPaused = false;
   const quality = mainlandQuality();
-  let rescue = lowQuality, tier = 0;
+  let rescue = lowQuality, tier = 0, walkLimit = 880;
   let frame = 0, drawn = 0, due = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
   const frameSize = new THREE.Vector2(), bufferSize = new THREE.Vector2();
   let exposure = 1, pendantBase = 0, deskKeyBase = 0, camZone = -1, roamTimer = 0, roamUntil = 0, shadowAt = -Infinity;
   // seen: half of the studio has been in the viewport. The entrance waits for that, so it does not play below the fold.
-  let entrance: ReturnType<typeof createEntrance> | null = null, seen = false;
+  let entrance: ReturnType<typeof createEntrance> | null = null, prepareEntrance: (() => ReturnType<typeof createEntrance>) | undefined, seen = false;
   let lastPlaying = false, lastActive = -1, lastNote = '';
   let hovered: Target | null = null, focused: Target | null = null, hoverAt: { x: number; y: number } | null = null;
   let press: { id: number; x: number; y: number; yaw: number } | null = null, dragging = false, suppressClick = false;
@@ -446,7 +448,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const syncEnter = () => {
     const canEnter = nav.ready && !!joints.body;
     player.visible = canEnter && (!entrance || entrance.stage === 'pending');
-    play.hidden = tour.hidden = enter.hidden = !canEnter || recovery.isConnected;
+    play.hidden = tour.hidden = enter.hidden = !loaded || !canEnter || recovery.isConnected;
   };
   function finishEntrance() {
     if (!entrance) return;
@@ -456,8 +458,16 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     shadowAt = -Infinity;
     syncEnter();
   }
-  const loadModel = (file: string) => loader.loadAsync(new URL('models/' + file, baseUrl).href);
-  void loadModel('character.glb').then((gltf) => {
+  // File transfer takes the first half of the meter. Each model contributes
+  // once, with or without a Content-Length, the rest tracks actual setup steps.
+  let requested = 0, parsed = 0;
+  const loadModel = (file: string) => {
+    requested++;
+    return loader.loadAsync(new URL('models/' + file, baseUrl).href)
+      .finally(() => opts.onProgress?.(8 + Math.floor(42 * ++parsed / requested), 'Unpacking the models'));
+  };
+  opts.onProgress?.(8, 'Loading the studio');
+  const character = loadModel('character.glb').then((gltf) => {
     if (disposed) { release(gltf.scene); return; }
     // A skinned mesh keeps the bounds of its rest pose, so a raised arm could be culled.
     gltf.scene.traverse((node) => {
@@ -625,7 +635,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     frameSize.set(width, height);
     if (!width || !height) return;
     interior.aspect = width / height;
-    if (loaded) {
+    if (loaded || preparing) {
       const saved = look.clone();
       look.copy(center);
       let x = 0, y = 0;
@@ -656,6 +666,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function drawingRatio(width: number, height: number) {
     const ratio = bufferRatio(devicePixelRatio, width, height, slow, handheld.matches || (!nav.away && balanced));
+    if (!nav.away && balanced) return Math.min(ratio, (exploring ? walkLimit : 880) / Math.max(width, height));
     if (!nav.away || rescue) return ratio;
     if (shared.graphics === 'detail') return Math.min(1.5, devicePixelRatio);
     if (shared.graphics === 'eco') return Math.min(ratio, 800 / Math.max(width, height));
@@ -684,10 +695,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       recovery.remove();
       syncEnter();
       if (hadFocus) (exploring ? stage : enter).focus({ preventScroll: true });
-    }
-    if (!reportedFrame) {
-      reportedFrame = true;
-      opts.onReady?.();
     }
     return true;
   }
@@ -798,7 +805,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     target.dirty = true;
     for (const { material } of target.materials) if (target.kind === 'laptop' && material.emissiveMap) material.color.setScalar(off ? 0.06 : 1);
     if (target.object.name === 'room_pendants') {
-      pendants.visible = !off;
+      // Zero intensity keeps the light count (and shader cache keys) stable.
+      pendants.intensity = off ? 0 : pendantBase;
       if (loft) loft.halo.visible = !off;
     }
   }
@@ -1331,8 +1339,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function enterExplore() {
     if (!loaded || exploring || !nav.ready || recovery.isConnected) return;
-    house ??= buildHouse(context!, loft!.glass, architecture);
     exploring = true;
+    if (probeStart > 0) probeStart = probeFrames = 0;
     nav.cancel();
     enteredAt = [nav.x, nav.z];
     finishEntrance();
@@ -1792,27 +1800,32 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     // The room breathes with the music: the speakers report the level, the warm lights follow it.
     const beat = animate && playing ? shared.level : 0;
     loft?.meter(beat);
-    pendants.intensity = pendantBase * (1 + 0.5 * beat);
+    pendants.intensity = loft?.halo.visible === false ? 0 : pendantBase * (1 + 0.5 * beat);
     deskKey.intensity = deskKeyBase * (1 + 0.3 * beat);
     const continuous = playing && animate;
     if (hovered?.deck && playing !== lastPlaying) tip.textContent = label(hovered);
 
-    if (!paced && (continuous || (exploring && busy)) && probeStart >= 0) {
-      if (!probeStart) probeStart = now + 800;
-      else if (now > probeStart) {
+    // A short walk followed by a long pause is not a low frame rate.
+    // Re-sample during interaction, never counting the still time in between.
+    if (!paced && probeStart >= 0) {
+      if (!busy && !continuous && !dragging) {
+        probeStart = probeFrames = 0;
+      } else if (!probeStart) probeStart = now;
+      else {
         probeFrames++;
         if (now - probeStart >= 1200) {
-          const fps = probeFrames / ((now - probeStart) / 1000);
-          const studioQuality = studioProbeQuality(fps);
-          if (studioQuality === 'still') {
+          const studioQuality = studioProbeQuality(probeFrames * 1000 / (now - probeStart));
+          probeFrames = 0;
+          probeStart = now;
+          if (studioQuality === 'still' && balanced) {
             slow = true;
             key.castShadow = recordKey.castShadow = false;
             host.dataset.roomQuality = 'still';
-          } else if (studioQuality === 'balanced') {
+            probeStart = -1;
+          } else if (studioQuality !== 'detail') {
             balanced = true;
             host.dataset.roomQuality = 'balanced';
           }
-          probeStart = -1;
         }
       }
     }
@@ -1951,6 +1964,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const onLeave = (event: PointerEvent) => {
     if (dragging) return;
     hoverAt = null;
+    swayGoal.set(0, 0);
     setHover(null, event.clientX, event.clientY);
     start();
   };
@@ -1987,7 +2001,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     swayGoal.set(-x * SWAY[0] * 2, y * SWAY[1] * 2);
     start();
   };
-  window.addEventListener('pointermove', onSway, { passive: true });
+  canvas.addEventListener('pointermove', onSway, { passive: true });
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && focused && !exploring) focus(null);
   };
@@ -2080,7 +2094,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       // Props in their own files (scripts/prepare-props.sh): a new prop does not need a new export of the room.
       ...['nj81-kana.glb', 'pegboard.glb', 'studio-decor.glb'].map((file) => loadModel(file).catch((error) => { console.error('Studio prop:', error); return null; })),
     ])
-    .then((results) => {
+    .then(async (results) => {
       const [gltf, shell, villa, vinyl, keyboard, pegboard, decor] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
       // Settle every request before releasing: optional models can finish after the studio fails or is disposed.
       if (disposed || !gltf || !shell || !villa) {
@@ -2088,6 +2102,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         if (!disposed) for (const result of results.slice(0, 3)) if (result.status === 'rejected') throw result.reason;
         return;
       }
+      opts.onProgress?.(52, 'Building the studio');
       architecture = villa.scene;
       architecture.visible = false;
       world.add(architecture);
@@ -2198,7 +2213,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         // data-room-reach counts the arm motions that started, for the checks.
         reach: (side) => { if (side !== null && reachHold === null) host.dataset.roomReach = String(++reaches); reachHold = side; start(); },
         addTarget: (extra) => {
-          if (!loaded) { featureTargets.push(extra); return; }
+          if (!loaded && !preparing) { featureTargets.push(extra); return; }
           const box = new THREE.Box3().setFromObject(extra.object);
           targets.push({ object: extra.object, meshes: [], box, label: extra.label, detail: extra.detail ?? '', kind: 'gear', rect: { x0: box.min.x, z0: box.min.z, x1: box.max.x, z1: box.max.z }, zone: -1, deck: false, loose: true, play: true, glow: 0, off: false, dirty: false, materials: [], use: extra.use, hover: extra.hover, actionText: extra.action, gesture: extra.gesture, mainland: extra.mainland, at: extra.at, card: extra.card });
           goto.add(new Option(extra.label, String(targets.length - 1)), [...goto.options].find((option) => option.value && option.parentElement === goto && option.text.localeCompare(extra.label) > 0) ?? null);
@@ -2276,6 +2291,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         return object;
       });
 
+      opts.onProgress?.(58, 'Placing the instruments');
+      await nextPaint();
+      if (disposed) return;
       const replaced = new Set<THREE.Material>();
       const build = (object: THREE.Object3D, name: string, text: string, zone: number, detail: string, kind: Kind) => {
         const target: Target = { object, meshes: [], box: new THREE.Box3(), label: text, detail, kind, rect: { x0: 0, z0: 0, x1: 0, z1: 0 }, zone, deck: kind === 'deck', loose: false, glow: 0, off: false, dirty: false, materials: [] };
@@ -2411,21 +2429,95 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
       key.shadow.camera.updateProjectionMatrix();
 
-      if (!motion.matches && !slow && (opts.get().cam ?? -1) === -1) {
-        entrance = createEntrance(floor, model, contact);
-        yaw = entrance.yaw;
-        zoom = entrance.zoom;
+      // Character, navigation and house must all exist before Walk is enabled.
+      // Keep the normal render loop asleep until the warmed, fully furnished
+      // room is presented. The optional assembly animation is a replay now.
+      opts.onProgress?.(63, 'Preparing the character');
+      await character;
+      if (disposed) return;
+      if (!nav.ready || !joints.body) throw new Error('Studio entry is unavailable');
+      preparing = true;
+      resize();
+      await nextPaint();
+      if (disposed) return;
+      opts.onProgress?.(68, 'Building the house');
+      house = buildHouse(ctx, loft.glass, architecture);
+      buildEnvironment();
+      readAccent();
+      renderer.toneMappingExposure = exposure;
+      // Walk uses different lights and a different projection. A shader warmup
+      // of the embedded room alone still stalls the very first walk. Fit a
+      // low-pixel, real walk draw behind the placeholder without entering play,
+      // changing focus, starting audio, opening the RPG or moving the character.
+      const walking = camera.clone();
+      walking.zoom = 1;
+      walking.updateProjectionMatrix();
+      house.show('', false, walking.position);
+      house.frame(performance.now(), false);
+      key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true;
+      opts.onProgress?.(74, 'Warming up Walk');
+      await nextPaint();
+      if (disposed) return;
+      await renderer.compileAsync(scene, walking);
+      if (disposed) return;
+      renderer.setDrawingBufferSize(160, 120, 1);
+      renderer.render(scene, walking);
+      await presented(renderer.getContext(), () => disposed);
+      if (disposed) return;
+      // Test *settled* Walk frames, never shader compilation or network time.
+      // A slow software renderer can queue seconds of full-screen work before
+      // the regular moving-frame probe has any samples. Give it an earlier,
+      // intermediate pixel budget. Only start *Walk* in the emergency
+      // budget if even a tiny warmed frame consistently takes over 250ms.
+      let fastest = Infinity;
+      for (let sample = 0; sample < 2; sample++) {
+        const before = performance.now();
+        renderer.render(scene, walking);
+        await presented(renderer.getContext(), () => disposed);
+        if (disposed) return;
+        fastest = Math.min(fastest, performance.now() - before);
+        if (fastest < 64 || graphicsPaused || slow) break;
+        if (sample === 1) {
+          balanced = true;
+          if (fastest > 250) walkLimit = 320;
+          host.dataset.roomQuality = 'balanced';
+        }
       }
-      host.dataset.roomBuild = entrance?.stage ?? 'complete';
-      renderer.toneMappingExposure = exposure * (entrance?.light ?? 1);
-      roamTimer = window.setTimeout(roam, 9000);
+      house.home.visible = false;
+      // Set initial LED, lyric, speaker and prop states once, rather than
+      // scheduling a burst of animated catch-up frames during the reveal.
+      for (const feature of features) feature.frame?.({
+        now: performance.now(), dt: 0, animate: false, playing: false,
+        active: opts.get().active, exploring: false, activity: null,
+      });
 
+      opts.onProgress?.(87, 'Lighting the studio');
+      resize();
+      await renderer.compileAsync(scene, view());
+      if (disposed) return;
+      await nextPaint();
+      if (disposed) return;
+      opts.onProgress?.(94, 'Drawing the room');
+      key.shadow.needsUpdate = recordKey.shadow.needsUpdate = true;
+      if (!renderFrame()) throw new Error('Studio frame unavailable');
+      await presented(renderer.getContext(), () => disposed);
+      if (disposed) return;
+      if (graphicsPaused || renderer.getContext().isContextLost()) throw new Error('Studio graphics interrupted');
+
+      prepareEntrance = () => createEntrance(floor, gltf.scene, contact);
+      preparing = false;
       loaded = true;
       canvas.style.cursor = 'grab';
+      host.dataset.roomBuild = 'complete';
       host.dataset.roomState = 'ready';
+      syncEnter();
       if (status === document.activeElement && !enter.hidden) enter.focus({ preventScroll: true });
       status.remove();
-      resize();
+      host.dataset.roomDrawCalls = String(renderer.info.render.calls);
+      host.dataset.roomTriangles = String(renderer.info.render.triangles);
+      shadowAt = performance.now();
+      opts.onReady?.();
+      roamTimer = window.setTimeout(roam, 9000);
     })
     .catch((error: Error) => {
       if (disposed || error.name === 'AbortError') return;
@@ -2438,6 +2530,19 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   return {
     deck: () => shared.deck,
+    replay() {
+      if (disposed || !loaded || exploring || !prepareEntrance || slow || motion.matches) return;
+      finishEntrance();
+      focus(null);
+      camZone = -1;
+      frameZone(-1);
+      look.copy(lookGoal);
+      entrance = prepareEntrance();
+      host.dataset.roomBuild = entrance.stage;
+      seen = true;
+      lastTime = 0;
+      start();
+    },
     dispose() {
       exitExplore();
       disposed = true;
@@ -2462,7 +2567,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       canvas.removeEventListener('pointerenter', readAccent);
       canvas.removeEventListener('click', onClick);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointermove', onSway);
+      canvas.removeEventListener('pointermove', onSway);
       STICK_EVENTS.forEach((type) => stickPad.removeEventListener(type, onStick as EventListener));
       stage.removeEventListener('click', onStageClick);
       goto.removeEventListener('change', onGoto);

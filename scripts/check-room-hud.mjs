@@ -44,8 +44,8 @@ try {
   run('network', 'route', 'https://fonts.googleapis.com/**', '--abort');
   run('open', url);
   run('scrollintoview', '#make-title');
-  await wait(`!!document.querySelector('.studio-placeholder .studio-load')`);
-  run('click', '.studio-placeholder .studio-load');
+  await wait(`!document.querySelector('.boot')`);
+  read("document.querySelector('.studio-placeholder .studio-load')?.click()");
   await wait(room + '?.dataset.roomState === "ready" && !document.querySelector(".boot")', 330);
   await enter();
   console.log('PASS WebGL room opens');

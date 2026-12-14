@@ -30,8 +30,8 @@ const openRoom = () => {
   run('open', url);
   run('wait', '.room');
   evaluate(`document.querySelector('.room').scrollIntoView({block:'center'})`);
-  run('wait', '.studio-placeholder .studio-load');
-  run('click', '.studio-placeholder .studio-load');
+  until(() => evaluate("!document.querySelector('.boot')"), 120, 'the loading screen clears');
+  evaluate("document.querySelector('.studio-placeholder .studio-load')?.click()");
   until(() => {
     try { return room('roomState') === 'ready' && evaluate(`!document.querySelector('.room-enter').hidden`); } catch { return false; }
   }, 120, 'the studio room loads and the launcher appears');

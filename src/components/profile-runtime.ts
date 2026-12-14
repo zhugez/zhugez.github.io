@@ -36,7 +36,7 @@ export const STEPS = [
 ];
 
 
-export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, studioStill: false, studioStatus: 'waiting' as StudioStatus, studioEntry: null as Exclude<StudioEntry, 'explore'> | null, studioEntryReady: false, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
+export const createProfileState = () => ({ modalIndex: null as number | null, theme: 'dark', hue: 226, panelOpen: false, gearOpen: false, copyStatus: '', typed: '', paletteOpen: false, paletteQuery: '', paletteIdx: 0, boot: true, bootProgress: 0, bootStep: 'Starting up', say: 'hi! ✦', poke: 0, studioZone: -1 as StudioZone, studioDeferred: false, studioStill: false, studioStatus: 'waiting' as StudioStatus, studioEntry: null as Exclude<StudioEntry, 'explore'> | null, studioEntryReady: false, musicOpen: false, vinyl: null as VinylState | null, mounted: false });
 export type ProfileState = ReturnType<typeof createProfileState>;
 export type ProfileProps = { artistName?: string; handle?: string; statusText?: string; aboutText?: string };
 
@@ -55,6 +55,7 @@ export class ProfileRuntime {
   _float: HTMLElement[] = []; _fi = 0; _sung = 0;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
   _typeT: any; _sfxStop: any; _copyT: any;
+  _bootTimeout?: ReturnType<typeof setTimeout>; _pageReady = false;
   _studioHost?: HTMLElement; _studioControls?: MutationObserver;
   _roomZone = -1; _loadStudio?: () => Promise<void>;
   _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any;
@@ -98,7 +99,7 @@ export class ProfileRuntime {
     // capability / motion preference
     this._fine = !!(window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches);
     this._rm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches);
-    if (this._fine && !this._rm) document.documentElement.classList.add('dc-cursor-on');
+    if (!this.state.boot && this._fine && !this._rm) document.documentElement.classList.add('dc-cursor-on');
     this._onOver = (e: any) => { if (!this._curRing || !e.target || !e.target.closest) return; this._curRing.classList.toggle('hot', !!e.target.closest('a,button,input,.work-cell')); };
     window.addEventListener('pointerover', this._onOver, { passive: true });
     // style-hover wiring (the DC runtime used to provide this)
@@ -139,7 +140,7 @@ export class ProfileRuntime {
       window.addEventListener('pointerdown', this._onDown, true);
     }
     this._onKey = (e: any) => {
-      if (document.documentElement.classList.contains('room-locked')) return;
+      if (this.state.boot || document.documentElement.classList.contains('room-locked')) return;
       const k = e.key;
       if ((e.metaKey || e.ctrlKey) && (k === 'k' || k === 'K')) { e.preventDefault(); if (this.state.paletteOpen) this._closePalette(); else this._openPalette(); return; }
       if (this.state.paletteOpen) {
@@ -165,9 +166,57 @@ export class ProfileRuntime {
       return moving;
     });
     this._startTyping();
+    // All attachment refs, entry handlers and motion/data preferences exist now.
+    if (this.state.studioDeferred) this.reveal();
+    else {
+      if (this.state.boot) {
+        this._bootTimeout = setTimeout(this.reveal, 45000);
+        this._progress(4, 'Opening Studio 808');
+        void this._preparePage();
+      }
+      this.loadStudio();
+    }
     this._particleFrames?.wake();
     this._ghT = setTimeout(() => this._fetchGitHub(), 2600);
   }
+  _progress = (value: number, label: string) => {
+    if (this._disposed || !this.state.boot || value < this.state.bootProgress) return;
+    this.setState({ bootProgress: value, bootStep: label });
+  };
+  async _preparePage() {
+    // Decode the portfolio, including art below the fold. A broken image or a
+    // slow external font must never hold the local interactive scene hostage.
+    const images = [...this._page.querySelectorAll('img[src]')] as HTMLImageElement[];
+    const pictures = images.filter((image) => new URL(image.src).origin === location.origin && !image.classList.contains('studio-still'));
+    for (const image of pictures) image.loading = 'eager';
+    const fonts = document.querySelector<HTMLLinkElement>('link[href*="fonts.googleapis.com/css"]');
+    const sheet = new Promise<void>((resolve) => {
+      if (!fonts || fonts.sheet) { resolve(); return; }
+      const done = () => resolve();
+      for (const type of ['load', 'error']) fonts.addEventListener(type, done, { once: true, signal: this._abort.signal });
+    });
+    const tasks = [sheet.then(() => document.fonts.ready), ...pictures.map((img) => img.decode())];
+    const limit = setTimeout(() => this._pageSettled(), 5000);
+    await Promise.allSettled(tasks);
+    clearTimeout(limit);
+    this._pageSettled();
+  }
+  _pageSettled() {
+    if (this._disposed || this._pageReady) return;
+    this._pageReady = true;
+    if (this.state.studioStatus === 'ready') this._progress(100, 'Ready');
+  }
+  reveal = () => {
+    if (!this.state.boot || this._disposed) return;
+    clearTimeout(this._bootTimeout);
+    this.setState({ boot: false });
+    if (this._fine && !this._rm) document.documentElement.classList.add('dc-cursor-on');
+    this._particleFrames?.wake();
+  };
+  replayEntrance = () => {
+    this.setState({ studioZone: -1 });
+    this._room?.replay?.();
+  };
   _wireHover() {
     document.querySelectorAll('[data-style-hover]').forEach((el: any) => {
       if (el._hoverBound) return; el._hoverBound = true;
@@ -232,6 +281,7 @@ export class ProfileRuntime {
   dispose() {
     this._disposed = true;
     this._abort.abort();
+    clearTimeout(this._bootTimeout);
     this._clearLyrics();
     this._sfx?.pause();
     this._loadStudio = undefined;
@@ -371,6 +421,7 @@ export class ProfileRuntime {
       if (this._disposed) return;
       this._studioControls?.disconnect();
       this.setState({ studioStatus: 'error', studioEntry: null, studioEntryReady: false });
+      this.reveal();
       this._particleFrames?.wake();
     };
     this._loadStudio = () => import('./room').then((m) => {
@@ -389,16 +440,19 @@ export class ProfileRuntime {
         details: Object.fromEntries(GEAR.map((g) => [g.name, g.desc])),
         works: ARTWORKS.map((work) => work.src),
         links: [...document.querySelectorAll<HTMLAnchorElement>('#sec-tech a, #sec-socials a, #sec-links a')].filter((a) => /^(https?|mailto):/.test(a.getAttribute('href') || '')).map((a) => [[...a.querySelectorAll('div, span')].map((e) => e.childElementCount ? '' : e.textContent.trim()).find(Boolean) || a.href, a.href] as [string, string]),
+        onProgress: this._progress,
         onReady: () => {
           if (this._disposed) return;
           if (el.dataset.roomState !== 'ready') { failed(); return; }
           this.setState({ studioStatus: 'ready' });
+          if (this._pageReady) this._progress(100, 'Ready');
+          else this._progress(98, 'Finishing the portfolio');
           this._particleFrames?.wake();
           this._syncStudioEntry();
         }
       });
     }).catch(failed);
-    // Attaching the SSR host never starts 3D, even when the room is above the fold.
+    // The host is attached before mount decides whether to preload.
     this.setState({ studioDeferred: !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData });
   };
   _makeSprite(rgb: string) {
@@ -429,7 +483,7 @@ export class ProfileRuntime {
     this._pResize = resize; window.addEventListener('resize', resize);
     let drawn = -Infinity;
     this._particleFrames = backdropFrames((now) => {
-      if (this.state.studioStatus === 'loading') return false;
+      if (this.state.boot || this.state.studioStatus === 'loading') return false;
       if (now - drawn < 33) return true;
       drawn = now;
       ctx.clearRect(0, 0, W, H);

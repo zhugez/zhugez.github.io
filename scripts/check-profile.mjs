@@ -30,9 +30,8 @@ try {
   await run('open', `http://127.0.0.1:${port}/__profile_test__`);
   assert.equal(await evaluate(`(async()=>{for(let i=0;i<100;i++){if(window.teardown&&document.querySelector('.page'))return true;await new Promise(r=>setTimeout(r,100))}return false})()`), true);
   for (let cycle = 0; cycle < 2; cycle++) {
-    // Opt into 3D first so teardown has a WebGL context to release.
-    await run('wait', '.studio-placeholder .studio-load');
-    await run('click', '.studio-placeholder .studio-load');
+    // The normal visit starts automatically. Data Saver still needs an opt-in.
+    await evaluate("document.querySelector('.studio-placeholder .studio-load')?.click()");
     const proof = await evaluate(`(async()=>{for(let i=0;i<300&&!document.querySelector('.room canvas');i++)await new Promise(r=>setTimeout(r,100));const studio=!!document.querySelector('.room canvas');const contexts=[...document.querySelectorAll('canvas')].filter(c=>c.dataset.engine).map(c=>c.getContext('webgl2')).filter(Boolean);await window.teardown();return {studio,contexts:contexts.length,lost:contexts.every(c=>c.isContextLost()),disposed:window.disposals,removed:!document.querySelector('.page'),restored:!document.documentElement.classList.contains('dc-cursor-on')&&!document.body.classList.contains('dc-modal-lock')}})()`);
     assert.equal(proof.studio, true, 'the studio mounts before the teardown');
     assert.ok(proof.contexts > 0);

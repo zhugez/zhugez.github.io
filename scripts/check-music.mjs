@@ -40,13 +40,12 @@ try {
   run('set', 'viewport', '1440', '960');
   run('set', 'media', 'dark');
   run('open', url);
-  until(() => evaluate(`!document.querySelector('.boot')`), 30, 'page boots');
+  until(() => evaluate(`!document.querySelector('.boot')`), 120, 'page boots');
   evaluate(`(()=>{const audio=new Audio('/media/vinyl/adele-30-a.m4a');window.__nativeAutoplay='pending';audio.play().then(()=>{audio.pause();return 'played'},error=>error.name).then(result=>window.__nativeAutoplay=result)})()`);
   until(() => evaluate(`window.__nativeAutoplay`) !== 'pending', 10, 'native autoplay probe resolves');
   assert.equal(evaluate(`window.__nativeAutoplay`), 'NotAllowedError', 'the browser applies its native autoplay restriction before any visitor gesture');
-  run('wait', '.studio-placeholder .studio-load');
-  run('click', '.studio-placeholder .studio-load');
-  until(() => room('roomState') === 'ready', 120, 'room loads after opt-in');
+  evaluate("document.querySelector('.studio-placeholder .studio-load')?.click()");
+  until(() => room('roomState') === 'ready', 120, 'room loads and draws both entry views');
   evaluate(`(()=>{const play=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){return play.call(this).catch(error=>{window.__lastPlayError=error.name;throw error})}})()`);
   evaluate(`localStorage.removeItem('zhugez.music.open');document.querySelector('.room').scrollIntoView({block:'center'})`);
   assert.equal(evaluate(`document.querySelectorAll('audio[src*="soft-static"]').length`), 0, 'Soft Static audio is gone');
