@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { FURNITURE, PARTITIONS, WINGS, wingAt } from './house-layout';
-import { POND, GROUND } from './feature-garden';
+import { POND, createKoi } from './feature-garden';
 import { FLOOR } from './room-layout';
 import type { RoomContext } from './room-feature';
 import { paintSkyline, surface } from './room-harbor';
@@ -344,19 +344,9 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material, villa: THREE
     leaves.setColorAt(i, tint.setHex(autumn[Math.floor(i / 11) % autumn.length]));
   }
   home.add(leaves);
-  const scales = new THREE.MeshBasicMaterial({ color: 0xffeed4 });
-  const vermilion = new THREE.MeshBasicMaterial({ color: 0xff7026 });
-  const koi = Array.from({ length: 6 }, (_, i) => {
-    const fish = new THREE.Group();
-    for (const [x, z, w, d, tone] of [[0, 0, .48, .148, i % 2], [.126, 0, .159, .137, 1], [-.01, .026, .14, .104, 1], [-.236, .041, .157, .085, 0], [-.236, -.041, .157, .085, 0]]) {
-      const patch = new THREE.Mesh(shapes.ball, tone ? vermilion : scales);
-      patch.position.set(x, tone ? .016 : 0, z);
-      patch.scale.set(w, .059, d);
-      fish.add(patch);
-    }
-    home.add(fish);
-    return fish;
-  });
+  const koi = createKoi(shapes.ball);
+  const frustum = new THREE.Frustum(), projection = new THREE.Matrix4();
+  home.add(koi.mesh);
   const shells = villa.children.map(object => ({ object, section: object.name.split('_')[0] }));
   villa.traverse(node => {
     if (!(node instanceof THREE.Mesh)) return;
@@ -374,13 +364,10 @@ export function buildHouse(ctx: RoomContext, glass: THREE.Material, villa: THREE
     home,
     frame(now: number, animate: boolean) {
       const close = pools.visible || Math.hypot(ctx.nav.x - POND.x, ctx.nav.z - POND.z) < 7;
-      if (!close && koi[0].position.y !== 0) return false;
-      koi.forEach((fish, i) => {
-        const a = i * 2.4 + (animate ? now * (.00034 + i * .000021) : 0);
-        const r = .59 + i * .182;
-        fish.position.set(POND.x + Math.sin(a) * r, GROUND + .043, POND.z + Math.cos(a) * r * .85);
-        fish.rotation.y = a;
-      });
+      koi.swim(animate ? now : 0, close);
+      const { projectionMatrix, matrixWorldInverse } = ctx.camera;
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(projectionMatrix, matrixWorldInverse));
+      koi.mesh.visible = frustum.intersectsBox(koi.mesh.boundingBox!);
       return close && animate;
     },
     show(mode: string, upstairs: boolean, eye: THREE.Vector3) {

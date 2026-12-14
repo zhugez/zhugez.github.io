@@ -75,6 +75,36 @@ export function gardenLayout(seed = 808) {
 /** The height of the lawn. The studio floor sits on a slab above it. */
 export const GROUND = -0.14;
 
+export function createKoi(ball: THREE.BufferGeometry) {
+  const mesh = new THREE.InstancedMesh(ball, new THREE.MeshBasicMaterial(), 30);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const tint = new THREE.Color();
+  let index = 0;
+  const offsets = Array.from({ length: 6 }, (_, i) => [
+    [0, 0, .48, .148, i % 2], [.126, 0, .159, .137, 1], [-.01, .026, .14, .104, 1],
+    [-.236, .041, .157, .085, 0], [-.236, -.041, .157, .085, 0],
+  ].map(([x, z, w, d, red]) => {
+    mesh.setColorAt(index++, tint.setHex(red ? 0xff7026 : 0xffeed4));
+    return new THREE.Matrix4().makeScale(w, .059, d).setPosition(x, red ? .016 : 0, z);
+  }));
+  const fish = new THREE.Matrix4(), matrix = new THREE.Matrix4();
+  let last: number | undefined;
+  function swim(time: number, close: boolean) {
+    if (time === last || !close && last !== undefined) return;
+    last = time;
+    let slot = 0;
+    offsets.forEach((parts, i) => {
+      const a = i * 2.4 + time * (.00034 + i * .000021), r = .59 + i * .182;
+      fish.makeRotationY(a).setPosition(POND.x + Math.sin(a) * r, GROUND + .043, POND.z + Math.cos(a) * r * .85);
+      for (const part of parts) mesh.setMatrixAt(slot++, matrix.multiplyMatrices(fish, part));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.computeBoundingBox();
+  }
+  return { mesh, swim };
+}
+
 /** The walkable world: the whole floating island, room included. */
 export const WORLD: Rect = { x0: ISLAND.x - ISLAND.rx * 1.4, x1: ISLAND.x + ISLAND.rx * 1.4, z0: ISLAND.z - ISLAND.rz * 1.4, z1: ISLAND.z + ISLAND.rz * 1.4 };
 /** True where a footprint of radius r has no ground under it: past the rim of the island, or in the pond. */
