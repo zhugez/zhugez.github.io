@@ -1,5 +1,6 @@
 /** These are in-game style IDs, not part of the versioned quest save. */
-export type Weapon = 'unarmed' | 'staff' | 'nunchaku';
+import type { Weapon } from '../room-pulse-input.ts';
+export type { Weapon };
 export const weaponNames: Record<Weapon, string> = {
   unarmed: 'Unarmed', staff: 'Trường côn', nunchaku: 'Côn nhị khúc',
 };

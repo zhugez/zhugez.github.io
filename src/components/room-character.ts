@@ -1,4 +1,4 @@
-import type { Weapon } from './rpg/loadout.ts';
+import type { Weapon } from './room-pulse-input';
 
 export type Pivot = { rotation: { x: number; y: number; z: number }; position: { y: number } };
 export type Joints = Partial<Record<'body' | 'head' | 'leg_l' | 'leg_r' | 'knee_l' | 'knee_r' | 'arm_l' | 'arm_r' | 'elbow_l' | 'elbow_r' | 'tail_l' | 'tail_r', Pivot>>;

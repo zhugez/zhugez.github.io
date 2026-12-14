@@ -1,9 +1,8 @@
 import type * as THREE from 'three';
 import type { LedMode } from './room-lights';
 import type { ActionPose, Gesture } from './room-character';
-import type { PulseInput } from './room-pulse-input';
+import type { PulseInput, Weapon } from './room-pulse-input';
 import type { Navigation, Surface } from './room-navigation';
-import type { Weapon } from './rpg/loadout.ts';
 import type { TourDeckState } from './room-vinyl-tour';
 
 /** where: album, side and track position. status: the state of the deck in one or two words. playing: the visitor asked for music, also while the deck still starts. */

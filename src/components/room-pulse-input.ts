@@ -1,3 +1,6 @@
+/** Kit identity shared between the studio rig and the lazy RPG module. */
+export type Weapon = 'unarmed' | 'staff' | 'nunchaku';
+
 /** A keyboard and a captured pointer can hold Pulse independently. */
 export type PulseInput = { chaining?: boolean; pulseKey?: boolean; pulsePointer?: number };
 
