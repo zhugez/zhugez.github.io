@@ -402,6 +402,7 @@ export class ProfileRuntime {
       // link, or the room's own button when a temporary Start button disappears.
       const fromTitle = mode !== 'walk' && mode !== 'play' && mode !== 'explore';
       if (fromTitle) button.dataset.gameEntry = mode;
+      else if (mode === 'play' && button.dataset) button.dataset.gameEntry = 'play';
       const origin = fromTitle ? document.querySelector?.<HTMLElement>('.after-rpg-link') ?? button
         : event?.currentTarget && event.currentTarget instanceof HTMLAnchorElement ? event.currentTarget : button;
       origin.focus({ preventScroll: true });

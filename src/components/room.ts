@@ -201,7 +201,8 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const play = document.createElement('button');
   play.type = 'button';
   play.className = 'house-tour mainland-play';
-  play.textContent = 'Play RPG';
+  play.textContent = 'Play Zhuge World';
+  play.setAttribute('aria-haspopup', 'dialog');
   play.hidden = true;
   const stage = document.createElement('div');
   stage.className = 'room-stage';
@@ -1526,7 +1527,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   play.onclick = () => {
     const mode = play.dataset.gameEntry;
     delete play.dataset.gameEntry;
-    fromGameTitle = !!mode;
+    if (!mode) {
+      window.dispatchEvent(new Event('zhugezgametitle'));
+      return;
+    }
+    fromGameTitle = mode !== 'play';
     shared.startMainland = mode !== 'continue';
     enterExplore();
   };
@@ -1535,7 +1540,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const mode = enter.dataset.gameEntry;
     delete enter.dataset.gameEntry;
     fromGameTitle = mode === 'studio';
-    shared.startStudio = fromGameTitle;
+    shared.startStudio = true;
     enterExplore();
   };
   enter.addEventListener('click', onWalkEntry);
