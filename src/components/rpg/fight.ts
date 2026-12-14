@@ -71,7 +71,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
   const shared = opts.shared;
   // suspended: the play was paused and no frame has run since. That frame runs no tick either, so the time of a pause is never caught up.
   // closed: a frame found the play paused and let go of what was held. A key after that is a new one.
-  let acc = 0, attack = false, dodge = false, suspended = true, closed = false, walking = false, light: boolean | undefined;
+  let acc = 0, attack = false, dodge = false, guard = false, suspended = true, closed = false, walking = false, light: boolean | undefined;
   /** The events of every tick since the last drawn frame, for the view. */
   const drawn: EncounterEvent[] = [];
 
@@ -85,7 +85,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       shared.renderX = shared.renderZ = undefined;
       shared.impact = shared.stopTime = 0;
     }
-    attack = dodge = walking = false;
+    attack = dodge = guard = walking = false;
     suspended = true;
     opts.cues?.stop();
   }
@@ -121,14 +121,14 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     clock += TICK;
     previous = state;
     if (attack && was.attackCooldown > 1 && was.attackCooldown <= 4) buffer = 4;
-    if (!art && !dodge && (buffer || shared?.chaining) && was.attackCooldown <= 1 && !was.cast) attack = true;
-    buffer = dodge || art || was.cast || was.attackCooldown <= 1 ? 0 : Math.max(0, buffer - 1);
+    if (!art && !dodge && !guard && (buffer || shared?.chaining) && was.attackCooldown <= 1 && !was.cast) attack = true;
+    buffer = dodge || guard || art || was.cast || was.attackCooldown <= 1 ? 0 : Math.max(0, buffer - 1);
     const casting = art && !was.cast && was.cooldown[art] <= 1 && !was.dodgeTicks && was.attackCooldown <= 1;
-    if (casting) nav.cancel();
-    else if (!was.cast && (vx || vz)) {
+    if (casting || guard) nav.cancel();
+    else if (!was.cast && !was.guardTicks && (vx || vz)) {
       nav.cancel();
       walk = { x: vx * TICK, z: -vz * TICK };
-    } else if (!was.cast && nav.routing) {
+    } else if (!was.cast && !was.guardTicks && nav.routing) {
       // The leg is asked for once per tick. Only the one that takes the last waypoint ends the route: a search that still runs and a waypoint on the way do not.
       const leg = nav.leg(speed * TICK);
       if (leg) walk = { x: leg[0] * leg[2], z: -leg[1] * leg[2] };
@@ -141,9 +141,9 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     const kit = KITS[weapon];
     const aimReach = art ? kit.moves[art].range : kit.reach + AIM_REACH - KITS.unarmed.reach;
     const aim = swings || casting ? softAim(state!, held ?? was.facing, losBlocked, aimReach) : held;
-    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge, art, weapon }, save.peaceful, save.bench);
+    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge, guard, art, weapon }, save.peaceful, save.bench);
     art = undefined;
-    attack = dodge = false;
+    attack = dodge = guard = false;
     state = result.state;
     const { player } = state;
     // Every sweep the player tried is committed, also one that went nowhere: that is how a blocked route ends. An idle tick commits nothing.
@@ -163,7 +163,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       shared.stopTime = finale ? .085 : contact ? .036 : .05;
     }
     if (player.counter && !was.counter) {
-      opts.say('Perfect dodge · strike now');
+      opts.say(result.events.some((event) => event.type === 'guard') ? 'Makgi · block! Press J to counter' : 'Perfect dodge · strike now');
       cue?.play('guard', 1.3, .8);
     } else if (!player.counter && was.counter) opts.say('');
     if (result.events.some((event) => event.type === 'telegraph-start')) cue?.play('sweep', .64, .27);
@@ -209,13 +209,15 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
   }
 
   /** One press of an action, from a key or a button. It acts once, on the next tick. It closes a card: the visitor asked for the fight. While anything else pauses the play it is turned down here, so a panel that closes before the next frame finds no press waiting; one made before the pause is dropped by pause(). */
-  function press(action: 'attack' | 'dodge' | Art) {
+  function press(action: 'attack' | 'dodge' | 'guard' | Art) {
     if (!mainland.active) return;
+    if (action === 'guard' && shared?.weapon && shared.weapon !== 'unarmed') return;
     ctx.hideCard();
     if (!opts.open()) return;
     opts.cues?.prepare();
     if (action === 'attack') attack = true;
     else if (action === 'dodge') dodge = true;
+    else if (action === 'guard') guard = true;
     else art = action;
     ctx.start();
   }
@@ -263,7 +265,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
 
     /** J attacks and K dodges, on the mainland and while no control has the focus. True when the key was taken; a repeat is taken and does nothing. */
     key(code: string, repeat: boolean, control: boolean) {
-      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : arts.find((name) => code === (name === 'nova' ? 'KeyR' : 'Digit' + SLOTS[name].key));
+      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : code === 'KeyL' && (!shared?.weapon || shared.weapon === 'unarmed') ? 'guard' : arts.find((name) => code === (name === 'nova' ? 'KeyR' : 'Digit' + SLOTS[name].key));
       if (!action || control || !mainland.active) return false;
       if (!repeat) press(action);
       return true;
@@ -316,7 +318,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       view.frame(state, drawn, ctx.still(), shared?.smooth ? previous : null, this.fraction, clock + this.fraction * TICK, shared?.lean);
       drawn.length = 0;
       const { player, enemies } = state;
-      return !suspended && (attack || shared?.chaining || dodge || !!art || !!player.cast || arts.some((name) => player.cooldown[name] > 0) || player.chainWindow > 0 || player.counter > 0 || player.attackCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
+      return !suspended && (attack || shared?.chaining || dodge || guard || !!art || !!player.cast || arts.some((name) => player.cooldown[name] > 0) || player.chainWindow > 0 || player.counter > 0 || player.attackCooldown > 0 || player.guardCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
         || enemies.some((bug) => bug.phase !== 'idle') || view.hitLabels.some((label) => label.age < HIT_LABEL_LIFETIME));
     },
 

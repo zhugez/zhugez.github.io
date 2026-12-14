@@ -16,7 +16,7 @@ import { mantle } from './rpg/guardians.ts';
 import { rectDistance } from './collide.ts';
 import { DUMMY, TRAIL, TRAIL_WIDTH } from './rpg/world.ts';
 import { weaponNames } from './rpg/loadout.ts';
-import { arts, beatAt, KITS, SLOTS, DODGE_TICKS, RECOIL, TICK } from './rpg/combat.ts';
+import { arts, beatAt, KITS, SLOTS, DODGE_TICKS, GUARD_WINDOW, GUARD_COOLDOWN, TAE_COMBO, RECOIL, TICK } from './rpg/combat.ts';
 import { createFight } from './rpg/fight.ts';
 import { projectHitLabel } from './rpg/combat-view.ts';
 
@@ -157,7 +157,13 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   hud.append(hpLine, incoming, said);
   const equipped = () => ctx.shared.weapon ?? 'unarmed';
   const actions = el('div', 'room-rpg-actions'), attackButton = el('button', '', KITS[equipped()].pulse), dodgeButton = el('button', '', 'Dodge');
-  attackButton.type = dodgeButton.type = 'button';
+  const guardButton = el('button', 'art-guard', 'Block');
+  guardButton.type = attackButton.type = dodgeButton.type = 'button';
+  guardButton.dataset.key = 'L';
+  guardButton.setAttribute('aria-keyshortcuts', 'L');
+  guardButton.setAttribute('aria-label', 'Makgi · Block · L');
+  guardButton.title = 'Makgi · Block just before the incoming hit, then press J to counter.';
+  guardButton.addEventListener('click', () => fight.press('guard'));
   attackButton.addEventListener('click', (event) => { if (!event.detail) fight.press('attack'); });
   dodgeButton.addEventListener('click', () => fight.press('dodge'));
   attackButton.addEventListener('pointerdown', (event) => {
@@ -170,7 +176,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     attackButton.addEventListener(type, (event) => releasePulsePointer(ctx.shared, event.pointerId));
   }
-  actions.append(attackButton, dodgeButton);
+  actions.append(attackButton, dodgeButton, guardButton);
   attackButton.dataset.key = 'J';
   dodgeButton.dataset.key = 'K';
   attackButton.setAttribute('aria-keyshortcuts', 'J');
@@ -231,7 +237,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   hits.setAttribute('aria-hidden', 'true');
   hud.hidden = actions.hidden = hits.hidden = true;
   const help = ctx.stage.querySelector<HTMLDetailsElement>('.room-help'), card = ctx.stage.querySelector('.room-card');
-  const keys = [[KITS[equipped()].pulse, 'J'], ['Dodge', 'K']].map(([name, key]) => {
+  const keys = [[KITS[equipped()].pulse, 'J'], ['Dodge', 'K'], ['Makgi · Block', 'L']].map(([name, key]) => {
     const row = el('div'), value = el('dd');
     value.append(el('kbd', '', key), ' on the mainland');
     row.append(el('dt', '', name), value);
@@ -264,6 +270,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     actions.dataset.kit = weapon;
     const kit = KITS[weapon];
     attackButton.textContent = kit.pulse;
+    guardButton.hidden = keys[2].hidden = weapon !== 'unarmed';
     keys[0].querySelector('dt')!.textContent = kit.pulse;
     for (const { button, art } of skills) {
       const { title, effect } = kit.moves[art];
@@ -283,8 +290,21 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     if (!state) return;
     const target = fight.target;
     const active = KITS[state.player.weapon], kit = KITS[equipped()];
-    const combo = move ? active.moves[move].title : state.player.counter ? 'Counter ready'
-      : state.player.chain ? active.pulse + '  ' + '◆'.repeat(state.player.chain) : '';
+    const { player } = state;
+    const combo = move ? active.moves[move].title : player.guardTicks ? 'Makgi · Guard'
+      : player.counter ? 'Counter ready · J'
+      : player.chain ? (player.weapon === 'unarmed' ? TAE_COMBO[player.chain - 1] : active.pulse) + '  ' + '◆'.repeat(player.chain) : '';
+    if (!guardButton.hidden) {
+      const wait = Math.ceil(player.guardCooldown * TICK), ready = !wait;
+      const label = player.guardTicks ? 'Guard' : ready ? 'Block' : wait + 's';
+      if (player.guardCooldown || guardButton.textContent !== label)
+        guardButton.style.setProperty('--wait', (player.guardCooldown / GUARD_COOLDOWN * 100).toFixed(1) + '%');
+      if (changed || guardButton.textContent !== label) {
+        guardButton.textContent = label;
+        guardButton.setAttribute('aria-disabled', String(!ready));
+        guardButton.setAttribute('aria-label', ready ? 'Makgi · Block · L' : 'Makgi · Block · recharging');
+      }
+    }
     if (chain.textContent !== combo) chain.textContent = combo;
     const { hp, maxHp: most } = state.player, text = `HP ${hp}/${most}`;
     if (hpText.textContent !== text) {
@@ -387,7 +407,11 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     const guide = el('div', 'room-rpg-guide');
     guide.append(
       el('h3', '', name + ' · Skills'),
-      el('p', '', 'Try the training dummy by the island sign. Hold J or ' + kit.pulse + ' for a three-beat combo. K dodges. A perfect dodge unlocks the finisher.'),
+      el('p', '', 'Try the training dummy by the island sign. Hold J or ' + kit.pulse + ' for a three-beat combo. K dodges. A perfect dodge sets up the finisher.'),
+      ...(weapon === 'unarmed' ? [
+        el('p', '', 'J · ' + TAE_COMBO.join(' → ')),
+        el('p', '', 'L · Makgi. Time a block against the flashing moth attack, then press J to counter.'),
+      ] : []),
       ...arts.map((art) => {
         const { title, effect } = kit.moves[art];
         return el('p', '', SLOTS[art].key + ' · ' + title + ' · ' + effect);
@@ -491,6 +515,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         } else {
           ctx.shared.action = p.dodgeTicks ? { move: 'dodge', age: DODGE_TICKS - 1 - p.dodgeTicks + f, impact: 1, end: DODGE_TICKS }
             : p.recoil ? { move: 'hurt', age: RECOIL - p.recoil + f, impact: 0, end: RECOIL }
+            : p.guardTicks ? { move: 'guard', age: GUARD_WINDOW - p.guardTicks + f, impact: 0, end: GUARD_WINDOW }
             : p.attackCooldown ? { weapon, move: 'pulse', age: kit.duration - p.attackCooldown + f, impact: 0, end: kit.duration, chain: p.chain, follow: ctx.shared.chaining } : undefined;
         }
       }

@@ -4,7 +4,7 @@ export type Pivot = { rotation: { x: number; y: number; z: number }; position: {
 export type Joints = Partial<Record<'body' | 'head' | 'leg_l' | 'leg_r' | 'knee_l' | 'knee_r' | 'arm_l' | 'arm_r' | 'elbow_l' | 'elbow_r' | 'tail_l' | 'tail_r', Pivot>>;
 export type Gesture = 'wave' | 'water' | 'press' | 'inspect' | 'jump' | 'cheer' | 'stretch' | 'place';
 export type ActionPose = {
-  move: 'gale' | 'bloom' | 'spiral' | 'nova' | 'pulse' | 'dodge' | 'hurt';
+  move: 'gale' | 'bloom' | 'spiral' | 'nova' | 'pulse' | 'dodge' | 'hurt' | 'guard';
   age: number; end: number; impact: number;
   chain?: number; follow?: boolean; weapon?: Weapon; beat?: number;
 };
@@ -48,6 +48,22 @@ const blank = (): Pose => Object.fromEntries(POSE_KEYS.map((key) => [key, 0])) a
 const ramp = (t: number) => smooth(clamp(t, 0, 1));
 function kickPose(p: Pose, action: ActionPose) {
   const { age, impact, end, move, chain, beat = 0 } = action;
+  // Arcade poses for the mascot, distinct from the kicks and weapon effects.
+  if (move === 'guard' || (move === 'pulse' && chain && chain < 3)) {
+    const block = move === 'guard';
+    const w = block ? ramp((end - age) / 3) : 1 - ramp((age - 1) / 8);
+    const left = chain === 2;
+    p.by -= .055 * w;
+    p.brx += .12 * w;
+    p.bry += (block ? 0 : left ? .34 : -.34) * w;
+    p.alx = lerp(p.alx, block || left ? -1.37 : -.59, w);
+    p.arx = lerp(p.arx, block || !left ? -1.37 : -.59, w);
+    p.elx = lerp(p.elx, block || !left ? -1.42 : -.15, w);
+    p.erx = lerp(p.erx, block || left ? -1.42 : -.15, w);
+    p.alz += (block ? -.18 : .21) * w;
+    p.arz -= (block ? -.18 : .21) * w;
+    return 0;
+  }
   const pulse = move === 'pulse', triple = move === 'spiral', sky = move === 'nova';
   const crescent = move === 'bloom', finisher = pulse && chain === 3;
   const left = crescent || (pulse && chain === 2) || (triple && beat === 1);
@@ -59,7 +75,7 @@ function kickPose(p: Pose, action: ActionPose) {
   const flick = 1 - ramp((Math.abs(offset) - .8) / (triple ? 2.2 : sky ? 6 : 3.6));
   const beatWeight = triple ? 1 - ramp((Math.abs(offset) - 1) / 2) : weight;
   const arc = crescent ? .88 * Math.cos((offset + 3) * .28)
-    : triple ? .79 : finisher ? .95 : left ? .66 : .1;
+    : triple ? .79 : finisher ? .55 : left ? .66 : .1;
   const air = sky ? ramp((age - 5) / 20) * ramp(-offset / 9) : 0;
   const landing = sky ? Math.sin(Math.PI * clamp((offset + 1) / 10, 0, 1)) : 0;
   const hop = triple || finisher || crescent ? Math.sin(Math.PI * clamp((age + 1) / (end - 2), 0, 1)) : 0;
@@ -77,7 +93,7 @@ function kickPose(p: Pose, action: ActionPose) {
   p.klx = lerp(p.klx, left ? knee : -1.85 * support, weight);
   p.krx = lerp(p.krx, left ? -1.85 * support : knee, weight);
 
-  const turn = side * beatWeight * (.22 + .38 * flick);
+  const turn = side * beatWeight * (finisher ? .52 + 1.1 * flick : .22 + .38 * flick);
   p.by -= .025 * weight + .06 * landing;
   p.brx += -.24 * flick - .23 * air + .49 * landing;
   p.bry += turn;

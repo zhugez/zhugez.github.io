@@ -141,10 +141,10 @@ const errand = { 'first-print': { status: 'accepted', seen: [] } };
 disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'arrival', xp: 38, quests: errand, records: [], peaceful: false });
 feature = rpgFeature(ctx);
 const hud = byClass('room-rpg-fight'), hp = () => byClass('room-rpg-hp').children[0].textContent, incoming = byClass('room-rpg-incoming'), said = byClass('room-rpg-say');
-const actions = byClass('room-rpg-actions'), [attackButton, dodgeButton] = actions.children, hits = byClass('room-rpg-hits');
+const actions = byClass('room-rpg-actions'), [attackButton, dodgeButton, guardButton] = actions.children, hits = byClass('room-rpg-hits');
 const journal = byClass('room-journal'), journalButton = stage.all().find((node) => 'journal' in node.dataset);
-assert.deepEqual(helpKeys.children.map((row) => row.text), ['Pulse kick J on the mainland', 'Dodge K on the mainland'], 'The help lists J and K');
-assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Pulse kick', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
+assert.deepEqual(helpKeys.children.map((row) => row.text), ['Combo J on the mainland', 'Dodge K on the mainland', 'Makgi · Block L on the mainland'], 'The help lists attack, dodge, and block');
+assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Combo', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
 assert.ok(said.role === 'status' && !hits.contains(said) && hits['aria-hidden'] === 'true' && hits.children.length === 8, 'Only the news is a live region: the −1 labels are a pool for the eye, outside it');
 // Every write to the live region is counted: a reader hears each one.
 let announced = 0;
@@ -255,7 +255,7 @@ frames(3);
 assert.deepEqual(log.gestures, ['press'], 'and swings: the rig makes its gesture once');
 assert.equal(scene.getObjectByName('rpg_swing').visible, true, 'The pulse ring of the swing is drawn');
 frames(20);
-for (const [code, repeat, control, why] of [['KeyJ', true, false, 'A key that repeats is taken and does nothing'], ['KeyJ', false, true, 'With a control in focus J is left to it'], ['KeyK', false, true, 'and K too'], ['KeyL', false, false, 'Another key is not taken']]) {
+for (const [code, repeat, control, why] of [['KeyJ', true, false, 'A key that repeats is taken and does nothing'], ['KeyJ', false, true, 'With a control in focus J is left to it'], ['KeyK', false, true, 'and K too'], ['KeyZ', false, false, 'Another key is not taken']]) {
   from = at();
   nav.cancel();
   assert.equal(feature.key(code, repeat, control), repeat, why);
@@ -501,9 +501,11 @@ for (const [weapon, spell, uniform] of [['staff','Halo',1], ['nunchaku','Ripple'
   ctx.shared.weapon = weapon;
   frame();
   assert.equal(actions.dataset.kit, weapon);
+  assert.equal(guardButton.hidden, true);
+  assert.equal(feature.key('KeyL', false, false), false);
   assert.equal(attackButton.text, KITS[weapon].pulse);
-  assert.equal(actions.children[4].text, spell);
-  actions.children[4].fire('click');
+  assert.equal(actions.children.find(button => button.dataset.key === "3").text, spell);
+  actions.children.find(button => button.dataset.key === "3").fire('click');
   until(() => !!ctx.shared.action, 3, 'resume then cast from the equipped hotbar');
   assert.equal(ctx.shared.action.weapon, weapon);
   assert.equal(scene.getObjectByName('rpg_swing').material.uniforms.kit.value, uniform);
@@ -511,10 +513,10 @@ for (const [weapon, spell, uniform] of [['staff','Halo',1], ['nunchaku','Ripple'
   ctx.shared.weapon = 'unarmed';
   frame();
   assert.equal(ctx.shared.action.weapon, weapon, 'the current spell is not replaced');
-  assert.equal(actions.children[4]['aria-disabled'], 'true');
-  assert.match(actions.children[4]['aria-label'], /Spiral Roundhouse/);
+  assert.equal(actions.children.find(button => button.dataset.key === "3")['aria-disabled'], 'true');
+  assert.match(actions.children.find(button => button.dataset.key === "3")['aria-label'], /Dollyeo Chagi/);
   frames(222);
-  assert.equal(actions.children[4].text, 'Spiral');
+  assert.equal(actions.children.find(button => button.dataset.key === "3").text, 'Spiral');
 }
 feature.exit();
 
@@ -524,6 +526,16 @@ ctx.shared.startMainland = true;
 feature.enter();
 frames(2);
 assert.ok(nav.away && scene.getObjectByName('training_guardian'));
+assert.equal(guardButton.hidden, false);
+assert.equal(feature.key('KeyL', false, false), true);
+frames(2);
+assert.equal(ctx.shared.action.move, 'guard');
+assert.equal(guardButton['aria-disabled'], 'true');
+frames(37);
+guardButton.fire('click');
+frames(2);
+assert.equal(ctx.shared.action.move, 'guard');
+frames(37);
 assert.equal(feature.key('KeyJ', false, false), true);
 ctx.shared.chaining = true;
 frames(26);

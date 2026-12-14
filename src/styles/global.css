@@ -822,3 +822,15 @@ body:has(.room-stage[data-deck=more]) .music-float{bottom:340px;}
   .step+.step{border-left:0;border-top:1px solid var(--bd);}
 
 }
+
+/* Makgi joins the existing Mainland controls only for the unarmed loadout. */
+.room-rpg-actions button.art-guard[hidden]{display:none;}
+.room-stage .room-rpg-actions[data-kit=unarmed]:not([hidden]){grid-template-columns:repeat(7,68px);}
+.room-rpg-actions button.art-guard:not([aria-disabled=true]){--ink:#c6b5ff;}
+@media (max-width:1150px){
+  .room-stage .room-rpg-actions[data-kit=unarmed]:not([hidden]){grid-template-columns:repeat(4,60px);}
+  .room-rpg-actions[data-kit=unarmed] .art-gale{grid-column:1;grid-row:2;}
+}
+@media (max-width:700px){
+  .room-stage .room-rpg-actions[data-kit=unarmed]:not([hidden]){grid-template-columns:repeat(4,clamp(46px,13vw,56px));}
+}

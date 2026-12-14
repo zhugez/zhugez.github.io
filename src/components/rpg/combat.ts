@@ -11,6 +11,9 @@ export const SLOTS = {
 };
 export type Art = keyof typeof SLOTS;
 export const arts = Object.keys(SLOTS) as Art[];
+export const GUARD_WINDOW = 6;
+export const GUARD_COOLDOWN = 36;
+export const TAE_COMBO = ['Jireugi · Lead punch', 'Jireugi · Reverse punch', 'Dwi Chagi · Back kick'] as const;
 export const ATTACK_COOLDOWN = Math.round(0.4 / TICK);
 type Spell = {
   name: string; title: string; effect: string;
@@ -20,12 +23,12 @@ type Kit = { pulse: string; reach: number; duration: number; moves: Record<Art, 
 
 export const KITS: Record<Weapon, Kit> = {
   unarmed: {
-    pulse: 'Pulse kick', reach: .85, duration: ATTACK_COOLDOWN,
+    pulse: 'Combo', reach: .85, duration: ATTACK_COOLDOWN,
     moves: {
-      gale:   { name: 'Gale', title: 'Gale Front Kick', effect: 'Sends a blue arc ahead.', range: 3.6, damage: 2, hits: [7], end: 17, forward: .64 },
-      bloom:  { name: 'Bloom', title: 'Bloom Crescent', effect: 'A green crescent restores 1 HP on contact.', range: 2.2, damage: 2, hits: [13], end: 26 },
-      spiral: { name: 'Spiral', title: 'Spiral Roundhouse', effect: 'Three kicks in a spinning pink halo.', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29 },
-      nova:   { name: 'Starfall', title: 'Starfall Axe Kick', effect: 'Leap into a starburst for 5 damage.', range: 5, damage: 5, hits: [40], end: 72 },
+      gale:   { name: 'Gale', title: 'Ap Chagi · Gale', effect: 'Front kick sends a blue arc ahead.', range: 3.6, damage: 2, hits: [7], end: 17, forward: .64 },
+      bloom:  { name: 'Bloom', title: 'Yeop Chagi · Bloom', effect: 'Side kick opens a jade ring and restores 1 HP on contact.', range: 2.2, damage: 2, hits: [13], end: 26 },
+      spiral: { name: 'Spiral', title: 'Dollyeo Chagi · Spiral', effect: 'Three roundhouse beats in a pink halo.', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29 },
+      nova:   { name: 'Starfall', title: 'Naeryeo Chagi · Starfall', effect: 'Jumping axe kick lands in a starburst for 5 damage.', range: 5, damage: 5, hits: [40], end: 72 },
     },
   },
   staff: {
@@ -111,6 +114,8 @@ type Player = Point & {
   chain: number;
   chainWindow: number;
   counter: number;
+  guardTicks: number;
+  guardCooldown: number;
   dodgeFacing: number;
   dodgeTicks: number;
   dodgeCooldown: number;
@@ -128,6 +133,7 @@ export type CombatInput = {
   attack?: boolean;
   art?: Art;
   dodge?: boolean;
+  guard?: boolean;
   paused?: boolean;
 };
 
@@ -147,6 +153,7 @@ export type CombatEvent =
   | { type: 'telegraph-start'; enemyId: string; area: StrikeArea }
   | { type: 'telegraph-end'; enemyId: string }
   | { type: 'dodge' }
+  | { type: 'guard'; enemyId: string }
   | { type: 'damage'; enemyId: string; hp: number }
   | { type: 'enemy-cleared'; enemyId: string; at: Point }
   | { type: 'ko' }
@@ -167,7 +174,7 @@ export function createCombat(
       x, z, hp: maxHp, maxHp, facing, weapon: 'unarmed', swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
       chain: 0, chainWindow: 0, counter: 0,
       cooldown: { gale: 0, bloom: 0, spiral: 0, nova: 0 }, recoil: 0, practiceHit: 0,
-      dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
+      guardTicks: 0, guardCooldown: 0, dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
     },
     enemies: spawns.map((spawn) => {
       if (!Number.isFinite(spawn.x) || !Number.isFinite(spawn.z) || !Number.isSafeInteger(spawn.hp) || spawn.hp <= 0) {
@@ -225,6 +232,9 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   let seed = state.seed;
   player.attackCooldown = down(player.attackCooldown);
   player.dodgeCooldown = down(player.dodgeCooldown);
+  player.guardCooldown = down(player.guardCooldown);
+  const unarmed = (input.weapon ?? 'unarmed') === 'unarmed';
+  player.guardTicks = unarmed ? down(player.guardTicks) : 0;
   player.immunity = down(player.immunity);
 
   player.chainWindow = down(player.chainWindow);
@@ -238,11 +248,17 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     const { art, age } = player.cast;
     player.cast = age + 1 < KITS[player.weapon].moves[art].end ? { art, age: age + 1 } : undefined;
   }
-  const walk = player.cast ? undefined : input.walk;
+  if (unarmed && input.guard && !input.dodge && !player.guardCooldown && !player.cast
+      && !player.attackCooldown && !player.dodgeTicks && !player.recoil) {
+    player.guardTicks = GUARD_WINDOW;
+    player.guardCooldown = GUARD_COOLDOWN;
+  }
+  const walk = player.cast || player.guardTicks ? undefined : input.walk;
   const walking = walk && Number.isFinite(walk.x) && Number.isFinite(walk.z) && (walk.x !== 0 || walk.z !== 0);
   const facing = Number.isFinite(input.facing) ? input.facing : undefined;
   if (!player.cast && !player.dodgeTicks) player.facing = facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
   if (!player.cast && input.dodge && !player.dodgeCooldown) {
+    player.guardTicks = 0;
     player.dodgeFacing = walking ? Math.atan2(walk.x, walk.z) : player.facing;
     player.dodgeCooldown = DODGE_COOLDOWN;
     player.dodgeTicks = DODGE_TICKS;
@@ -252,7 +268,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     }
     events.push({ type: 'dodge' });
   }
-  if (input.art && !player.cast && !player.dodgeTicks && !player.attackCooldown && !player.cooldown[input.art]) {
+  if (input.art && !player.guardTicks && !player.cast && !player.dodgeTicks && !player.attackCooldown && !player.cooldown[input.art]) {
     player.weapon = input.weapon ?? 'unarmed';
     player.cast = { art: input.art, age: 0 };
     player.chainWindow = player.chain = 0;
@@ -271,7 +287,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
 
   const spell = cast && KITS[player.weapon].moves[cast.art];
   const pulse = cast && spell?.hits.includes(cast.age) ? spell : null;
-  if (pulse || (input.attack && !cast && !player.attackCooldown && !dodging)) {
+  if (pulse || (input.attack && !player.guardTicks && !cast && !player.attackCooldown && !dodging)) {
     if (!pulse) {
       player.weapon = input.weapon ?? 'unarmed';
       player.attackCooldown = KITS[player.weapon].duration;
@@ -363,6 +379,12 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
           setPhase(enemy, 'strike', events);
           const area = enemy.strikeArea!;
           if (!invulnerable && !player.immunity && distance(player, area) <= area.radius + PLAYER_RADIUS && !world.losBlocked(enemy, player)) {
+            if (player.guardTicks) {
+              player.guardTicks = 0;
+              player.counter = 30;
+              events.push({ type: 'guard', enemyId: enemy.id });
+              break;
+            }
             player.chainWindow = player.chain = player.counter = 0;
             player.hp--;
             player.recoil = RECOIL;

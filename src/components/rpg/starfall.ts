@@ -41,6 +41,7 @@ export function starfall() {
         float t=phase.x, after=phase.y, reach=phase.z, fade=phase.w;
         float k=fract(id*.618034), q=fract(id*.324718);
         bool nova=kind==4., wave=kind<=1., spiral=kind==3.;
+        bool punch=kind==0. && kit==3.;
         float flare=smoothstep(-.14,.06,after);
         float front=1.-pow(1.-smoothstep(-.10,nova?.4:.15,after),3.);
         float power=nova?1.55:1.;
@@ -68,6 +69,9 @@ export function starfall() {
             if(!wave) theta=theta*(pair*2.-1.)+t*6.;
             r*=.8+.2*pair;
             h=.53+.5*pair+.24*sin(u*TAU+t*9.);
+          } else if(punch){
+            theta=(u-.5)*1.02+(k-.5)*.15;
+            h=.82+.18*envelope+.1*q;
           } else if(wave){
             // Trace the rising kick rather than a flat hand-height slash.
             h=.39+.78*u+.19*envelope+.07*q;
@@ -175,7 +179,7 @@ export function starfall() {
     mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.2 : 1) * (.85 + .15 * Math.min(1, age / 2)));
     if (simple && p.chain === 2) mesh.scale.x *= -1;
     uniforms.kind.value = names.indexOf(name);
-    uniforms.kit.value = p.weapon === 'staff' ? 1 : p.weapon === 'nunchaku' ? 2 : 0;
+    uniforms.kit.value = p.weapon === 'staff' ? 1 : p.weapon === 'nunchaku' ? 2 : simple && p.chain > 0 && p.chain < 3 ? 3 : 0;
     uniforms.tint.value.setHex(simple && p.chain === 3 ? 0xff5445 : COLORS[name]);
     uniforms.phase.value.set(still ? 0 : age * TICK, after, range, still ? .68 : 1 - THREE.MathUtils.smoothstep(age, last + 2, end));
   }

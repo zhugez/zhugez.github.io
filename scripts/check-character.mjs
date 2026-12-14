@@ -175,7 +175,7 @@ for (const [weapon, kit] of Object.entries(KITS)) {
       for (const j of Object.values(joints)) for (const n of Object.values(j.rotation)) {
         assert.ok(Number.isFinite(n) && Math.abs(n) < 3.2, 'pose stays finite and bounded');
       }
-      if (weapon === 'unarmed' && move !== 'nova' && hits.includes(age - 1)) {
+      if (weapon === 'unarmed' && move !== 'nova' && move !== 'pulse' && hits.includes(age - 1)) {
         const left = move === 'bloom' || beat === 1;
         assert.ok(joints[left ? 'leg_l' : 'leg_r'].rotation.x < -1.15, move + ' beat ' + beat);
       }
@@ -188,4 +188,13 @@ for (const [weapon, kit] of Object.entries(KITS)) {
   }
 }
 
+
+const handPose = (chain) => {
+  const { rig, joints } = setup();
+  for (let age = 0; age < 4; age++) rig.update({ ...base, action: { move: 'pulse', age, impact: 0, end: 12, chain, weapon: 'unarmed' } });
+  return joints;
+};
+assert.ok(handPose(1).arm_r.rotation.x < handPose(1).arm_l.rotation.x);
+assert.ok(handPose(2).arm_l.rotation.x < handPose(2).arm_r.rotation.x);
+assert.ok(handPose(3).leg_r.rotation.x < handPose(1).leg_r.rotation.x);
 console.log('PASS check-character: rest, walk<run, jump arc, sit/recline, piano press, 7 gestures, held reach, press without shake, fuzz, dt clamp');

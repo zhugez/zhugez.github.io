@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { step } from '../src/components/collide.ts';
 import { DUMMY } from '../src/components/rpg/world.ts';
-import { ARTS, KITS, SLOTS, arts, createCombat, tick, TICK } from '../src/components/rpg/combat.ts';
+import { ARTS, KITS, SLOTS, arts, createCombat, tick, TICK, GUARD_WINDOW, GUARD_COOLDOWN } from '../src/components/rpg/combat.ts';
 
 const origin = { x: 0, z: 0 };
 const bug = (id, x = 0, z = 0.7, hp = 2) => ({ id, x, z, hp });
@@ -212,6 +212,38 @@ assert.equal(TICK, 1 / 30);
     assert.equal(result.state.player.hp, dodgeAge < 5 ? 6 : 5, `blocked dodge i-frames on strike at age ${dodgeAge}`);
     if (dodgeAge === 0) assert.deepEqual(result.frames.at(-1).events.map((event) => event.type), ['dodge', 'telegraph-end']);
   }
+}
+
+// Makgi is a short, one-hit arcade block, not a second invulnerability mode.
+{
+  const { state } = windup(planted);
+  for (const weapon of ['unarmed', 'staff', 'nunchaku']) {
+    for (const age of [0, GUARD_WINDOW - 1, GUARD_WINDOW]) {
+      const result = run(state, telegraphTicks, planted, (i) => ({ weapon, guard: i === telegraphTicks - age }));
+      const blocked = weapon === 'unarmed' && age < GUARD_WINDOW;
+      assert.equal(result.state.player.hp, blocked ? 6 : 5);
+      assert.equal(eventsOf(result.events, 'guard').length, Number(blocked));
+      if (blocked) {
+        assert.equal(result.state.player.guardTicks, 0, 'one block consumes the window');
+        assert.equal(result.state.player.guardCooldown, GUARD_COOLDOWN - age);
+        const counter = tick(result.state, { weapon, attack: true }, planted);
+        assert.equal(counter.state.player.chain, 3);
+        assert.equal(counter.state.player.counter, 0);
+        assert.equal(eventsOf(counter.events, 'hit').length, 1);
+      }
+    }
+  }
+  const began = tick(state, { guard: true, attack: true, art: 'gale', walk: { x: 1, z: 0 } }, world);
+  assert.equal(began.state.player.guardTicks, GUARD_WINDOW);
+  assert.equal(began.state.player.swingId, 0);
+  assert.equal(began.state.player.cast, undefined);
+  assert.equal(began.state.player.x, state.player.x);
+  assert.equal(tick(began.state, { guard: true }, planted).state.player.guardTicks, GUARD_WINDOW - 1);
+  assert.equal(tick(began.state, { weapon: 'staff' }, planted).state.player.guardTicks, 0);
+  assert.equal(tick(began.state, { paused: true }, planted).state, began.state);
+  const dodge = tick(began.state, { dodge: true }, planted);
+  assert.equal(dodge.state.player.guardTicks, 0);
+  assert.equal(eventsOf(dodge.events, 'dodge').length, 1);
 }
 
 {
