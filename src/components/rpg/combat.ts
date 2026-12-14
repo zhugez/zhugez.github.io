@@ -1,20 +1,64 @@
 import { DUMMY } from './world.ts';
+import type { Weapon } from './loadout.ts';
 
 export const TICK = 1 / 30;
 
-export const ARTS = {
-  gale:   { name: 'Gale',      key: '1', range: 3.6, damage: 2, hits: [7],         end: 17, cooldown: 75 },
-  bloom:  { name: 'Bloom',     key: '2', range: 2.2, damage: 2, hits: [13],        end: 26, cooldown: 165 },
-  spiral: { name: 'Spiral',    key: '3', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29, cooldown: 210 },
-  nova:   { name: 'Starfall',  key: 'R', range: 5,   damage: 5, hits: [40],        end: 72, cooldown: 540 },
+// A hotbar slot owns its key and cooldown across every loadout. The character,
+// VFX, HUD and simulation all read the same authored game beats (30 Hz).
+export const SLOTS = {
+  gale: { key: '1', cooldown: 75 }, bloom: { key: '2', cooldown: 165 },
+  spiral: { key: '3', cooldown: 210 }, nova: { key: 'R', cooldown: 540 },
 };
-export type Art = keyof typeof ARTS;
-export const arts = Object.keys(ARTS) as Art[];
-const ATTACK_REACH = 0.85;
+export type Art = keyof typeof SLOTS;
+export const arts = Object.keys(SLOTS) as Art[];
+export const ATTACK_COOLDOWN = Math.round(0.4 / TICK);
+type Spell = {
+  name: string; title: string; effect: string;
+  range: number; damage: number; hits: number[]; end: number; forward?: number;
+};
+type Kit = { pulse: string; reach: number; duration: number; moves: Record<Art, Spell> };
+
+export const KITS: Record<Weapon, Kit> = {
+  unarmed: {
+    pulse: 'Pulse kick', reach: .85, duration: ATTACK_COOLDOWN,
+    moves: {
+      gale:   { name: 'Gale', title: 'Gale Front Kick', effect: 'Sends a blue arc ahead.', range: 3.6, damage: 2, hits: [7], end: 17, forward: .64 },
+      bloom:  { name: 'Bloom', title: 'Bloom Crescent', effect: 'A green crescent restores 1 HP on contact.', range: 2.2, damage: 2, hits: [13], end: 26 },
+      spiral: { name: 'Spiral', title: 'Spiral Roundhouse', effect: 'Three kicks in a spinning pink halo.', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29 },
+      nova:   { name: 'Starfall', title: 'Starfall Axe Kick', effect: 'Leap into a starburst for 5 damage.', range: 5, damage: 5, hits: [40], end: 72 },
+    },
+  },
+  staff: {
+    pulse: 'Orbit', reach: 1.25, duration: 16,
+    moves: {
+      gale:   { name: 'Comet', title: 'Comet Path', effect: 'A narrow streak of starlight reaches farther.', range: 4.3, damage: 2, hits: [10], end: 21, forward: .84 },
+      bloom:  { name: 'Grove', title: 'Grove Ring', effect: 'A wide ring restores 1 HP on contact.', range: 3.1, damage: 1, hits: [17], end: 30 },
+      spiral: { name: 'Halo', title: 'Saturn Halo', effect: 'One expanding ring deals 3 damage.', range: 3.3, damage: 3, hits: [17], end: 29 },
+      nova:   { name: 'Eclipse', title: 'Solar Eclipse', effect: 'A giant sun disk deals 4 damage.', range: 5.8, damage: 4, hits: [40], end: 72 },
+    },
+  },
+  nunchaku: {
+    pulse: 'Duet', reach: .78, duration: 10,
+    moves: {
+      gale:   { name: 'Echo', title: 'Twin Echo', effect: 'Two quick sound waves flare ahead.', range: 2.2, damage: 1, hits: [4, 9], end: 17, forward: .4 },
+      bloom:  { name: 'Sync', title: 'Heart Sync', effect: 'A quick pulse restores 1 HP on contact.', range: 1.85, damage: 2, hits: [7], end: 19 },
+      spiral: { name: 'Ripple', title: 'Beat Ripple', effect: 'Four rapid pulses surround you.', range: 1.6, damage: 1, hits: [4, 8, 12, 16], end: 23 },
+      nova:   { name: 'Binary', title: 'Binary Stars', effect: 'Two stars merge for 6 damage nearby.', range: 3.5, damage: 6, hits: [40], end: 72 },
+    },
+  },
+};
+export const ARTS = KITS.unarmed.moves;
+
+/** The nearest authored contact, including the fraction of an interpolated tick. */
+export function beatAt(hits: readonly number[], age: number) {
+  let beat = 0;
+  while (beat + 1 < hits.length && age * 2 >= hits[beat] + hits[beat + 1]) beat++;
+  return beat;
+}
+
 const ARC_COS = Math.cos(50 * Math.PI / 180);
 const ARC_SIN = Math.sin(50 * Math.PI / 180);
 const ATTACK_ACTIVE = 3;
-export const ATTACK_COOLDOWN = Math.round(0.4 / TICK);
 export const RECOIL = 9;
 export const DODGE_TICKS = Math.round(0.23 / TICK);
 const DODGE_STEP = 0.8 / DODGE_TICKS;
@@ -53,6 +97,9 @@ type Player = Point & {
   hp: number;
   maxHp: number;
   facing: number;
+  // Snapshot on an accepted action: changing equipment while paused cannot
+  // rewrite an in-flight spell, extend its active frames or reset a cooldown.
+  weapon: Weapon;
   swingId: number;
   swingFacing: number;
   swingHit: boolean;
@@ -77,6 +124,7 @@ export type CombatInput = {
   walk?: Point;
   facing?: number;
   // One-tick press edges, not held buttons. The caller discards queued edges on pause.
+  weapon?: Weapon;
   attack?: boolean;
   art?: Art;
   dodge?: boolean;
@@ -116,7 +164,7 @@ export function createCombat(
   }
   return {
     player: {
-      x, z, hp: maxHp, maxHp, facing, swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
+      x, z, hp: maxHp, maxHp, facing, weapon: 'unarmed', swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
       chain: 0, chainWindow: 0, counter: 0,
       cooldown: { gale: 0, bloom: 0, spiral: 0, nova: 0 }, recoil: 0, practiceHit: 0,
       dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
@@ -135,16 +183,17 @@ const down = (ticks: number) => Math.max(0, ticks - 1);
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function inAttackArc(player: Player, enemy: Point) {
+  const reach = KITS[player.weapon].reach;
   const dx = enemy.x - player.x, dz = enemy.z - player.z;
   const d = Math.hypot(dx, dz);
   if (d <= BUG_RADIUS) return true;
-  if (d > ATTACK_REACH + BUG_RADIUS) return false;
+  if (d > reach + BUG_RADIUS) return false;
   const sin = Math.sin(player.swingFacing), cos = Math.cos(player.swingFacing);
   const forward = dx * sin + dz * cos;
   if (forward >= d * ARC_COS) return true;
   // Outside the angle, test the circle against the closest point on the sector's straight edge.
   const side = Math.abs(dx * cos - dz * sin);
-  const along = Math.max(0, Math.min(ATTACK_REACH, forward * ARC_COS + side * ARC_SIN));
+  const along = Math.max(0, Math.min(reach, forward * ARC_COS + side * ARC_SIN));
   return Math.hypot(forward - along * ARC_COS, side - along * ARC_SIN) <= BUG_RADIUS;
 }
 
@@ -187,7 +236,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   for (const art of arts) player.cooldown[art] = down(player.cooldown[art]);
   if (player.cast) {
     const { art, age } = player.cast;
-    player.cast = age + 1 < ARTS[art].end ? { art, age: age + 1 } : undefined;
+    player.cast = age + 1 < KITS[player.weapon].moves[art].end ? { art, age: age + 1 } : undefined;
   }
   const walk = player.cast ? undefined : input.walk;
   const walking = walk && Number.isFinite(walk.x) && Number.isFinite(walk.z) && (walk.x !== 0 || walk.z !== 0);
@@ -204,9 +253,10 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     events.push({ type: 'dodge' });
   }
   if (input.art && !player.cast && !player.dodgeTicks && !player.attackCooldown && !player.cooldown[input.art]) {
+    player.weapon = input.weapon ?? 'unarmed';
     player.cast = { art: input.art, age: 0 };
     player.chainWindow = player.chain = 0;
-    player.cooldown[input.art] = ARTS[input.art].cooldown;
+    player.cooldown[input.art] = SLOTS[input.art].cooldown;
     player.swingFacing = player.facing;
   }
   const cast = player.cast;
@@ -219,10 +269,12 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     move(player, world, walk.x, walk.z);
   }
 
-  const pulse = cast && ARTS[cast.art].hits.includes(cast.age) ? ARTS[cast.art] : null;
+  const spell = cast && KITS[player.weapon].moves[cast.art];
+  const pulse = cast && spell?.hits.includes(cast.age) ? spell : null;
   if (pulse || (input.attack && !cast && !player.attackCooldown && !dodging)) {
     if (!pulse) {
-      player.attackCooldown = ATTACK_COOLDOWN;
+      player.weapon = input.weapon ?? 'unarmed';
+      player.attackCooldown = KITS[player.weapon].duration;
       player.chain = player.counter ? 3 : player.chain % 3 + 1;
       player.counter = 0;
       player.chainWindow = 27;
@@ -231,7 +283,8 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     player.swingFacing = player.facing;
     player.swingHit = false;
   }
-  const lastActive = ATTACK_COOLDOWN - ATTACK_ACTIVE + 1;
+  const duration = KITS[player.weapon].duration;
+  const lastActive = duration - ATTACK_ACTIVE + 1;
   if (pulse || player.attackCooldown >= lastActive) {
     const damage = pulse?.damage ?? (player.chain === 3 ? 2 : 1);
     const connects = (target: Point) => {
@@ -239,13 +292,13 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
       const d = distance(player, target);
       if (d > pulse.range) return false;
       const forward = (target.x - player.x) * Math.sin(player.facing) + (target.z - player.z) * Math.cos(player.facing);
-      return (cast?.art !== 'gale' || forward >= d * 0.64) && !world.losBlocked(player, target);
+      return (pulse.forward === undefined || forward >= d * pulse.forward) && !world.losBlocked(player, target);
     };
     const hit = ({ id, x, z, hp }: BugSpawn) => {
       events.push({ type: 'hit', enemyId: id, swingId: player.swingId, hp, at: { x, z }, ...(damage > 1 && { damage }) });
       player.swingHit = true;
     };
-    if (world.practice && (pulse || player.attackCooldown === ATTACK_COOLDOWN) && connects(DUMMY)) {
+    if (world.practice && (pulse || player.attackCooldown === duration) && connects(DUMMY)) {
       hit({ ...DUMMY, hp: 1 });
       player.practiceHit = 10;
     }

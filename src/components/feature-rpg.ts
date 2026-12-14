@@ -15,7 +15,8 @@ import { createWardrobe } from './rpg/wardrobe.ts';
 import { mantle } from './rpg/guardians.ts';
 import { rectDistance } from './collide.ts';
 import { DUMMY, TRAIL, TRAIL_WIDTH } from './rpg/world.ts';
-import { arts, ARTS, ATTACK_COOLDOWN, DODGE_TICKS, RECOIL, TICK } from './rpg/combat.ts';
+import { weaponNames } from './rpg/loadout.ts';
+import { arts, beatAt, KITS, SLOTS, DODGE_TICKS, RECOIL, TICK } from './rpg/combat.ts';
 import { createFight } from './rpg/fight.ts';
 import { projectHitLabel } from './rpg/combat-view.ts';
 
@@ -154,7 +155,8 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   said.setAttribute('role', 'status');
   hpLine.append(hpText, hpBar);
   hud.append(hpLine, incoming, said);
-  const actions = el('div', 'room-rpg-actions'), attackButton = el('button', '', 'Pulse attack'), dodgeButton = el('button', '', 'Dodge');
+  const equipped = () => ctx.shared.weapon ?? 'unarmed';
+  const actions = el('div', 'room-rpg-actions'), attackButton = el('button', '', KITS[equipped()].pulse), dodgeButton = el('button', '', 'Dodge');
   attackButton.type = dodgeButton.type = 'button';
   attackButton.addEventListener('click', (event) => { if (!event.detail) fight.press('attack'); });
   dodgeButton.addEventListener('click', () => fight.press('dodge'));
@@ -180,11 +182,12 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     nova: 'M15 1L18 11L28 15L18 18L15 29L12 18L2 15L12 11ZM6 6L9 9M24 6L21 9M6 24L9 21M21 21L24 24',
   };
   const skills = arts.map((art) => {
-    const { name, key } = ARTS[art], button = el('button', 'art-' + art);
+    const { key } = SLOTS[art], { name, title } = KITS[equipped()].moves[art];
+    const button = el('button', 'art-' + art);
     button.type = 'button';
     button.dataset.key = key;
     button.setAttribute('aria-keyshortcuts', key);
-    button.setAttribute('aria-label', name + ' · ' + key);
+    button.setAttribute('aria-label', title + ' · ' + key);
     button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="${sigils[art]}"/></svg>`;
     const label = el('span', '', name);
     button.append(label);
@@ -228,7 +231,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   hits.setAttribute('aria-hidden', 'true');
   hud.hidden = actions.hidden = hits.hidden = true;
   const help = ctx.stage.querySelector<HTMLDetailsElement>('.room-help'), card = ctx.stage.querySelector('.room-card');
-  const keys = [['Pulse attack', 'J'], ['Dodge', 'K']].map(([name, key]) => {
+  const keys = [[KITS[equipped()].pulse, 'J'], ['Dodge', 'K']].map(([name, key]) => {
     const row = el('div'), value = el('dd');
     value.append(el('kbd', '', key), ' on the mainland');
     row.append(el('dt', '', name), value);
@@ -253,7 +256,23 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     },
   });
   for (const label of fight.view.hitLabels) hits.append(el('span', '', label.text));
+  // Keep the controls themselves mounted so a focused button or captured J
+  // pointer survives a wardrobe change.
+  function syncKit() {
+    const weapon = equipped();
+    if (actions.dataset.kit === weapon) return false;
+    actions.dataset.kit = weapon;
+    const kit = KITS[weapon];
+    attackButton.textContent = kit.pulse;
+    keys[0].querySelector('dt')!.textContent = kit.pulse;
+    for (const { button, art } of skills) {
+      const { title, effect } = kit.moves[art];
+      button.title = title + ' · ' + effect;
+    }
+    return true;
+  }
   function drawFight() {
+    const changed = syncKit();
     const state = fight.state;
     hud.hidden = actions.hidden = !state;
     practice.hidden = foe.hidden = true;
@@ -263,7 +282,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     hits.hidden = !state || fight.suspended;
     if (!state) return;
     const target = fight.target;
-    const combo = state.player.counter ? 'Counter ready' : state.player.chain ? 'Pulse  ' + '◆'.repeat(state.player.chain) : '';
+    const active = KITS[state.player.weapon], kit = KITS[equipped()];
+    const combo = move ? active.moves[move].title : state.player.counter ? 'Counter ready'
+      : state.player.chain ? active.pulse + '  ' + '◆'.repeat(state.player.chain) : '';
     if (chain.textContent !== combo) chain.textContent = combo;
     const { hp, maxHp: most } = state.player, text = `HP ${hp}/${most}`;
     if (hpText.textContent !== text) {
@@ -273,13 +294,14 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     incoming.hidden = !state.enemies.some((bug) => bug.phase === 'telegraph');
     for (const { art, button, label } of skills) {
       const remaining = state.player.cooldown[art], wait = Math.ceil(remaining * TICK);
-      if (remaining || label.textContent !== ARTS[art].name)
-        button.style.setProperty('--wait', (remaining / ARTS[art].cooldown * 100).toFixed(1) + '%');
-      const caption = wait ? wait + 's' : ARTS[art].name;
-      if (label.textContent !== caption) {
+      const { name, title } = kit.moves[art];
+      if (remaining || changed || label.textContent !== name)
+        button.style.setProperty('--wait', (remaining / SLOTS[art].cooldown * 100).toFixed(1) + '%');
+      const caption = wait ? wait + 's' : name;
+      if (changed || label.textContent !== caption) {
         label.textContent = caption;
         button.setAttribute('aria-disabled', String(!!wait));
-        button.setAttribute('aria-label', ARTS[art].name + ' · ' + (wait ? wait + ' seconds' : ARTS[art].key));
+        button.setAttribute('aria-label', title + ' · ' + (wait ? wait + ' seconds' : SLOTS[art].key));
       }
     }
     if (hits.hidden) return;
@@ -360,9 +382,19 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     box.type = 'checkbox';
     box.checked = store.progress.save.peaceful;
     toggle.append(box, 'Peaceful mode · the bugs leave you alone');
-    parts.push(el('h3', '', 'Combat'), el('p', '', 'Practice at the masked dummy by the island sign. Hold J or Pulse attack for a three-hit combo. Dodge with K just before a strike to counter with a finisher.'),
-      el('p', '', '1 · Gale sweeps forward. 2 · Bloom restores 1 HP on hit. 3 · Spiral hits three times. R · Starfall protects you and strikes all around.'),
-      el('h3', '', 'Encounters'), toggle);
+    const weapon = equipped(), kit = KITS[weapon];
+    const name = weapon === 'unarmed' ? 'Taekwondo' : weaponNames[weapon];
+    const guide = el('div', 'room-rpg-guide');
+    guide.append(
+      el('h3', '', name + ' · Skills'),
+      el('p', '', 'Try the training dummy by the island sign. Hold J or ' + kit.pulse + ' for a three-beat combo. K dodges. A perfect dodge unlocks the finisher.'),
+      ...arts.map((art) => {
+        const { title, effect } = kit.moves[art];
+        return el('p', '', SLOTS[art].key + ' · ' + title + ' · ' + effect);
+      }),
+      el('p', '', 'R also shields you during its cast. Switching kits keeps your cooldowns.')
+    );
+    parts.push(guide, el('h3', '', 'Encounters'), toggle);
     journal.replaceChildren(...parts);
   }
   journal.addEventListener('change', (event) => {
@@ -436,7 +468,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       const shot = ctx.shared.action;
       if (shot?.move === 'nova' && !ctx.still()) {
         const t = THREE.MathUtils.clamp((shot.age-shot.impact)/23,0,1);
-        mainland.view.wave.set(5 * (1 - (1-t)**3), shot.age < shot.impact ? 0 : (1-t)**2);
+        mainland.view.wave.set(KITS[shot.weapon ?? 'unarmed'].moves.nova.range * (1 - (1-t)**3), shot.age < shot.impact ? 0 : (1-t)**2);
       } else mainland.view.wave.set(0,0);
       if (mainland.active && ctx.camera instanceof THREE.PerspectiveCamera &&
           mainland.view.cull(ctx.camera, !!ctx.shared.sceneryLean)) ctx.shared.shadowsDirty = true;
@@ -450,12 +482,17 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       const walks = fight.step(dt, vx, vz, speed, facing);
       const p = fight.state?.player;
       if (p) {
-        const cast = p.cast;
-        ctx.shared.action = cast ? { move: cast.art, age: cast.age, impact: ARTS[cast.art].hits[0], end: ARTS[cast.art].end }
-          : p.dodgeTicks ? { move: 'dodge', age: DODGE_TICKS - 1 - p.dodgeTicks, impact: 1, end: DODGE_TICKS }
-          : p.recoil ? { move: 'hurt', age: RECOIL - p.recoil, impact: 0, end: RECOIL }
-          : p.attackCooldown ? { move: 'pulse', age: ATTACK_COOLDOWN - p.attackCooldown, impact: 0, end: ATTACK_COOLDOWN, chain: p.chain, follow: ctx.shared.chaining } : undefined;
-        if (ctx.shared.action) ctx.shared.action.age += fight.fraction;
+        const { cast, weapon } = p, kit = KITS[weapon];
+        const f = fight.fraction;
+        if (cast) {
+          const { hits, end } = kit.moves[cast.art], age = cast.age + f;
+          const beat = beatAt(hits, age);
+          ctx.shared.action = { weapon, move: cast.art, age, impact: hits[beat], beat, end };
+        } else {
+          ctx.shared.action = p.dodgeTicks ? { move: 'dodge', age: DODGE_TICKS - 1 - p.dodgeTicks + f, impact: 1, end: DODGE_TICKS }
+            : p.recoil ? { move: 'hurt', age: RECOIL - p.recoil + f, impact: 0, end: RECOIL }
+            : p.attackCooldown ? { weapon, move: 'pulse', age: kit.duration - p.attackCooldown + f, impact: 0, end: kit.duration, chain: p.chain, follow: ctx.shared.chaining } : undefined;
+        }
       }
       if (walks !== null || journal.hidden) return walks;
       // On the island the fight has no say, and the open journal pauses the play all the same: the room moves nothing, and a route waits.

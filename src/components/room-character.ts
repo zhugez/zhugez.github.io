@@ -1,10 +1,12 @@
+import type { Weapon } from './rpg/loadout.ts';
+
 export type Pivot = { rotation: { x: number; y: number; z: number }; position: { y: number } };
 export type Joints = Partial<Record<'body' | 'head' | 'leg_l' | 'leg_r' | 'knee_l' | 'knee_r' | 'arm_l' | 'arm_r' | 'elbow_l' | 'elbow_r' | 'tail_l' | 'tail_r', Pivot>>;
 export type Gesture = 'wave' | 'water' | 'press' | 'inspect' | 'jump' | 'cheer' | 'stretch' | 'place';
 export type ActionPose = {
   move: 'gale' | 'bloom' | 'spiral' | 'nova' | 'pulse' | 'dodge' | 'hurt';
   age: number; end: number; impact: number;
-  chain?: number; follow?: boolean;
+  chain?: number; follow?: boolean; weapon?: Weapon; beat?: number;
 };
 export type RigInput = {
   action?: ActionPose;
@@ -31,7 +33,7 @@ export type RigInput = {
 const DURATION: Record<Gesture, number> = { wave: 1.2, water: 1.4, press: 0.5, inspect: 1.2, jump: 0.95, cheer: 1, stretch: 1.6, place: 1.2 };
 const CROUCH = 0.15, AIR = 0.6, LAND = 0.2, JUMP_HEIGHT = 0.3, RAMP = 0.15, MAX_DT = 0.05;
 const BEAT = Math.PI * 2 * 76 / 60;
-const POSE_KEYS = ['by', 'brx', 'bry', 'brz', 'hrx', 'hry', 'hrz', 'llx', 'lrx', 'klx', 'krx', 'alx', 'arx', 'alz', 'arz', 'elx', 'erx', 'tx', 'tz'] as const;
+const POSE_KEYS = ['by', 'brx', 'bry', 'brz', 'hrx', 'hry', 'hrz', 'llx', 'lrx', 'llz', 'lrz', 'klx', 'krx', 'alx', 'arx', 'alz', 'arz', 'elx', 'erx', 'tx', 'tz'] as const;
 type Pose = Record<typeof POSE_KEYS[number], number>;
 const JOINT_NAMES = ['body', 'head', 'leg_l', 'leg_r', 'knee_l', 'knee_r', 'arm_l', 'arm_r', 'elbow_l', 'elbow_r', 'tail_l', 'tail_r'] as const;
 
@@ -39,6 +41,86 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const blank = (): Pose => Object.fromEntries(POSE_KEYS.map((key) => [key, 0])) as Pose;
+
+// Choreography is sampled on the simulation clock, not a second animation
+// loop. The room already supplies the full-body turn for Spiral. Each contact
+// gets its own leg silhouette, even when a drawn frame skips over a tick.
+const ramp = (t: number) => smooth(clamp(t, 0, 1));
+function kickPose(p: Pose, action: ActionPose) {
+  const { age, impact, end, move, chain, beat = 0 } = action;
+  const pulse = move === 'pulse', triple = move === 'spiral', sky = move === 'nova';
+  const crescent = move === 'bloom', finisher = pulse && chain === 3;
+  const left = crescent || (pulse && chain === 2) || (triple && beat === 1);
+  const side = left ? 1 : -1;
+  const offset = age - (pulse ? 1 : impact);
+  const rise = ramp((age + 1) / (pulse ? 1 : 4));
+  const settle = ramp((end - age) / (sky ? 20 : 7));
+  const weight = rise * settle;
+  const flick = 1 - ramp((Math.abs(offset) - .8) / (triple ? 2.2 : sky ? 6 : 3.6));
+  const beatWeight = triple ? 1 - ramp((Math.abs(offset) - 1) / 2) : weight;
+  const arc = crescent ? .88 * Math.cos((offset + 3) * .28)
+    : triple ? .79 : finisher ? .95 : left ? .66 : .1;
+  const air = sky ? ramp((age - 5) / 20) * ramp(-offset / 9) : 0;
+  const landing = sky ? Math.sin(Math.PI * clamp((offset + 1) / 10, 0, 1)) : 0;
+  const hop = triple || finisher || crescent ? Math.sin(Math.PI * clamp((age + 1) / (end - 2), 0, 1)) : 0;
+  const float = .74 * air + (triple ? .29 : .16) * hop;
+
+  const support = -.17 * weight - .51 * float - .29 * landing;
+  const angle = sky ? -2.22 * air - .82 * flick : -.92 - (pulse && !finisher ? .67 : 1.02) * flick;
+  const leg = lerp(support, angle, beatWeight);
+  const knee = -.32 * support + (sky ? .35 * air : .94 * (1 - flick)) * beatWeight;
+  const bank = side * arc * (triple ? flick : weight);
+  p.llx = lerp(p.llx, left ? leg : support, weight);
+  p.lrx = lerp(p.lrx, left ? support : leg, weight);
+  p.llz = left ? bank : .09 * weight;
+  p.lrz = left ? -.09 * weight : bank;
+  p.klx = lerp(p.klx, left ? knee : -1.85 * support, weight);
+  p.krx = lerp(p.krx, left ? -1.85 * support : knee, weight);
+
+  const turn = side * beatWeight * (.22 + .38 * flick);
+  p.by -= .025 * weight + .06 * landing;
+  p.brx += -.24 * flick - .23 * air + .49 * landing;
+  p.bry += turn;
+  p.brz += .39 * bank;
+  p.hry -= .64 * turn;
+  p.hrx -= .55 * p.brx * weight;
+  p.alx = lerp(p.alx, -.59 - turn, weight);
+  p.arx = lerp(p.arx, -.59 + turn, weight);
+  p.alz = (.31 + .48 * flick + .37 * air) * weight;
+  p.arz = -p.alz;
+  p.elx = lerp(p.elx, -1.36 + .44 * flick, weight);
+  p.erx = lerp(p.erx, -1.36 + .44 * flick, weight);
+  p.tx += .42 * weight;
+  p.tz += .26 * turn;
+  return float;
+}
+
+// Equipped kits cast an orbit or a pair of light pulses. Neither changes
+// locomotion, collision nor the number of animated bones.
+function auraPose(p: Pose, action: ActionPose) {
+  const { age, impact, end, move, weapon, beat = 0, chain } = action;
+  const twin = weapon === 'nunchaku', sky = move === 'nova';
+  const side = (chain === 2 || beat % 2) ? -1 : 1;
+  const t = age - impact;
+  const w = ramp((age + 1) / (move === 'pulse' ? 1 : 5)) * ramp((end - age) / 8);
+  const glow = 1 - ramp(Math.abs(t) / (twin ? 3 : 7));
+  const air = sky ? ramp((age - 6) / 20) * ramp(-t / 8) : 0;
+  const turn = side * glow * (twin ? .46 : .16);
+  p.by -= .04 * w;
+  p.llx = p.lrx = -.23 * w - .42 * air;
+  p.llz = .19 * w;
+  p.lrz = -.19 * w;
+  p.klx = p.krx = .43 * w + .53 * air;
+  p.bry += turn;
+  p.hry -= turn * .63;
+  p.brx += (.2 * glow - .08 * w);
+  p.alx = lerp(p.alx, -.54 - turn - air, w);
+  p.arx = lerp(p.arx, -.54 + turn - air, w);
+  p.alz = (.45 + (twin ? .29 : .88) * glow) * w;
+  p.arz = -p.alz;
+  p.elx = p.erx = -(.88 - .38 * glow) * w;
+  return .58 * air;
+}
 
 export function createRig(joints: Joints) {
   const rest = Object.fromEntries(JOINT_NAMES.map((name) => {
@@ -64,8 +146,8 @@ export function createRig(joints: Joints) {
     if (body) body.position.y = rest.body.py + p.by;
     set('body', p.brx, p.bry, p.brz);
     set('head', p.hrx, p.hry, p.hrz);
-    set('leg_l', p.llx);
-    set('leg_r', p.lrx);
+    set('leg_l', p.llx, undefined, p.llz);
+    set('leg_r', p.lrx, undefined, p.lrz);
     set('knee_l', p.klx);
     set('knee_r', p.krx);
     set('elbow_l', p.elx);
@@ -242,14 +324,7 @@ export function createRig(joints: Joints) {
     }
 
     if (animate && input.action && !seated) {
-      const { move, age, end, impact } = input.action;
-      const ramp = (t: number) => smooth(clamp(t, 0, 1));
-      const recover = 1 - ramp((age - impact - 2) / (end - impact - 2));
-      const release = ramp((age - impact + 3) / 3);
-      const wind = ramp((age + 1) / Math.max(1, impact - 3)) * (1 - release);
-      const drive = recover * release;
-      const sweep = drive - wind;
-      const spiral = move === 'spiral', nova = move === 'nova', wide = move === 'bloom';
+      const { move, age, end, weapon } = input.action;
       if (move === 'dodge' || move === 'hurt') {
         const force = Math.sin(Math.PI * (age + 1) / (end + 1));
         p.brx += force * (move === 'dodge' ? .72 : -.4);
@@ -259,44 +334,7 @@ export function createRig(joints: Joints) {
         p.llx -= .5 * force;
         p.by -= .08 * force;
       } else {
-        const tuck = wind + .6 * drive;
-        const landing = nova ? Math.sin(Math.PI * clamp((age - impact + 1) / 10, 0, 1)) : 0;
-        const air = nova ? ramp((age - 5) / 21) * (1 - ramp((age - 34) / 6)) : 0;
-        lift = .74 * air;
-        p.by -= .09 * tuck + .1 * landing;
-        p.llx -= .66 * tuck + .54 * air;
-        p.lrx += .26 * sweep;
-        p.klx += .78 * tuck + .51 * air;
-        p.krx += .46 * tuck + .64 * air;
-        p.brx += .38 * drive - .21 * wind + .38 * landing;
-        p.bry += (spiral ? 1.14 * Math.sin(age * Math.PI / 6) * tuck : .79 * sweep);
-        p.brz += .19 * sweep;
-        p.hry -= .55 * p.bry;
-        p.hrx -= .53 * p.brx;
-        p.arx = -.96 * drive - (nova ? 2.87 : wide ? 1.4 : .14) * wind;
-        p.alx = nova || wide ? p.arx : -.99 * wind + .7 * drive;
-        p.arz = (wide || spiral ? 1.4 : .66) * tuck;
-        p.alz = -p.arz;
-        p.erx = -.92 * wind - .21 * drive;
-        p.elx = -.42 * tuck;
-        p.tx += .56 * tuck;
-        p.tz -= .32 * sweep;
-        if (move === 'pulse') {
-          const reverse = input.action.chain === 2;
-          const prep = input.action.follow ? ramp((age - 7) / 4) : 0;
-          const heavy = input.action.chain === 3;
-          p.bry = (reverse ? -1 : 1) * (.92 * drive + .57 * prep);
-          p.brx += (heavy ? .39 : .1) * drive - .17 * prep;
-          p.arx -= .54 * drive + .9 * prep;
-          p.elx -= .57 * prep;
-          if (heavy) {
-            p.alx = p.arx;
-            p.by -= .073 * drive;
-          } else if (reverse) {
-            [p.arx, p.alx] = [p.alx, p.arx];
-            [p.erx, p.elx] = [p.elx, p.erx];
-          }
-        }
+        lift = weapon && weapon !== 'unarmed' ? auraPose(p, input.action) : kickPose(p, input.action);
       }
     }
     const rate = blend(40);

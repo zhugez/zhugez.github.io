@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { ARTS, ATTACK_COOLDOWN, TICK, type CombatState } from './combat.ts';
+import { beatAt, KITS, TICK, type CombatState } from './combat.ts';
 
+const FIRST = [0];
 const COLORS = { pulse: 0xffbf66, gale: 0x59ddff, bloom: 0x63ffb0, spiral: 0xfb84d1, nova: 0xffad4c };
 
 export function starfall() {
@@ -26,13 +27,13 @@ export function starfall() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setIndex(faces.concat(sparse));
   const uniforms = {
-    tint: { value: new THREE.Color() }, phase: { value: new THREE.Vector4() }, kind: { value: 0 },
+    tint: { value: new THREE.Color() }, phase: { value: new THREE.Vector4() }, kind: { value: 0 }, kit: { value: 0 },
   };
   const material = new THREE.ShaderMaterial({
     uniforms, side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false,
     vertexShader: `
       uniform vec4 phase;
-      uniform float kind;
+      uniform float kind, kit;
       varying vec4 ink;
       const float TAU=6.2831853;
       void main() {
@@ -51,13 +52,27 @@ export function starfall() {
         float envelope=sin(3.14159*u);
         if(id<12.){
           float band=mod(id,3.);
-          if(wave) theta=(u-.5)*1.95+(k-.5)*.25;
+          if(wave) theta=(u-.5)*(kind==0.?1.8:kit==1.?1.15:kit==2.?2.32:1.75)+(k-.5)*.16;
           else theta+=t*(spiral?9.:3.)+cos(u*4.)*.12;
           float gather=.72+.22*sin(t*6.+id);
           r=mix(gather,reach*(.95-.22*k),front);
           h=.64+(u-.5)*(.8+q)*cos(id*3.)+.14*sin(5.*u+id)+.21*q;
           if(nova) h+=mix(t*(u+.46),q*.65,flare);
-          if(spiral) h+=.4*sin(id+u*4.+t*10.);
+          if(kit==1.){
+            // Long, level orbits around a constellation.
+            if(!wave) theta=u*TAU+t*2.+k*TAU;
+            h=.76+.3*sin(theta+band*2.)+.08*q;
+          } else if(kit==2.){
+            // Paired ripples, out of phase, using the same indexed surface.
+            float pair=mod(id,2.);
+            if(!wave) theta=theta*(pair*2.-1.)+t*6.;
+            r*=.8+.2*pair;
+            h=.53+.5*pair+.24*sin(u*TAU+t*9.);
+          } else if(wave){
+            // Trace the rising kick rather than a flat hand-height slash.
+            h=.39+.78*u+.19*envelope+.07*q;
+          } else if(spiral) h+=.4*sin(id+u*4.+t*10.);
+          else if(!nova) h=.4+.8*envelope+.18*q;
           width=(band==0.?.089:.024)*power*(.48+flare);
           alpha*=band==0.?.95:.61;
           if(id>5. && wave) alpha=0.;
@@ -142,21 +157,25 @@ export function starfall() {
   const names = Object.keys(COLORS);
   function frame(p: CombatState['player'], still: boolean, fraction: number, lean: boolean) {
     const name = p.cast?.art ?? 'pulse';
-    const age = (p.cast?.age ?? ATTACK_COOLDOWN - p.attackCooldown) + fraction;
-    const { hits, end, range } = name === 'pulse' ? { hits: [0], end: 10, range: 1.04 } : ARTS[name];
-    mesh.visible = !!p.cast || (p.swingId > 0 && age < end);
+    mesh.visible = !!p.cast || p.attackCooldown > 2;
     if (!mesh.visible) return;
+    const kit = KITS[p.weapon];
+    const age = (p.cast?.age ?? kit.duration - p.attackCooldown) + fraction;
+    const skill = p.cast && kit.moves[p.cast.art];
+    const hits = skill?.hits ?? FIRST;
+    const end = skill?.end ?? kit.duration - 2, range = skill?.range ?? kit.reach + .19;
     const last = hits[hits.length - 1];
     const simple = name === 'pulse';
     const strokes = simple ? 6 : name === 'nova' ? 148 : 86;
     geometry.setDrawRange(lean ? faces.length : 0, lean ? reduced[strokes] : counts[strokes]);
-    const impact = hits.find((hit) => age < hit + 4) ?? last;
+    const impact = hits[beatAt(hits, age)];
     const after = still ? .12 : (age - impact) * TICK;
     mesh.position.set(p.x, 0, -p.z);
     mesh.rotation.y = -p.swingFacing;
     mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.2 : 1) * (.85 + .15 * Math.min(1, age / 2)));
     if (simple && p.chain === 2) mesh.scale.x *= -1;
     uniforms.kind.value = names.indexOf(name);
+    uniforms.kit.value = p.weapon === 'staff' ? 1 : p.weapon === 'nunchaku' ? 2 : 0;
     uniforms.tint.value.setHex(simple && p.chain === 3 ? 0xff5445 : COLORS[name]);
     uniforms.phase.value.set(still ? 0 : age * TICK, after, range, still ? .68 : 1 - THREE.MathUtils.smoothstep(age, last + 2, end));
   }

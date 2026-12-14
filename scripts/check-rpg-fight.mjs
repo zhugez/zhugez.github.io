@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BENCH_REST, SIGN_SPOT } from '../src/components/feature-garden.ts';
 import { lazyFeature } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
-import { TICK } from '../src/components/rpg/combat.ts';
+import { KITS, TICK } from '../src/components/rpg/combat.ts';
 import { clearPulse, pressPulsePointer, releasePulsePointer, setPulseKey } from '../src/components/room-pulse-input.ts';
 
 {
@@ -143,8 +143,8 @@ feature = rpgFeature(ctx);
 const hud = byClass('room-rpg-fight'), hp = () => byClass('room-rpg-hp').children[0].textContent, incoming = byClass('room-rpg-incoming'), said = byClass('room-rpg-say');
 const actions = byClass('room-rpg-actions'), [attackButton, dodgeButton] = actions.children, hits = byClass('room-rpg-hits');
 const journal = byClass('room-journal'), journalButton = stage.all().find((node) => 'journal' in node.dataset);
-assert.deepEqual(helpKeys.children.map((row) => row.text), ['Pulse attack J on the mainland', 'Dodge K on the mainland'], 'The help lists J and K');
-assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Pulse attack', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
+assert.deepEqual(helpKeys.children.map((row) => row.text), ['Pulse kick J on the mainland', 'Dodge K on the mainland'], 'The help lists J and K');
+assert.deepEqual([attackButton.tag, attackButton.text, dodgeButton.tag, dodgeButton.text], ['button', 'Pulse kick', 'button', 'Dodge'], 'Attack and dodge are two native buttons');
 assert.ok(said.role === 'status' && !hits.contains(said) && hits['aria-hidden'] === 'true' && hits.children.length === 8, 'Only the news is a live region: the −1 labels are a pool for the eye, outside it');
 // Every write to the live region is counted: a reader hears each one.
 let announced = 0;
@@ -490,6 +490,33 @@ assert.equal(frame(), null, 'With the journal closed the room moves the characte
 frames(9);
 assert.ok(off(from) > 0.1, 'and the walk goes on');
 nav.cancel();
+
+// A wardrobe change updates the existing controls, not their listeners or
+// focus. The ongoing cast keeps the previous spell and its cooldown.
+ctx.shared.startMainland = true;
+page.active = stage;
+feature.enter();
+frames(2);
+for (const [weapon, spell, uniform] of [['staff','Halo',1], ['nunchaku','Ripple',2]]) {
+  ctx.shared.weapon = weapon;
+  frame();
+  assert.equal(actions.dataset.kit, weapon);
+  assert.equal(attackButton.text, KITS[weapon].pulse);
+  assert.equal(actions.children[4].text, spell);
+  actions.children[4].fire('click');
+  until(() => !!ctx.shared.action, 3, 'resume then cast from the equipped hotbar');
+  assert.equal(ctx.shared.action.weapon, weapon);
+  assert.equal(scene.getObjectByName('rpg_swing').material.uniforms.kit.value, uniform);
+  assert.equal(byClass('rpg-chain').text, KITS[weapon].moves.spiral.title);
+  ctx.shared.weapon = 'unarmed';
+  frame();
+  assert.equal(ctx.shared.action.weapon, weapon, 'the current spell is not replaced');
+  assert.equal(actions.children[4]['aria-disabled'], 'true');
+  assert.match(actions.children[4]['aria-label'], /Spiral Roundhouse/);
+  frames(222);
+  assert.equal(actions.children[4].text, 'Spiral');
+}
+feature.exit();
 
 const beforePractice = disk.text;
 page.active = stage;

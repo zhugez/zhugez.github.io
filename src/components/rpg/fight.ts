@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { createCues } from './cues.ts';
 import { trainingGuardian } from './guardians.ts';
 import type { RoomContext } from '../room-feature.ts';
-import { ARTS, arts, type Art, TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
+import { KITS, SLOTS, arts, type Art, TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
 import { HIT_LABEL_LIFETIME, createCombatView } from './combat-view.ts';
 import { advance, createCombatWorld, createEncounters, type EncounterEvent } from './encounters.ts';
 import type { createMainland } from './mainland.ts';
@@ -137,8 +137,11 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     const held = walk ? undefined : Math.atan2(facing.x, -facing.y);
     // Soft aim turns the character only in the tick a swing from a standstill begins (combat.ts): off its cooldown, and with no dodge beginning. A dodge and a press the cooldown turns down keep the facing; in the middle of a dodge the tick takes no facing at all.
     const swings = attack && !walk && was.attackCooldown <= 1 && !(dodge && was.dodgeCooldown <= 1);
-    const aim = swings || casting ? softAim(state!, held ?? was.facing, losBlocked, art && ARTS[art].range) : held;
-    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge, art }, save.peaceful, save.bench);
+    const weapon = shared?.weapon ?? 'unarmed';
+    const kit = KITS[weapon];
+    const aimReach = art ? kit.moves[art].range : kit.reach + AIM_REACH - KITS.unarmed.reach;
+    const aim = swings || casting ? softAim(state!, held ?? was.facing, losBlocked, aimReach) : held;
+    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge, art, weapon }, save.peaceful, save.bench);
     art = undefined;
     attack = dodge = false;
     state = result.state;
@@ -154,7 +157,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     const cue = opts.cues;
     const contact = result.events.find((event) => event.type === 'hit');
     const hurt = result.events.some((event) => event.type === 'damage');
-    const finale = player.cast?.art === 'nova' && player.cast.age === ARTS.nova.hits[0];
+    const finale = player.cast?.art === 'nova' && player.cast.age === KITS[player.weapon].moves.nova.hits[0];
     if (shared && !ctx.still() && (contact || hurt || finale)) {
       shared.impact = finale ? 1 : hurt || player.chain === 3 ? .57 : .33;
       shared.stopTime = finale ? .085 : contact ? .036 : .05;
@@ -260,7 +263,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
 
     /** J attacks and K dodges, on the mainland and while no control has the focus. True when the key was taken; a repeat is taken and does nothing. */
     key(code: string, repeat: boolean, control: boolean) {
-      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : arts.find((name) => code === (name === 'nova' ? 'KeyR' : 'Digit' + ARTS[name].key));
+      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : arts.find((name) => code === (name === 'nova' ? 'KeyR' : 'Digit' + SLOTS[name].key));
       if (!action || control || !mainland.active) return false;
       if (!repeat) press(action);
       return true;

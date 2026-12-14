@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { step } from '../src/components/collide.ts';
 import { DUMMY } from '../src/components/rpg/world.ts';
-import { ARTS, createCombat, tick, TICK } from '../src/components/rpg/combat.ts';
+import { ARTS, KITS, SLOTS, arts, createCombat, tick, TICK } from '../src/components/rpg/combat.ts';
 
 const origin = { x: 0, z: 0 };
 const bug = (id, x = 0, z = 0.7, hp = 2) => ({ id, x, z, hp });
@@ -50,6 +50,36 @@ function run(state, ticks, env = world, input = () => ({})) {
   }
   return { state, frames, events: frames.flatMap((frame) => frame.events) };
 }
+
+// Each loadout has one set of authored contacts, including while equipment
+// changes mid-cast. Check damage, healing, line of sight and shared cooldowns.
+for (const weapon of ['unarmed', 'staff', 'nunchaku']) {
+  const kit = KITS[weapon], switched = weapon === 'staff' ? 'unarmed' : 'staff';
+  const start = createCombat(origin, [bug('target', 0, .7, 20)]);
+  start.player.hp = 3;
+  for (const art of arts) {
+    const move = kit.moves[art];
+    const input = i => i === 1 ? { art, weapon } : { art, weapon: switched };
+    const cast = run(start, move.end, peaceful, input);
+    const hits = cast.frames.flatMap(({ events }, i) => eventsOf(events, 'hit').map(() => i));
+    assert.deepEqual(hits, move.hits, weapon + ' · ' + art + ': exactly one event per contact');
+    assert.equal(cast.state.player.weapon, weapon);
+    assert.equal(cast.state.enemies[0].hp, 20 - move.hits.length * move.damage);
+    assert.equal(cast.state.player.hp, art === 'bloom' ? 4 : 3);
+    assert.equal(cast.state.player.cooldown[art], SLOTS[art].cooldown - move.end + 1);
+    assert.equal(tick(cast.state, { art, weapon: switched }, peaceful).state.player.cast, undefined);
+    const blocked = run(start, move.end, { ...peaceful, losBlocked: () => true }, input);
+    assert.equal(blocked.state.player.hp, 3);
+    assert.equal(blocked.state.enemies[0].hp, 20);
+  }
+  const chain = run(start, kit.duration * 2 + 1, peaceful, () => ({ attack: true, weapon }));
+  assert.deepEqual(eventsOf(chain.events, 'hit').map(hit => hit.hp), [19, 18, 16]);
+  const near = run(createCombat(origin, [bug('far', 0, 1.27)]), 3, peaceful,
+    i => i === 1 ? { weapon, attack: true } : { weapon: switched });
+  assert.equal(near.state.enemies[0].hp, weapon === 'staff' ? 1 : 2);
+}
+assert.deepEqual(Object.values(KITS).map(k => k.duration), [12, 16, 10]);
+assert.deepEqual(Object.values(KITS).map(k => k.moves.spiral.hits.length), [3, 1, 4]);
 
 function windup(env = world, maxHp = 6) {
   const result = run(createCombat({ ...origin, maxHp }, [bug('bug')]), 2, env);

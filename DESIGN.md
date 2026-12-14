@@ -62,14 +62,17 @@ The **Walk around** button is available during assembly and skips directly to pl
 
 ## Mainland combat
 
-**Play RPG** opens the existing mainland at the island sign. **Walk around** still resumes the saved visit. The masked training dummy stands beside the trail and grants no XP. Drag to orbit the character. Hold J or **Pulse attack** for a three-hit chain. The last hit deals double damage. A held J key and a held attack button work independently; releasing one does not interrupt the other. Use K or **Dodge** just before a strike to earn a one-second counter window. The next Pulse starts with the finisher. A nearby moth’s nameplate shows its remaining HP.
+**Play RPG** opens the existing mainland at the island sign. **Walk around** still resumes the saved visit. The masked training dummy stands beside the trail and grants no XP. Drag to orbit the character. Hold J or the first action button for a three-hit chain. The last hit deals double damage. A held J key and a held attack button work independently; releasing one does not interrupt the other. Use K or **Dodge** just before a strike to earn a one-second counter window. The next J starts with the finisher. A nearby moth’s nameplate shows its remaining HP.
 
-| Key | Action |
-| --- | --- |
-| 1 | Gale hits a forward arc. |
-| 2 | Bloom hits nearby targets and restores 1 HP on contact. |
-| 3 | Spiral strikes three times. |
-| R | Starfall protects the player during the cast and hits a wide area. |
+Use the same keys for every kit. The Journal shows the equipped moves; B opens the backpack. A change applies to the next action, not an in-flight spell, and never clears a slot's cooldown. K always dodges.
+
+| Key | Taekwondo | Trường côn | Côn nhị khúc |
+| --- | --- | --- | --- |
+| J | Pulse kick | Orbit · slower, wider reach | Duet · faster, shorter reach |
+| 1 | Gale Front Kick | Comet Path | Twin Echo |
+| 2 · heals 1 HP on contact | Bloom Crescent | Grove Ring | Heart Sync |
+| 3 | Spiral Roundhouse · 3 beats | Saturn Halo · 1 beat | Beat Ripple · 4 beats |
+| R · shielded cast | Starfall Axe Kick | Solar Eclipse | Binary Stars |
 
 The combat clock drives the pose, damage, sound cues and camera. Reduced motion keeps the camera steady and shows the reach of each attack. The Journal lists the moves. SFX toggles combat audio independently of the record player.
 

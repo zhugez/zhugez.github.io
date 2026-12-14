@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { KITS, beatAt } from '../src/components/rpg/combat.ts';
 import { createRig } from '../src/components/room-character.ts';
 
 const NAMES = ['body', 'head', 'leg_l', 'leg_r', 'knee_l', 'knee_r', 'arm_l', 'arm_r', 'elbow_l', 'elbow_r', 'tail_l', 'tail_r'];
@@ -157,6 +158,34 @@ const armWatch = (joints) => {
   assert.ok(Number.isFinite(nan.walkPhase));
   rig.reset();
   assert.equal(snapshot(joints), rest, 'reset restores rest');
+}
+
+// Sample every authored beat at 60 Hz. The rig must follow the same 30 Hz
+// clock as combat, even when a multi-beat spell alternates sides.
+for (const [weapon, kit] of Object.entries(KITS)) {
+  for (const move of ['pulse', ...Object.keys(kit.moves)]) {
+    const { joints, rig } = setup();
+    const { hits, end } = kit.moves[move] ?? { hits: [0], end: kit.duration };
+    let lift = 0;
+    for (let age = 0; age < end; age += .5) {
+      const beat = beatAt(hits, age);
+      const action = { move, age, weapon, beat, impact: hits[beat], end, chain: 1 };
+      const current = rig.update({ ...base, now: age / 30, action });
+      lift = Math.max(current.lift, lift);
+      for (const j of Object.values(joints)) for (const n of Object.values(j.rotation)) {
+        assert.ok(Number.isFinite(n) && Math.abs(n) < 3.2, 'pose stays finite and bounded');
+      }
+      if (weapon === 'unarmed' && move !== 'nova' && hits.includes(age - 1)) {
+        const left = move === 'bloom' || beat === 1;
+        assert.ok(joints[left ? 'leg_l' : 'leg_r'].rotation.x < -1.15, move + ' beat ' + beat);
+      }
+      if (weapon === 'unarmed' && move === 'nova' && age === 29) assert.ok(joints.leg_r.rotation.x < -2);
+    }
+    if (move === 'nova') assert.ok(lift > .5);
+    const last = rig.update({ ...base, animate: false, action: { move, age: 5, impact: hits[0], end, weapon } });
+    assert.equal(last.lift, 0);
+    assert.equal(snapshot(joints), rest, 'reduced motion clears all kit poses, including lateral leg rotations');
+  }
 }
 
 console.log('PASS check-character: rest, walk<run, jump arc, sit/recline, piano press, 7 gestures, held reach, press without shake, fuzz, dt clamp');
