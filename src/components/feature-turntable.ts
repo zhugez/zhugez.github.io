@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { DECK_ICONS, type FeatureFactory } from './room-feature';
-import { createSpeakers, FADE } from './room-speakers';
-import { lineAtTime, parseLrc, wordsSung, type Line, type Lyrics } from './vinyl-lyrics';
+// The .ts extensions let node load this module for scripts/check-rpg-records.mjs.
+import { DECK_ICONS, type ClaimedRecord, type FeatureFactory } from './room-feature.ts';
+import { createSpeakers, FADE } from './room-speakers.ts';
+import { lineAtTime, parseLrc, wordsSung, type Line, type Lyrics } from './vinyl-lyrics.ts';
 
 const DECK = 'Audio-Technica AT-LPA2', ALBUM = 'Adele · 30';
+// The credit of a single, where an LP names its album and side.
+const ORIGINAL = 'Original, made for studio 808';
 const LEAD = 2.5, RUNOUT = 4;
 // Seconds. A cold start: power at 0.2, motor at 0.4, arm up at 0.6, over the groove at 1.35, needle down at 1.75.
 // From a lifted arm the needle is down at 0.4. TAP is the time between two buttons, the others are glide times.
@@ -18,6 +21,11 @@ const IDENTITY = new THREE.Quaternion();
 
 type Side = 'A' | 'B' | 'C' | 'D';
 type Disc = { node: THREE.Object3D; n: 1 | 2; sides: [Side, Side]; pos: THREE.Vector3; quat: THREE.Quaternion; parent: THREE.Object3D };
+/** A record claimed on the mainland (ClaimedRecord): one song, with its title and its seconds as the one track. It has no sleeve on the ledge and no flight: on the platter it is the record of the model. */
+type Single = { id: string; url: string; tracks: [string, number][] };
+const isLp = (disc: Disc | Single | null): disc is Disc => !!disc && 'node' in disc;
+// The file of a single has no lead-in: its song starts in the first groove.
+const SINGLE_STARTS = [0];
 /** starting: from the action of the visitor to the needle in the groove. stopping: from the action to the arm lifted or parked. */
 type Phase = 'idle' | 'starting' | 'playing' | 'stopping';
 type Glide = { x: number; v: number };
@@ -105,7 +113,15 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     });
   }
 
-  let onDeck: Disc | null = null, held: Disc | null = null, side: Side = 'A';
+  let onDeck: Disc | Single | null = null, held: Disc | null = null, side: Side = 'A';
+  // The singles the visitor has: those the play feature has named as claimed (ctx.shared.records, syncRecords). The deck reads no save and knows no other record, so a locked one cannot go on.
+  let singles: Single[] = [];
+  const newest = () => singles[singles.length - 1];
+  const single = () => onDeck && !isLp(onDeck) ? onDeck : null;
+  // What is on the platter, as tracks and their start offsets: the side of an LP that is up, or the one song of a single.
+  const tracks = () => single()?.tracks ?? SIDES[side];
+  const offsets = () => single() ? SINGLE_STARTS : starts(side);
+  const what = () => single() ? tracks()[0][0] : `side ${side}`;
   let power = false, rpm: 33 | 45 = 33, motor = false, pos = 0;
   // parked: the arm is on its rest. park: this stop ends on the rest, and a start that is reversed goes back there.
   // cue: the arm must lift before it may land again. hands: the visitor started this sequence, not the deck.
@@ -170,7 +186,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   }
   function play(at?: number) {
     const disc = onDeck;
-    if (!disc || flights.has(disc)) return;
+    if (!disc || isLp(disc) && flights.has(disc)) return;
     speakers.connect();
     if (phase === 'playing' && at === undefined) {
       if (!playbackBlocked) return;
@@ -195,14 +211,14 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   }
   // A start that is reversed goes back to where it came from. A stop that is reversed lands again.
   const toggle = () => { if (live()) halt(phase === 'starting' && park); else play(); };
-  const status = () => failed ? `Couldn't load side ${side}`
+  const status = () => failed ? `Couldn't load ${what()}`
     : playbackBlocked ? 'Tap Play to allow audio'
     : phase === 'starting' ? 'Starting'
     : phase === 'stopping' ? (park ? 'Stopping' : 'Paused')
     : phase === 'idle' ? (parked ? 'Stopped' : 'Paused')
-    : pos < LEAD - 0.5 ? 'Lead-in groove' : pos >= end() ? 'Run-out groove' : 'Playing';
+    : !single() && pos < LEAD - 0.5 ? 'Lead-in groove' : pos >= end() ? 'Run-out groove' : 'Playing';
 
-  const end = () => length(side);
+  const end = () => single() ? tracks()[0][1] : length(side);
   const endRadius = () => R_LEAD - 0.088 * Math.min(1, end() / 1200);
   function groove(at: number) {
     const total = end(), last = endRadius();
@@ -220,22 +236,26 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     object.parent!.updateWorldMatrix(true, false);
     new THREE.Matrix4().compose(at, quat, new THREE.Vector3(1, 1, 1)).premultiply(object.parent!.matrixWorld.clone().invert()).decompose(object.position, object.quaternion, object.scale);
   };
-  const shelve = (disc: Disc, instant = false) => {
-    if (onDeck === disc) {
-      onDeck = null;
-      phase = 'idle';
-      parked = true;
-      after = null;
-      if (motor) { press(caps.start); motor = false; }
-      speakers.fade(false);
-      report();
-    }
-    if (held === disc) { held = null; ctx.carry(false); }
-    fly(disc, disc.parent, disc.pos, disc.quat, instant ? 0 : 0.7, () => { if (!onDeck && record) record.visible = true; });
+  // Takes disc off the platter at once, if it is the one there: the arm goes to its rest and the motor stops.
+  const unload = (disc: Disc | Single) => {
+    if (onDeck !== disc) return;
+    onDeck = null;
+    phase = 'idle';
+    parked = true;
+    after = null;
+    if (motor) { press(caps.start); motor = false; }
+    speakers.fade(false);
+    report();
   };
+  const shelve = (disc: Disc, instant = false) => {
+    unload(disc);
+    if (held === disc) { held = null; ctx.carry(false); }
+    fly(disc, disc.parent, disc.pos, disc.quat, instant ? 0 : 0.7, () => { if (!isLp(onDeck) && record) record.visible = true; });
+  };
+  const takeOff = (disc: Disc | Single) => { if (isLp(disc)) shelve(disc); else unload(disc); };
   function place(disc: Disc, fromHands = exploring) {
     if (held === disc) { held = null; ctx.carry(false); }
-    if (onDeck && onDeck !== disc) shelve(onDeck);
+    if (onDeck && onDeck !== disc) takeOff(onDeck);
     onDeck = disc;
     speakers.connect();
     if (record) record.visible = false;
@@ -244,6 +264,19 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     fly(disc, holder, HOVER, upFor(side), fromHands ? 0.55 : 0.35, () => {
       fly(disc, holder, ZERO, upFor(side), fromHands ? 0.4 : 0.2, () => play(0), 0);
     }, fromHands ? 0.02 : 0.06);
+  }
+  // A single goes on when the visitor chooses it, in the HUD or by a use of the empty deck, and it plays then. One that is not among the singles is no choice.
+  // Nothing of its file is fetched before the needle is down: the source is set here without preload, and play() of the audio asks for it.
+  function putOn(next: Single | undefined) {
+    if (!next) return;
+    if (onDeck === next && !failed) { play(0); return; }
+    if (onDeck && onDeck !== next) takeOff(onDeck);
+    onDeck = next;
+    speakers.connect();
+    failed = false;
+    audio.preload = 'none';
+    audio.src = next.url;
+    play(0);
   }
   function pick(disc: Disc) {
     if (disc === onDeck) return `LP ${disc.n} is on the turntable`;
@@ -258,7 +291,8 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   }
   function flip() {
     const disc = onDeck;
-    if (!disc || flights.has(disc)) return;
+    // A single has one side.
+    if (!isLp(disc) || flights.has(disc)) return;
     const next = disc.sides[disc.sides[0] === side ? 1 : 0];
     halt(true, () => {
       load(next);
@@ -268,7 +302,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   }
   // Previous goes to the start of the track first, as players do. A track that is chosen plays.
   function skip(by: -1 | 1) {
-    const s = starts(side), at = phase === 'playing' && !audio.paused ? audio.currentTime : pos, i = trackAt(at);
+    const s = offsets(), at = phase === 'playing' && !audio.paused ? audio.currentTime : pos, i = trackAt(at);
     const to = by < 0 && (at - s[i] > 3 || !i) ? i : i + by;
     if (to < s.length) play(Math.max(0, s[to] - 0.3));
   }
@@ -277,11 +311,11 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     else { pos = at; report(); ctx.start(); }
   }
 
-  const trackAt = (at: number) => { const s = starts(side); let i = 0; while (i + 1 < s.length && at >= s[i + 1] - 0.5) i++; return i; };
+  const trackAt = (at: number) => { const s = offsets(); let i = 0; while (i + 1 < s.length && at >= s[i + 1] - 0.5) i++; return i; };
   const lyrics = new Map<string, Lyrics | null>();
   const silent = { line: null as Line | null, sung: 0, key: '', at: 0, lineEnd: 0 };
   function lyricLine() {
-    if (!onDeck || phase !== 'playing' || audio.paused || failed) return silent;
+    if (!onDeck || single() || phase !== 'playing' || audio.paused || failed) return silent;
     const at = audio.currentTime, i = trackAt(at), t = at - starts(side)[i];
     if (t < 0 || t > SIDES[side][i][1]) return silent;
     const code = `${side}${i + 1}`;
@@ -309,8 +343,8 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   const lyricWords = () => { const { line, sung, key, at, lineEnd } = lyricLine(); return { line: line?.text ?? '', words: line?.words ?? [], sung, lyricKey: key, lyricAt: at, wordTimes: line?.times ?? [], lineEnd }; };
   // What plays, in the words that the studio HUD and the page badge both show.
   const playingNow = () => {
-    const at = phase === 'playing' && !audio.paused ? audio.currentTime : pos, i = trackAt(at), [title, dur] = SIDES[side][i];
-    return { title, where: `${ALBUM} · Side ${side} · Track ${i + 1} of ${SIDES[side].length}`, status: status(), cur: THREE.MathUtils.clamp(at - starts(side)[i], 0, dur), dur };
+    const at = phase === 'playing' && !audio.paused ? audio.currentTime : pos, i = trackAt(at), list = tracks(), [title, dur] = list[i];
+    return { title, where: single() ? ORIGINAL : `${ALBUM} · Side ${side} · Track ${i + 1} of ${list.length}`, status: status(), cur: THREE.MathUtils.clamp(at - offsets()[i], 0, dur), dur };
   };
   function report() {
     if (!onDeck) { ctx.reportVinyl(null); return; }
@@ -399,6 +433,8 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       report();
     }
 
+    // The song of a single is over, by its length or because its file ended: the arm goes back to its rest. Without this, play() on the ended file would begin it again.
+    if (phase === 'playing' && single() && (audio.ended || pos >= end())) { pos = end(); halt(true, null, false); }
     if (phase === 'playing' && onDeck) {
       const audible = spin.x > 2.5 && pos < end() && !failed;
       if (audible) {
@@ -419,7 +455,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
 
   ctx.shared.deck = {
     toggle,
-    seek: (seconds) => seekTo(starts(side)[track()] + seconds),
+    seek: (seconds) => seekTo(offsets()[track()] + seconds),
     skip,
     flip,
     mute: () => { speakers.mute(); report(); },
@@ -477,7 +513,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   playButton.classList.add('vinyl-play');
   const nextButton = button(transport, 'next', 'Next track', 'next');
   const tools = make('div', hud, 'deck-hud-tools');
-  button(tools, 'flip', 'Flip the record', 'flip');
+  const flipButton = button(tools, 'flip', 'Flip the record', 'flip');
   const muteButton = button(tools, 'mute', 'Mute', 'volume');
   const volumeRange = range(tools, 'volume', 1, 0.05, 'Volume');
   const moreButton = button(tools, 'more', 'Deck controls', 'more');
@@ -489,11 +525,26 @@ export const turntableFeature: FeatureFactory = (ctx) => {
   trackRow.setAttribute('role', 'group');
   trackRow.setAttribute('aria-label', 'Tracks on this side');
   const trackButtons = [0, 1, 2].map((i) => button(trackRow, `track-${i}`, ' '));
+  // The row of the singles: out of sight until the visitor has one. Its buttons are made anew only when the claimed records change, which is on the mainland, away from the HUD.
+  const recordRow = make('div', more, 'deck-hud-row');
+  recordRow.setAttribute('role', 'group');
+  recordRow.setAttribute('aria-label', 'Records from the mainland');
+  recordRow.hidden = true;
+  let recordButtons: HTMLButtonElement[] = [], offered: readonly ClaimedRecord[] | undefined;
+  function syncRecords() {
+    if (ctx.shared.records === offered) return;
+    offered = ctx.shared.records;
+    // The single on the platter stays the same object, so it stays the one that plays.
+    singles = (offered ?? []).map(({ id, song, title, seconds }) => singles.find((entry) => entry.id === id) ?? { id, url: new URL(`media/records/${song}.m4a`, ctx.base).href, tracks: [[title, seconds]] });
+    recordRow.replaceChildren();
+    recordButtons = singles.map(({ id, tracks: [[title]] }) => button(recordRow, `record-${id}`, title));
+    recordRow.hidden = !singles.length;
+  }
   const deckRow = make('div', more, 'deck-hud-row');
   const powerButton = button(deckRow, 'power', 'Power');
   const speedButtons = { 33: button(deckRow, '33', '33⅓ rpm'), 45: button(deckRow, '45', '45 rpm') };
   const cueButton = button(deckRow, 'cue', 'Lift the needle');
-  button(deckRow, 'shelve', 'Return the record to the ledge');
+  const shelveButton = button(deckRow, 'shelve', 'Return the record to the ledge');
   const ampRow = make('div', more, 'deck-hud-row');
   const knob = (act: 'bass' | 'treble', label: string) => {
     const box = make('label', ampRow, 'deck-hud-knob');
@@ -511,7 +562,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     delete ctx.stage.dataset.deck;
   };
   function syncHud() {
-    const now = playingNow(), sp = speakers.state, i = track();
+    const now = playingNow(), sp = speakers.state, i = track(), list = tracks(), one = single();
     say(titleText, now.title);
     say(whereText, now.where);
     say(statusText, now.status);
@@ -523,15 +574,21 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     put(playButton.querySelector('path')!, 'd', DECK_ICONS[live() ? 'pause' : 'play']);
     put(muteButton.querySelector('path')!, 'd', DECK_ICONS[sp.muted ? 'muted' : 'volume']);
     put(muteButton, 'aria-pressed', String(sp.muted));
-    put(nextButton, 'aria-disabled', String(i === SIDES[side].length - 1));
+    put(nextButton, 'aria-disabled', String(i === list.length - 1));
+    put(flipButton, 'aria-disabled', String(!!one));
     slide(volumeRange, sp.volume, 1, `${Math.round(sp.volume * 100)}%`);
     put(moreButton, 'aria-expanded', String(!more.hidden));
     put(moreButton, 'title', more.hidden ? 'Deck controls' : 'Collapse deck controls');
     put(moreButton.querySelector('path')!, 'd', DECK_ICONS[more.hidden ? 'more' : 'collapse']);
     trackButtons.forEach((node, n) => {
-      say(node, `${side}${n + 1} · ${SIDES[side][n][0]}`);
+      const spare = n >= list.length;
+      if (node.hidden !== spare) node.hidden = spare;
+      if (spare) return;
+      say(node, one ? list[n][0] : `${side}${n + 1} · ${list[n][0]}`);
       put(node, 'aria-current', String(n === i));
     });
+    recordButtons.forEach((node, n) => put(node, 'aria-pressed', String(onDeck === singles[n])));
+    say(shelveButton, one ? 'Take the record off' : 'Return the record to the ledge');
     put(powerButton, 'aria-pressed', String(power));
     for (const speed of [33, 45] as const) {
       put(speedButtons[speed], 'aria-pressed', String(rpm === speed));
@@ -553,6 +610,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     const act = control.dataset.deck!;
     if (act === 'done') closeHud();
     else if (act === 'more') more.hidden = !more.hidden;
+    else if (act.startsWith('record-')) putOn(singles.find(({ id }) => act === `record-${id}`));
     else if (!onDeck) return;
     else if (act === 'play' || act === 'cue') toggle();
     else if (act === 'prev' || act === 'next') skip(act === 'prev' ? -1 : 1);
@@ -563,15 +621,15 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       if (power) halt(true, () => { press(caps.power); power = false; });
       else { press(caps.power); power = true; }
     } else if (act === '33' || act === '45') { hand = 0.6; press(caps[act]); rpm = act === '33' ? 33 : 45; }
-    else if (act.startsWith('track-')) play(Math.max(0, starts(side)[Number(act.slice(6))] - 0.3));
-    else if (act === 'shelve') { const disc = onDeck; halt(true, () => shelve(disc)); }
+    else if (act.startsWith('track-')) { const at = offsets()[Number(act.slice(6))]; if (at !== undefined) play(Math.max(0, at - 0.3)); }
+    else if (act === 'shelve') { const disc = onDeck; halt(true, () => takeOff(disc)); }
     ctx.start();
     report();
   });
   hud.addEventListener('input', (event) => {
     const control = event.target as HTMLInputElement, act = control.dataset.deck;
     if (!onDeck) return;
-    if (act === 'seek') seekTo(starts(side)[track()] + control.valueAsNumber);
+    if (act === 'seek') seekTo(offsets()[track()] + control.valueAsNumber);
     else if (act === 'volume' || act === 'bass' || act === 'treble') speakers.nudge(act, control.valueAsNumber - speakers.state[act]);
     ctx.start();
     report();
@@ -642,18 +700,23 @@ export const turntableFeature: FeatureFactory = (ctx) => {
     label: DECK,
     detail: 'Record player',
     zone: 2,
-    hover: () => held ? 'Record player · put the record on' : !onDeck ? 'Record player · no record on the platter' : `Record player · ${SIDES[side][track()][0]} · ${status().toLowerCase()}`,
-    action: () => held ? 'Put the record on' : !onDeck ? 'Check the platter' : live() ? 'Pause' : `Play side ${side}`,
+    hover: () => held ? 'Record player · put the record on' : !onDeck ? 'Record player · no record on the platter' : `Record player · ${tracks()[track()][0]} · ${status().toLowerCase()}`,
+    action: () => held ? 'Put the record on' : !onDeck ? (newest() ? `Play ${newest().tracks[0][0]}` : 'Check the platter') : live() ? 'Pause' : `Play ${what()}`,
     // The deck holds the hand of the character itself (ctx.reach) for as long as a sequence runs. A gesture here would be a second arm motion.
     gesture: () => held || onDeck ? null : 'inspect',
     use: () => {
       if (held) { const disc = held; place(disc); panelSoon = exploring; return `LP ${disc.n} · side ${disc.sides[0]} on the platter`; }
       if (!onDeck) {
-        return 'No record on the platter · take an Adele · 30 LP from the ledge';
+        // The newest single the visitor has, if any: the use of the deck is the choice to play it.
+        const next = newest();
+        if (!next) return 'No record on the platter · take an Adele · 30 LP from the ledge';
+        if (exploring) openHud();
+        putOn(next);
+        return `${next.tracks[0][0]} · on the platter`;
       }
       if (exploring) openHud();
       toggle();
-      return `Side ${side} · ${live() ? 'playing' : 'paused'}`;
+      return `${single() ? what() : `Side ${side}`} · ${live() ? 'playing' : 'paused'}`;
     },
   });
   for (const disc of discs) ctx.addTarget({
@@ -729,6 +792,7 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       if (!exploring) panelSoon = false;
       if (!exploring && held) shelve(held, true);
       if (!exploring && openNear !== undefined) closeHud();
+      syncRecords();
 
       for (const [cap, left] of pressed) {
         if (left - dt > 0) pressed.set(cap, left - dt);
@@ -755,10 +819,10 @@ export const turntableFeature: FeatureFactory = (ctx) => {
       const state = `${phase} ${runs} ${took.toFixed(2)}`;
       if (ctx.host.dataset.roomDeck !== state) ctx.host.dataset.roomDeck = state;
       ctx.shared.vinyl = !audio.paused;
-      const nowPlaying = onDeck && !audio.paused ? `Adele · ${SIDES[side][track()][0]} · ${speakers.state.muted ? 'muted' : `volume ${Math.round(speakers.state.volume * 100)}%`}` : '';
+      const nowPlaying = onDeck && !audio.paused ? `${single() ? 'Studio 808' : 'Adele'} · ${tracks()[track()][0]} · ${speakers.state.muted ? 'muted' : `volume ${Math.round(speakers.state.volume * 100)}%`}` : '';
       if (ctx.shared.nowPlaying !== nowPlaying) ctx.shared.nowPlaying = nowPlaying;
       if (speakers.frame(dt, animate, !audio.paused, exploring ? ctx.player.getWorldPosition(ear) : null)) busy = true;
-      const tag = onDeck ? `${side} ${phase !== 'playing' || audio.paused ? 'stopped' : 'playing'}` : '';
+      const tag = onDeck ? `${single()?.id ?? side} ${phase !== 'playing' || audio.paused ? 'stopped' : 'playing'}` : '';
       if (ctx.host.dataset.roomVinyl !== tag) ctx.host.dataset.roomVinyl = tag;
 
       const key = `${power}${rpm}`;

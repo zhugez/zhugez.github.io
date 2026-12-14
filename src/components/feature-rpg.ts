@@ -6,6 +6,7 @@ import type { PlayFeature, RoomContext } from './room-feature.ts';
 import { BENCH_REST, SIGN_SPOT } from './feature-garden.ts';
 import { maxHp, openProgress, type BenchId } from './rpg/progress.ts';
 import { createMainland, type CardContent } from './rpg/mainland.ts';
+import { content } from './rpg/content.ts';
 import { createErrands, journalOf, type ErrandCard } from './rpg/errands.ts';
 import { createFight } from './rpg/fight.ts';
 import { projectHitLabel } from './rpg/combat-view.ts';
@@ -60,6 +61,9 @@ function cardExtra(content: CardContent | ErrandCard) {
 /** The RPG layer over the studio walk. Loaded on entering play mode only (room.ts enterExplore), so the embedded studio reads no save and loads no mainland. */
 export function rpgFeature(ctx: RoomContext): PlayFeature {
   const store = openProgress(() => localStorage);
+  // The deck plays the song of a claimed record (feature-turntable.ts). It reads no save and nothing of the RPG: it learns of the records here, and again after each quest action.
+  const nameRecords = () => { ctx.shared.records = content.records.filter(({ id }) => store.progress.save.records.includes(id)); };
+  nameRecords();
   const notice = document.createElement('p');
   notice.className = 'room-rpg-note';
   notice.setAttribute('role', 'status');
@@ -107,6 +111,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     dispatch(action) {
       const { save } = store.dispatch(action);
       sync();
+      nameRecords();
       return save;
     },
     load: (giver) => models.loadAsync(new URL(`models/${giver}.glb`, ctx.base).href).then((gltf) => gltf.scene),
@@ -196,7 +201,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     for (const errand of data.errands) parts.push(el('h4', '', errand.title), el('p', '', `${errand.from} · ${STATUS[errand.status]}`), stepList(errand.steps));
     parts.push(el('h3', '', 'Records'));
     if (!data.records.length) parts.push(el('p', '', 'No records yet. A mascot hands one over for each errand.'));
-    for (const record of data.records) parts.push(el('p', 'room-rpg-sleeve', `${record.name} · song ${record.song}`));
+    for (const record of data.records) parts.push(el('p', 'room-rpg-sleeve', `${record.name} · “${record.song}” · plays on the turntable in the studio`));
     const toggle = el('label', 'room-rpg-peaceful'), box = el('input');
     box.type = 'checkbox';
     box.checked = store.progress.save.peaceful;

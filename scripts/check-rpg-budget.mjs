@@ -57,6 +57,7 @@ const commit = nav.commit;
 nav.commit = (x, z) => { count.ticks++; return commit(x, z); };
 const ctx = {
   stage, scene, world: studio, player, nav,
+  shared: {},
   get camera() { return cameras[1]; },
   renderer: { domElement: { clientWidth: 390, clientHeight: 844 } },
   base: new URL('https://studio.test/'),

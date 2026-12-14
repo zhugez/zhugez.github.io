@@ -28,16 +28,16 @@ export const content = {
       { event: 'use', id: 'lighthouse:beacon' },
     ], reward: { xp: 80, record: 'night-signal' } },
   ],
-  // Song IDs are reserved for original or cleared tracks to be supplied with playback.
+  // song: the file public/media/records/<song>.m4a, an original made for studio 808. seconds: its length, as ffprobe reads it.
   records: [
-    { id: 'paper-side', song: 'paper-lantern' },
-    { id: 'patch-notes', song: 'soft-reset' },
-    { id: 'night-signal', song: 'harbour-light' },
+    { id: 'paper-side', song: 'paper-lantern', title: 'Paper Lantern', seconds: 96.9 },
+    { id: 'patch-notes', song: 'soft-reset', title: 'Soft Reset', seconds: 97.3 },
+    { id: 'night-signal', song: 'harbour-light', title: 'Harbour Light', seconds: 96.4 },
   ],
 } as const satisfies {
   levelStarts: readonly number[];
   quests: readonly QuestContent[];
-  records: readonly { id: string; song: string }[];
+  records: readonly { id: string; song: string; title: string; seconds: number }[];
 };
 
 export type Quest = (typeof content.quests)[number];

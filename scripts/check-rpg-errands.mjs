@@ -215,7 +215,7 @@ const save = store.progress.save, journal = journalOf(save);
 assert.deepEqual([journal.level, journal.xp, journal.toNext, journal.maxHp], [levelOf(save.xp), 180, 100, maxHpOf(save.xp)], 'Level, XP, XP to the next level and the most HP');
 assert.deepEqual(journal.errands.map(({ title, status, steps }) => [title, status, steps.map(({ done }) => done)]), journalEntries(save).map(({ quest, status, objectives }) => [quest.title, status, objectives.map(({ done }) => done)]), 'Its errands are the journal entries of the save');
 assert.deepEqual(journal.errands[1], { title: 'Run a studio demo', status: 'claimed', from: 'Miku · Workshop', steps: [{ text: 'Read the ShadowForge card', done: true }, { text: 'Run the test console', done: true }] });
-assert.deepEqual(journal.records, [{ name: 'Paper Side', song: 'coming soon' }, { name: 'Patch Notes', song: 'coming soon' }, { name: 'Night Signal', song: 'coming soon' }], 'Each record is there, with its song still to come');
+assert.deepEqual(journal.records, [{ name: 'Paper Side', song: 'Paper Lantern' }, { name: 'Patch Notes', song: 'Soft Reset' }, { name: 'Night Signal', song: 'Harbour Light' }], 'Each record is there, with the title of its song');
 assert.deepEqual(journalOf(defaultSave()), { level: 1, xp: 0, maxHp: 6, toNext: 40, errands: [], records: [] }, 'A new game has an empty journal');
 assert.equal(journalOf({ quests: {}, xp: 280, records: [] }).toNext, null, 'The last level has no next one');
 const half = journalOf({ quests: { 'workbench-notes': { status: 'accepted', seen: ['workshop:test-console'] } }, xp: 0, records: [] }).errands;

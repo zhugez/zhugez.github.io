@@ -72,8 +72,7 @@ export function journalOf(state: QuestState) {
       from: `${title(quest.giver)} · ${title(quest.at)}`,
       steps: objectives.map(({ id, done }) => ({ text: STEPS[id], done: done || status === 'claimed' })),
     })),
-    // No track ships yet (content.ts), so a record says so and unlocks nothing.
-    records: content.records.filter(({ id }) => state.records.includes(id)).map(({ id }) => ({ name: title(id), song: 'coming soon' })),
+    records: content.records.filter(({ id }) => state.records.includes(id)).map(({ id, title: song }) => ({ name: title(id), song })),
   };
 }
 

@@ -42,6 +42,7 @@ const leg = nav.leg;
 nav.leg = (limit) => { log.legs++; return leg(limit); };
 const ctx = {
   stage, scene, world: studio, player, camera, nav,
+  shared: {},
   renderer: { domElement: { clientWidth: 800, clientHeight: 600 } },
   base: new URL('https://studio.test/'),
   accent: new THREE.Color('#7d97ec'),
@@ -470,6 +471,18 @@ nav.cancel();
 // Disposal takes everything of the fight out of the stage and the scene
 feature.dispose();
 assert.ok([hud, actions, hits, journal, journalButton].every((node) => !node.parent) && helpKeys.children.length === 0 && !page.listeners.focus.length, 'Disposal removes the HUD, the buttons, the labels, the journal and the help rows');
+
+// The deck learns of the records through ctx.shared: those of the save when the feature loads, and the new one at once when it is claimed
+disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'gallery', xp: 0, quests: { 'first-print': { status: 'complete', seen: ['gallery:break'] } }, records: ['patch-notes', 'nope'], peaceful: false });
+targets = [];
+page.active = stage;
+feature = rpgFeature(ctx);
+assert.deepEqual(ctx.shared.records, [{ id: 'patch-notes', song: 'soft-reset', title: 'Soft Reset', seconds: 97.3 }], 'The known records of the save are named with their songs before play begins');
+feature.enter();
+assert.match(find('Encore · Gallery').use(), /record/i);
+assert.deepEqual([ctx.shared.records.map(({ id, title }) => `${id}: ${title}`), save().records], [['paper-side: Paper Lantern', 'patch-notes: Soft Reset'], ['patch-notes', 'paper-side']], 'A claim names its record to the deck in the same step as it is saved');
+feature.exit();
+feature.dispose();
 
 // A knock-out while the garden bench is the saved one ends on the island, and a card says so
 disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'garden', xp: 0, quests: {}, records: [], peaceful: false });
