@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { BENCH_REST } from '../src/components/feature-garden.ts';
-import { EARLY, FRAME, bufferRatio, mainlandRatio, mainlandQuality, mainlandShadowGap, frameDue, frameGap } from '../src/components/room-feature.ts';
+import { EARLY, FRAME, bufferRatio, mainlandRatio, mainlandQuality, mainlandShadowGap, studioProbeQuality, studioShadowSize, frameDue, frameGap } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
@@ -222,7 +222,9 @@ assert.ok(EARLY > 0 && EARLY < 1000 / 240, 'A frame may come a little early, by 
   assert.equal(mainlandRatio(3, 390, 844, 2, true), 1);
   assert.equal(feed(28, 200, false, true), 2);
 }
-assert.deepEqual([bufferRatio(3, 390, 844, false, false), bufferRatio(3, 390, 844, false, true), bufferRatio(1, 390, 844, false, true), bufferRatio(0.75, 390, 844, false, true), bufferRatio(undefined, 390, 844, false, false)], [1.5, 1, 1, 0.75, 1], 'A handheld on the mainland draws at a pixel ratio of 1 at most; elsewhere the cap stays 1.5');
+assert.deepEqual([bufferRatio(3, 390, 844, false, false), bufferRatio(3, 390, 844, false, true), bufferRatio(1, 390, 844, false, true), bufferRatio(0.75, 390, 844, false, true), bufferRatio(undefined, 390, 844, false, false)], [1.5, 1, 1, 0.75, 1], 'A handheld draws at a pixel ratio of 1 at most; desktop stays at 1.5');
+assert.deepEqual([14.9, 15, 23.9, 24, 60].map(studioProbeQuality), ['still', 'balanced', 'balanced', 'detail', 'detail'], 'Moderately GPU-bound studios retain native CSS-pixel resolution, while the existing emergency threshold is unchanged');
+assert.deepEqual([studioShadowSize(false, false), studioShadowSize(true, false), studioShadowSize(false, true)], [[2048, 1024], [1024, 512], [1024, 512]], 'Mobile and slow modes allocate one quarter of the shadow pixels without changing desktop');
 assert.deepEqual([bufferRatio(2, 800, 600, true, false), bufferRatio(2, 800, 600, true, true), bufferRatio(2, 200, 100, true, false)], [0.4, 0.4, 1], 'The slow path is as it was: 320 px along the long side');
 
 const bare = stage.all().length;
@@ -414,7 +416,7 @@ const loop = source.slice(source.indexOf('function render(now: number) {'), sour
 const order = ['const paced = exploring && nav.away;', 'if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;', 'if (paced) due = frameDue(due, now, shared.smooth ? FRAME / 2 : FRAME);'].map((text) => loop.indexOf(text));
 assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of room.ts skips a frame that comes too soon before it takes any time for the tick: the time between two drawn frames reaches the fight whole. On the mainland the frame that is drawn sets when the next one is due');
 assert.ok(source.includes('const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);') && source.includes('Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach'), 'The play camera is the one this check counts with');
-assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);') && source.includes('ratio !== renderer.getPixelRatio()'), 'A phone or a small window draws the mainland at a pixel ratio of 1 at most, and each frame sets the ratio of where the character is: it comes back with the island');
+assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, handheld.matches || (!nav.away && balanced));') && source.includes('ratio !== renderer.getPixelRatio()'), 'Handheld mode caps studio and indoor backing DPR, and recalculates it when moving between studio and island');
 assert.ok(source.includes('key.castShadow = recordKey.castShadow = !surface && !slow && renderer.shadowMap.enabled;') &&
   loop.includes('if (paced) key.castShadow = renderer.shadowMap.enabled && !slow && tier >= 3;') &&
   loop.includes('shared.shadowsDirty = false;'),

@@ -80,13 +80,14 @@ try {
   await run('set', 'media', 'dark');
 
   await open('hold');
-  await waitForModel();
-  await until(() => evaluate(loading), 40, 'the delayed studio reports loading in place');
+  await until(() => evaluate(`document.querySelector('.studio-placeholder.has-still .studio-still')?.naturalWidth===720`), 30, 'an authentic still is available without loading 3D');
+  assert.equal(await evaluate(`document.querySelector('.studio-placeholder').dataset.state`), 'waiting');
+  await evaluate(`document.querySelector('#make-title').scrollIntoView()`);
+  assert.ok(!requests.some(path => /\.glb(?:$|\?)/.test(path)), 'visibility never requests any model');
+  assert.equal(await evaluate(`!!document.querySelector('.room canvas,canvas.aurora')`), false, 'no room or backdrop WebGL renderer starts at landing');
   assert.equal(await evaluate(shown), true, 'slow 3D never makes the portfolio inert');
   assert.ok(!requested('/media/konichiwa.mp3'), 'the greeting does not preload or autoplay');
   assert.ok(!requested('/models/encore.glb'), 'no mascot model underlies the first portfolio paint');
-  await until(() => evaluate(`document.querySelector('.studio-placeholder.has-still .studio-still')?.naturalWidth===720`), 30, 'a lightweight authentic studio still replaces the floor plan while loading');
-  if (screenshots) await run('screenshot', screenshots + '/verified-slow-desktop.png');
 
   // Ordinary interactions must not trigger the sound; the explicit intro does.
   await run('press', 'Tab');
@@ -97,6 +98,9 @@ try {
 
   // A route chosen before the room finishes remains available without auto-opening the fullscreen dialog.
   await run('click', '.hero-actions a:last-child');
+  await waitForModel();
+  await until(() => evaluate(loading), 40, 'the delayed studio reports loading in place only after Play');
+  if (screenshots) await run('screenshot', screenshots + '/verified-slow-desktop.png');
   assert.match(await evaluate(`document.querySelector('.studio-entry').textContent`), /Getting the RPG ready/);
   assert.equal(await evaluate(`document.activeElement.id`), 'make-title');
   release();
@@ -108,10 +112,12 @@ try {
   await until(() => evaluate(`document.querySelector('.room').dataset.roomMode==='play'`), 40, 'the selected Start button enters the real RPG');
 
   await open('unknown');
+  await run('click', '.studio-placeholder .studio-load');
   await until(() => evaluate(ready), 180, 'unknown-length model responses still finish');
   assert.equal(await evaluate(shown), true);
 
   await open('fail');
+  await run('click', '.hero-actions a:first-child');
   await until(() => evaluate(`document.querySelector('.studio-placeholder')?.dataset.state==='error'`), 60, 'failed studio replaces the loading status with an error');
   assert.equal(await evaluate(shown), true);
   assert.match(await evaluate(`document.querySelector('.studio-placeholder a').textContent`), /Browse artworks/);
@@ -153,6 +159,7 @@ try {
   await open('pass', url + '?noscript');
   assert.equal(await evaluate(`document.scripts.length`), 0);
   assert.equal(await evaluate(shown), true, 'SSR content is immediately visible without JavaScript');
+  assert.equal(await evaluate(`document.querySelector('.studio-placeholder .studio-load')`), null, 'SSR never exposes a dead JavaScript-only button');
   assert.doesNotMatch(await evaluate(`document.querySelector('.studio-placeholder [role=status]').textContent`), /needs JavaScript/);
   assert.match(await evaluate(`document.querySelector('.studio-placeholder noscript').textContent`), /needs JavaScript/);
   assert.ok(!requested('/models/studio-room.glb'));

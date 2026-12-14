@@ -1,5 +1,4 @@
 import { ARTWORKS } from './artworks';
-import { mountAurora } from './aurora';
 import { backdropFrames } from './backdrop-frames';
 import type { VinylState } from './room-feature';
 
@@ -53,10 +52,10 @@ export class ProfileRuntime {
   _sfx: HTMLAudioElement | undefined;
   _paletteInput: any; _gearClose: any; _lastFocus: any;
   _fine = false; _rm = false; _lyricWords: HTMLElement[] = []; _lyricKey = ''; _lyricHidden = false; _room: any;
-  _float: HTMLElement[] = []; _fi = 0; _sung = 0; _aurora: any;
+  _float: HTMLElement[] = []; _fi = 0; _sung = 0;
   _tx = 0; _ty = 0; _crx = 0; _cry = 0;
   _typeT: any; _sfxStop: any; _copyT: any;
-  _studioHost?: HTMLElement; _studioNear?: IntersectionObserver; _studioControls?: MutationObserver; _studioFrame = 0;
+  _studioHost?: HTMLElement; _studioControls?: MutationObserver;
   _roomZone = -1; _loadStudio?: () => Promise<void>;
   _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any;
   _cursorFrames?: ReturnType<typeof backdropFrames>; _particleFrames?: ReturnType<typeof backdropFrames>;
@@ -235,11 +234,8 @@ export class ProfileRuntime {
     this._abort.abort();
     this._clearLyrics();
     this._sfx?.pause();
-    this._aurora?.();
     this._loadStudio = undefined;
-    this._studioNear?.disconnect();
     this._studioControls?.disconnect();
-    if (this._studioFrame) cancelAnimationFrame(this._studioFrame);
     this._room?.dispose();
     this._mascot?.dispose();
     for (const timer of [this._typeT, this._copyT, this._sfxStop, this._tiltT, this._ghT]) clearTimeout(timer);
@@ -321,7 +317,6 @@ export class ProfileRuntime {
     }
     this._sung = sung;
   }
-  auroraRef = (el: any) => { if (el && !this._aurora) this._aurora = mountAurora(el, () => this.state.hue, () => [this._tx || 0, this._ty || 0]); };
   selectStudioZone = (studioZone: StudioZone) => { this.setState({ studioZone }); };
   _entryButton(mode: Exclude<StudioEntry, 'explore'>) {
     if (this.state.studioStatus !== 'ready') return;
@@ -364,9 +359,7 @@ export class ProfileRuntime {
   };
   loadStudio = () => {
     if (!this._loadStudio) return;
-    this._studioNear?.disconnect();
-    if (this._studioFrame) { cancelAnimationFrame(this._studioFrame); this._studioFrame = 0; }
-    this.setState({ studioDeferred: false, studioStill: false, studioStatus: 'loading' });
+    this.setState({ studioDeferred: false, studioStatus: 'loading' });
     const load = this._loadStudio;
     this._loadStudio = undefined;
     void load();
@@ -378,6 +371,7 @@ export class ProfileRuntime {
       if (this._disposed) return;
       this._studioControls?.disconnect();
       this.setState({ studioStatus: 'error', studioEntry: null, studioEntryReady: false });
+      this._particleFrames?.wake();
     };
     this._loadStudio = () => import('./room').then((m) => {
       if (this._disposed || !el.isConnected) return;
@@ -399,27 +393,13 @@ export class ProfileRuntime {
           if (this._disposed) return;
           if (el.dataset.roomState !== 'ready') { failed(); return; }
           this.setState({ studioStatus: 'ready' });
+          this._particleFrames?.wake();
           this._syncStudioEntry();
         }
       });
     }).catch(failed);
-    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
-      this.setState({ studioDeferred: true });
-      return;
-    }
-    // Give the portfolio a paint before loading 3D, and don't start at all for visitors far from the studio.
-    const afterPaint = () => {
-      this._studioNear?.disconnect();
-      if (!this._loadStudio || this._studioFrame) return;
-      this._studioFrame = requestAnimationFrame(() => {
-        this._studioFrame = requestAnimationFrame(() => { this._studioFrame = 0; this.loadStudio(); });
-      });
-    };
-    if (typeof IntersectionObserver === 'undefined') afterPaint();
-    else {
-      this._studioNear = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) afterPaint(); }, { rootMargin: '180px 0px' });
-      this._studioNear.observe(el);
-    }
+    // Attaching the SSR host never starts 3D, even when the room is above the fold.
+    this.setState({ studioDeferred: !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData });
   };
   _makeSprite(rgb: string) {
     const s = 64, cv = document.createElement('canvas'); cv.width = cv.height = s;
@@ -435,21 +415,27 @@ export class ProfileRuntime {
     // fireflies over the scene. Skipped under reduced motion (queried here: this ref runs before componentDidMount sets _rm)
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     let W = 0, H = 0, flies: any[] = [];
     const sprites = ['255,214,130', '255,238,176', '176,240,206'].map((c) => this._makeSprite(c));
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     const resize = () => {
       W = canvas.clientWidth; H = canvas.clientHeight;
-      canvas.width = W; canvas.height = H; // ponytail: 1x backing store, soft glows do not need devicePixelRatio
+      canvas.width = Math.ceil(W / 2); canvas.height = Math.ceil(H / 2);
+      ctx.scale(0.5, 0.5); // These soft glows do not need a full-resolution backing store.
       flies = Array.from({ length: Math.round(W * H / 42000) }, () => ({ x: rnd(0, W), y: rnd(0, H), r: rnd(4, 11), vy: -rnd(0.04, 0.2), sway: rnd(0.3, 0.9), ph: rnd(0, 6.28), tw: rnd(0.008, 0.025), a: rnd(0.3, 0.8), ci: (Math.random() * sprites.length) | 0 }));
     };
     resize();
     this._pResize = resize; window.addEventListener('resize', resize);
-    this._particleFrames = backdropFrames(() => {
+    let drawn = -Infinity;
+    this._particleFrames = backdropFrames((now) => {
+      if (this.state.studioStatus === 'loading') return false;
+      if (now - drawn < 33) return true;
+      drawn = now;
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       for (const p of flies) {
-        p.y += p.vy; p.ph += p.tw; p.x += Math.sin(p.ph) * p.sway * 0.2;
+        p.y += p.vy * 2; p.ph += p.tw * 2; p.x += Math.sin(p.ph) * p.sway * 0.4;
         if (p.y < -p.r) { p.y = H + p.r; p.x = rnd(0, W); }
         ctx.globalAlpha = p.a * (0.5 + 0.5 * Math.sin(p.ph * 2.3));
         ctx.drawImage(sprites[p.ci], p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);

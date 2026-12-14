@@ -41,7 +41,7 @@
         <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="none"></audio>
 
         <div class="sky" aria-hidden="true"></div>
-        <canvas {@attach (element) => { untrack(() => runtime.auroraRef(element)); }} class="aurora" aria-hidden="true"></canvas>
+        <div class="aurora" aria-hidden="true"></div>
         <div class="scrim"></div>
         <div class="moon" aria-hidden="true"></div>
         <canvas {@attach (element) => { untrack(() => runtime.particleRef(element)); }} class="flies" aria-hidden="true"></canvas>
@@ -108,7 +108,7 @@
               <div id="studio-preview" class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
               {#if state.studioStatus !== 'ready'}
                 <div class="studio-placeholder" class:has-still={state.studioStill} data-state={state.studioStatus}>
-                  {#if state.studioStatus === 'loading' || state.studioStatus === 'error'}
+                  {#if state.mounted && !state.studioDeferred}
                     <img class="studio-still" src="media/studio-preview.webp" width="720" height="378" loading="lazy" decoding="async" alt="" onload={() => state.studioStill = true} onerror={() => state.studioStill = false} />
                   {/if}
                   <svg viewBox="0 0 190 100" fill="none" aria-hidden="true" focusable="false">
@@ -126,15 +126,12 @@
                     </g>
                   </svg>
                   <div class="studio-placeholder-label">{state.studioStill ? 'Studio 808 · still preview' : 'Studio floor plan'}</div>
-                  {#if state.studioDeferred}
-                    <p>Data Saver is on.</p>
+                  <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.studioDeferred ? 'Data Saver is on.' : 'The interactive studio loads only when you choose.'}</p>
+                  <noscript><p>The interactive studio needs JavaScript.</p></noscript>
+                  {#if state.studioStatus === 'error'}
+                    <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
+                  {:else if state.mounted && state.studioStatus === 'waiting'}
                     <button type="button" class="studio-load" onclick={() => runtime.openStudio('explore')}>Load 3D studio</button>
-                  {:else}
-                    <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : 'The 3D studio loads as you get close.'}</p>
-                    <noscript><p>The interactive studio needs JavaScript.</p></noscript>
-                    {#if state.studioStatus === 'error'}
-                      <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
-                    {/if}
                   {/if}
                 </div>
               {/if}

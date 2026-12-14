@@ -154,10 +154,18 @@ export const FRAME = 1000 / 30, EARLY = 3;
  */
 export const frameDue = (due: number, now: number, gap = FRAME) => now - due > gap ? now + gap : due + gap;
 
-/** The pixel ratio of the drawing buffer: that of the device up to 1.5, up to 1 where lean (a handheld on the mainland), and on a slow device no more than 320 px along the long side. */
+/** The pixel ratio of the drawing buffer: that of the device up to 1.5, up to 1 on a handheld or a busy desktop studio, and on a slow device no more than 320 px along the long side. */
 export function bufferRatio(device: number, width: number, height: number, slow: boolean, lean: boolean) {
   const most = Math.min(device || 1, lean ? 1 : 1.5);
   return slow ? Math.min(most, 1, 320 / Math.max(width, height)) : most;
+}
+
+/** Evaluate only the existing settled, off-mainland performance sample. */
+export const studioProbeQuality = (fps: number) => fps < 15 ? 'still' : fps < 24 ? 'balanced' : 'detail';
+
+/** Choose before the first render so a handheld never allocates desktop shadow textures. */
+export function studioShadowSize(handheld: boolean, slow: boolean) {
+  return handheld || slow ? [1024, 512] as const : [2048, 1024] as const;
 }
 
 export function mainlandQuality() {

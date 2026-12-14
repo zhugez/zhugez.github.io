@@ -8,7 +8,7 @@ import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import { EARLY, FRAME, bufferRatio, mainlandQuality, mainlandRatio, mainlandShadowGap, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
+import { EARLY, FRAME, bufferRatio, mainlandQuality, mainlandRatio, mainlandShadowGap, studioProbeQuality, studioShadowSize, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { clearPulse, setPulseKey } from './room-pulse-input';
@@ -157,6 +157,7 @@ function slotTexture() {
 }
 
 function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQuality: boolean) {
+  const handheld = matchMedia('(pointer:coarse),(max-width:700px)');
   const canvas = document.createElement('canvas');
   let renderer: THREE.WebGLRenderer;
   try {
@@ -322,10 +323,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   scene.add(world);
   const sky = new THREE.HemisphereLight();
   scene.add(sky);
+  const [keyShadow, recordShadow] = studioShadowSize(handheld.matches, lowQuality || !parallel);
   const key = new THREE.DirectionalLight();
   key.position.copy(KEY);
   key.castShadow = renderer.shadowMap.enabled;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(keyShadow, keyShadow);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.014;
   key.shadow.intensity = 0.76;
@@ -338,7 +340,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   // A warm, angled slot of light over the record rail. Its gobo needs castShadow.
   const recordKey = new THREE.SpotLight(0xffdfa7, 0, 4.5, 0.53, 0.52, 2);
   recordKey.castShadow = renderer.shadowMap.enabled;
-  recordKey.shadow.mapSize.set(1024, 1024);
+  recordKey.shadow.mapSize.set(recordShadow, recordShadow);
   recordKey.shadow.bias = -0.00025;
   recordKey.shadow.normalBias = 0.008;
   recordKey.shadow.autoUpdate = false;
@@ -356,8 +358,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const blobTexture = new THREE.CanvasTexture(blob);
 
   const motion = matchMedia('(prefers-reduced-motion:reduce)');
-  // A phone or a small window: on the mainland it draws at a pixel ratio of 1 at most (bufferRatio).
-  const handheld = matchMedia('(pointer:coarse),(max-width:700px)');
   // Its own manager, so dispose() can abort the requests of the studio and of nothing else.
   const loader = new GLTFLoader(new THREE.LoadingManager()).setMeshoptDecoder(MeshoptDecoder);
   const targets: Target[] = [];
@@ -370,7 +370,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   let yaw = 0, yawGoal = 0, zoom = 1, zoomGoal = 1;
   // The embedded room leans a little toward the mouse, so it reads as a real space. SWAY is the largest lean: yaw in radians, height as a factor.
   const sway = new THREE.Vector2(), swayGoal = new THREE.Vector2();
-  let disposed = false, loaded = false, reportedFrame = false, visible = false, slow = lowQuality, graphicsPaused = false;
+  let disposed = false, loaded = false, reportedFrame = false, visible = false, slow = lowQuality, balanced = false, graphicsPaused = false;
   const quality = mainlandQuality();
   let rescue = lowQuality, tier = 0;
   let frame = 0, drawn = 0, due = 0, lastTime = 0, probeStart = lowQuality ? -1 : 0, probeFrames = 0;
@@ -655,7 +655,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function drawingRatio(width: number, height: number) {
-    const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);
+    const ratio = bufferRatio(devicePixelRatio, width, height, slow, handheld.matches || (!nav.away && balanced));
     if (!nav.away || rescue) return ratio;
     if (shared.graphics === 'detail') return Math.min(1.5, devicePixelRatio);
     if (shared.graphics === 'eco') return Math.min(ratio, 800 / Math.max(width, height));
@@ -1803,10 +1803,14 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         probeFrames++;
         if (now - probeStart >= 1200) {
           const fps = probeFrames / ((now - probeStart) / 1000);
-          if (fps < 15) {
+          const studioQuality = studioProbeQuality(fps);
+          if (studioQuality === 'still') {
             slow = true;
             key.castShadow = recordKey.castShadow = false;
             host.dataset.roomQuality = 'still';
+          } else if (studioQuality === 'balanced') {
+            balanced = true;
+            host.dataset.roomQuality = 'balanced';
           }
           probeStart = -1;
         }

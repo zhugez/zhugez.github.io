@@ -5,7 +5,6 @@ import ts from 'typescript';
 // Exercise the runtime without a GPU or a browser clipboard permission prompt.
 const source = (await readFile(new URL('../src/components/profile-runtime.ts', import.meta.url), 'utf8'))
   .replace("'./artworks'", JSON.stringify(new URL('../src/components/artworks.ts', import.meta.url).href))
-  .replace("import { mountAurora } from './aurora';", 'const mountAurora = () => () => {};')
   .replace("import { backdropFrames } from './backdrop-frames';", 'const backdropFrames = () => ({ wake() {}, dispose() {} });');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
 const { ProfileRuntime, createProfileState } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
@@ -57,17 +56,23 @@ try {
   assert.equal(state.studioZone, 2);
   assert.equal(scroll.behavior, 'smooth');
 
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { connection: { saveData: true } } });
-  runtime.roomRef({});
-  assert.equal(state.studioDeferred, true);
-  assert.equal(state.studioStatus, 'waiting');
-  let studioLoads = 0;
-  runtime._loadStudio = async () => { studioLoads++; };
-  runtime.loadStudio();
-  runtime.loadStudio();
-  assert.equal(state.studioDeferred, false);
-  assert.equal(studioLoads, 1);
-  assert.equal(state.studioStatus, 'loading');
+  for (const saveData of [false, true]) {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { connection: { saveData } } });
+    const studioState = createProfileState();
+    const studio = new ProfileRuntime(studioState, () => ({}));
+    const mount = {};
+    studio.roomRef(mount);
+    await settle();
+    assert.equal(studioState.studioDeferred, saveData);
+    assert.equal(studioState.studioStatus, 'waiting', 'attaching the studio is never consent to load 3D');
+    let studioLoads = 0;
+    studio._loadStudio = async () => { studioLoads++; };
+    studio.loadStudio();
+    studio.loadStudio();
+    assert.equal(studioState.studioDeferred, false);
+    assert.equal(studioLoads, 1);
+    assert.equal(studioState.studioStatus, 'loading');
+  }
 
   let observeControls, playVisible = false, playClicks = 0, prevented = false;
   globalThis.MutationObserver = class {
