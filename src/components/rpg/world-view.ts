@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../feature-garden.ts';
-import { CHUNK, GATES, GATE_HALF, LANDMARKS, MAX_PROPS, TRAIL, TRAIL_WIDTH, WORLD_GEN, chunkKey, biomeAt, hash, inWater, type Biome, type ChunkDescriptor, type Point } from './world.ts';
+import { stoneAndTimber, trailGLSL } from './valley.ts';
+import { CHUNK, LANDMARKS, MAX_PROPS, WORLD_GEN, chunkKey, biomeAt, hash, inWater, type Biome, type ChunkDescriptor, type Point } from './world.ts';
 
 /**
  * The mainland drawn with three.js: one group, in mainland coordinates.
@@ -30,7 +31,7 @@ const GROUND: Record<Biome, string[]> = {
 };
 const PINES = ['#2d6a52', '#3a7d5c', '#245a47', '#4a8a5f'], LEAVES = ['#408f84', '#a6c879', '#5fb78d'], ROCKS = ['#8f8a90', '#77727c', '#a29c9a'];
 const PETALS = ['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], REEDS = ['#8a9a55', '#a3a862', '#6f8a4e'];
-const BARK = '#5a3c2a', WOOD = '#9a6b45', PLANK = '#c9a56e', STONE = '#a19c92', DARK = '#3a3d52', PATH = '#d8c9a3';
+const BARK = '#5a3c2a', WOOD = '#9a6b45', PLANK = '#c9a56e', STONE = '#a19c92', DARK = '#292d47';
 /** Night on the mainland: how far the tint of the garden goes toward its night sky, and where the fog begins. The open ground has no shade under it as the island has, and under the lights of the studio it reads as day without this. */
 const NIGHT = { dim: .6, fog: 5 };
 /** Where the fog begins by day: past the character, which stands 11 from the play camera of room.ts. */
@@ -41,7 +42,7 @@ function describe(seed: number, chunk: ChunkDescriptor) {
   const out: Record<Shape, Item[]> = { ground: [], trunk: [], cone: [], blob: [], rock: [], water: [] };
   for (let dz = PATCH / 2; dz < CHUNK; dz += PATCH) for (let dx = PATCH / 2; dx < CHUNK; dx += PATCH) {
     const x = chunk.cx * CHUNK + dx, z = chunk.cz * CHUNK + dz;
-    // A patch takes the colour of the biome at its middle, so a biome ends in steps of a patch and not along the straight seam of a chunk.
+    // Only the blade tips take this local biome tint; the meadow below is continuous.
     const shore = chunk.water.some(w => inWater(w, x, z, PATCH / Math.SQRT2 + .16));
     out.ground.push({ x, y: 0, z, sx: 1, sy: shore ? .01 : 1, sz: 1, color: pick(GROUND[biomeAt(seed, x, z)], hash(WORLD_GEN, seed, x, z, TONE) / 4294967296) });
   }
@@ -50,9 +51,9 @@ function describe(seed: number, chunk: ChunkDescriptor) {
       out.trunk.push({ x, y: 0, z, sx: s * 1.3, sy: s * 0.4, sz: s * 1.3, turn, color: BARK });
       for (let k = 0; k < 3; k++) out.cone.push({ x, y: s * (0.3 + k * 0.34), z, sx: s * (0.5 - k * 0.12), sy: s * 0.62, sz: s * (0.5 - k * 0.12), turn: turn + k * 0.6, color: pick(PINES, (tone + k * 0.11) % 1) });
     } else if (kind === 'round') {
-      const r = s * 0.75;
-      out.trunk.push({ x, y: 0, z, sx: s * 1.5, sy: r * 1.3, sz: s * 1.5, turn, color: BARK });
-      [[0, 1.75, 0, 0.85], [0.45, 1.5, 0.2, 0.6], [-0.4, 1.55, -0.15, 0.62]].forEach(([ox, oy, oz, k], i) => out.blob.push({ x: x + ox * r, y: oy * r, z: z + oz * r, sx: k * r, sy: k * r * 0.9, sz: k * r, turn: turn + i, color: pick(tone < .48 ? ['#fc9cae','#e36f99','#ffbeaf'] : LEAVES, (tone + i * .3) % 1) }));
+      const r = s * .91;
+      out.trunk.push({ x, y: 0, z, sx: s * 1.5, sy: r * 1.76, sz: s * 1.5, turn, color: BARK });
+      [[0, 2.08, 0, 1.04], [.58, 1.79, .2, .75], [-.64, 1.65, -.21, .83]].forEach(([ox, oy, oz, k], i) => out.blob.push({ x: x + ox * r, y: oy * r, z: z + oz * r, sx: k * r, sy: k * r * .62, sz: k * r, turn: turn + i, color: pick(tone < .48 ? ['#ffb7bd','#e87893','#ffd3c2'] : LEAVES, (tone + i * .3) % 1) }));
     } else if (kind === 'rock') {
       // ponytail: a turned stone over a square collider, as on the island (gardenSolids).
       out.rock.push({ x, y: s * 0.1, z, sx: s * 0.36, sy: s * 0.24, sz: s * 0.3, turn, color: pick(ROCKS, tone) });
@@ -60,7 +61,7 @@ function describe(seed: number, chunk: ChunkDescriptor) {
       out.blob.push({ x, y: s * 0.2, z, sx: s * 0.42, sy: s * 0.3, sz: s * 0.34, turn, color: pick(LEAVES, tone) });
     } else for (let k = 0; k < 3; k++) {
       const angle = turn + k * 2.1, px = x + Math.cos(angle) * 0.14 * k, pz = z + Math.sin(angle) * 0.14 * k;
-      if (kind === 'flower') out.blob.push({ x: px, y: 0.07, z: pz, sx: s * 0.055, sy: s * 0.055, sz: s * 0.055, color: pick(PETALS, (tone + k * 0.27) % 1) });
+      if (kind === 'flower') out.blob.push({ x: px, y: 0.07, z: pz, sx: s * 0.078, sy: s * 0.078, sz: s * 0.078, color: pick(PETALS, (tone + k * 0.27) % 1) });
       else out.cone.push({ x: px, y: 0, z: pz, sx: 0.035, sy: s * (0.9 - k * 0.15), sz: 0.035, color: pick(REEDS, (tone + k * 0.27) % 1) });
     }
   }
@@ -81,6 +82,15 @@ export function createWorldView(seed: number) {
   const lamp = keep(new THREE.MeshBasicMaterial({ toneMapped: false }));
   // Warm light on the ground by night. The falloff is in the vertex colours of a disc, so there is no texture and this module still runs without a document.
   const glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: true, toneMapped: false }));
+  // Additive pools should vanish at their edge and in the distance. Standard
+  // fog would add a solid disc of sky blue back into every light on the trail.
+  glow.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        gl_FragColor.rgb *= 1.48 * vColor.r * (1.-smoothstep(fogNear,fogFar,vFogDepth));
+      #endif
+    `);
+  };
   /** Distance fog toward the sky, for the scene the group is in. The distances are for the play camera of room.ts: clear around the character, the colour of the sky where the loaded ground ends. */
   const fog = new THREE.Fog(0, DAY_FOG, 16);
   const focus = { value: new THREE.Vector3() };
@@ -90,13 +100,14 @@ export function createWorldView(seed: number) {
     shader.uniforms.lightWater = lightWater;
     shader.uniforms.zenith = zenith;
     shader.uniforms.horizon = { value: fog.color };
-    shader.vertexShader = 'varying vec3 pond;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+    shader.vertexShader = 'varying vec3 pond; varying vec2 bank;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       #include <project_vertex>
+      bank = position.xz;
       pond = (modelMatrix * instanceMatrix * vec4(transformed,1.)).xyz;
     `);
-    shader.fragmentShader = 'uniform float breeze; uniform bool lightWater; uniform vec3 horizon, zenith; varying vec3 pond;\n' +
+    shader.fragmentShader = 'uniform float breeze; uniform bool lightWater; uniform vec3 horizon, zenith; varying vec3 pond; varying vec2 bank;\n' +
       shader.fragmentShader.replace('#include <opaque_fragment>', `
-        float swell = sin(pond.x*9.+pond.z*4.+breeze*1.6);
+        float swell = sin(pond.x*5.+pond.z*3.+breeze*1.6);
         if (lightWater) {
           outgoingLight = mix(outgoingLight, horizon, .46 + .09*swell);
         } else {
@@ -110,13 +121,16 @@ export function createWorldView(seed: number) {
           outgoingLight += horizon * .55 * smoothstep(.68, 1., swell*crest);
           outgoingLight += vec3(.85,.76,.55)*pow(max(0.,dot(reflected,normalize(vec3(-.4,.62,-.7)))),140.);
         }
+        float shore = length(bank) + .012*swell;
+        outgoingLight = mix(outgoingLight, horizon * vec3(.52,.91,.88), .42*smoothstep(.62,.97,shore));
+        outgoingLight += horizon * .56 * smoothstep(.928,.96,shore);
         #include <opaque_fragment>
       `);
   };
   function landscape(shader: THREE.WebGLProgramParametersWithUniforms) {
     shader.uniforms.focus = focus;
     shader.uniforms.breeze = breeze;
-    shader.vertexShader = 'uniform float breeze; uniform vec3 focus; varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+    shader.vertexShader = trailGLSL + 'uniform float breeze; uniform vec3 focus; varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       #include <project_vertex>
       vec4 local = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -134,18 +148,31 @@ export function createWorldView(seed: number) {
         float sway = .038 * (position.y + .8) * sin(breeze*1.8 + site.x*.74 + site.z*.52);
         gl_Position = projectionMatrix * viewMatrix * vec4(site + vec3(sway,0.,.36*sway),1.);
       #endif
-      #ifdef USE_INSTANCING
-        if (instanceMatrix[3].y == 0. && instanceMatrix[1].y == 1. && position.y > 0.) {
+      #ifdef MEADOW
+        if (position.y > 0.) {
           grass = 1.;
           vec2 p = site.xz;
           site.x += .036*sin(breeze*2.2 + p.x + p.y*.8);
+          if (trailDistance(vec2(p.x,-p.y)) < .045 || distance(p,vec2(8.16,-8.14))<1.64 || instanceMatrix[1].y < .1) site.y = -.01;
           gl_Position = projectionMatrix * viewMatrix * vec4(site,1.);
-          if (abs(p.x-8.) < .66 || abs(p.y+22.) < .66 || abs(p.x-24.) < .66 || abs(p.x-40.5) < .66)
-            gl_Position = projectionMatrix * viewMatrix * vec4(site.x, -.01, site.z, 1.);
         }
       #endif
     `);
-    shader.fragmentShader = (shader.instancing ? '#define SCATTER\n' : '') + 'varying vec3 site; varying float grass; uniform vec3 focus;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    shader.fragmentShader = (shader.instancing ? '#define SCATTER\n' : '') + trailGLSL + `
+      #ifdef MEADOW
+        // Continuous value noise: no texture upload and no patch or chunk seams.
+        float seedAt(vec2 p) {
+          vec3 a = fract(p.xyx * vec3(.1031,.103,.0973));
+          a += dot(a,a.yzx+33.33);
+          return fract((a.x+a.y)*a.z);
+        }
+        float wash(vec2 p) {
+          vec2 id = floor(p), f = fract(p);
+          f *= f*(3.-2.*f);
+          return mix(mix(seedAt(id),seedAt(id+vec2(1,0)),f.x),mix(seedAt(id+vec2(0,1)),seedAt(id+1.),f.x),f.y);
+        }
+      #endif
+    ` + 'varying vec3 site; varying float grass; uniform vec3 focus;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 eye = cameraPosition - focus;
       float t = clamp(dot(site-focus,eye)/dot(eye,eye),0.,1.);
@@ -156,46 +183,51 @@ export function createWorldView(seed: number) {
       #endif
       if (site.y > .25 && t > .08 && cover < .82 && fract(dot(gl_FragCoord.xy,vec2(.75488,.56984))) > smoothstep(.48,.82,cover)) discard;
       vec2 p = site.xz;
-      float fleck = fract(sin(dot(floor(p*14.),vec2(35.7,12.9)))*4211.);
-      #ifdef SCATTER
-        if (site.y>.26 && grass==0.) {
-          float edge = smoothstep(.12,.92,1.-abs(dot(normalize(cameraPosition-site),normalize(cross(dFdx(site),dFdy(site))))));
-          diffuseColor.rgb *= .86 + .32*smoothstep(.3,1.8,site.y) + .36*edge;
-        }
-      #endif
-      float shade = sin(p.x*3. + cos(p.y*2.4)) * sin(p.y*3.2 + cos(p.x*4.));
-      diffuseColor.rgb *= .94 + .14*shade + .13*fleck;
-      if (grass > 0.) diffuseColor.rgb=mix(vec3(.035,.14,.11), vec3(.38,.78,.39), grass);
-      else if (site.y < .006) {
+      #ifdef MEADOW
+        // Jade shade, pools of warm light and a pale dry verge on the footpath.
+        float broad = wash(p*.42), strokes = wash(vec2(p.x*2.3+p.y,p.y*5.1));
+        float sun = smoothstep(.08,.94,broad*.82+strokes*.18);
+        vec3 turf = mix(vec3(.035,.206,.172),vec3(.285,.525,.238),sun);
+        float edge = trailDistance(vec2(p.x,-p.y)) + .25*(strokes-.5);
+        float wear = 1.-smoothstep(-.085,.125,edge);
+        turf = mix(turf,vec3(.48,.337,.178)*(.84+.21*strokes),wear);
+        diffuseColor.rgb = mix(diffuse * turf, diffuseColor.rgb * 1.54, grass);
+      #else
         #ifdef SCATTER
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.048,.29,.26), .46 + .17*shade);
-          diffuseColor.rgb *= .94 + .19*sin(p.x*12. + p.y*16. + fleck*7.);
-        #else
-          p.x += .01*sin(14.*p.y);
-          vec2 tile = vec2(2.5,2.)*p;
-          tile.x += .5*mod(floor(tile.y),2.);
-          vec2 edge = abs(fract(tile)-.5);
-          float seam = smoothstep(.45,.50,max(edge.x,edge.y));
-          diffuseColor.rgb *= .84 + .16*cos(dot(floor(tile),vec2(9.,17.))) - .37*seam;
+          if (site.y>.26) {
+            float edge = smoothstep(.12,.92,1.-abs(dot(normalize(cameraPosition-site),normalize(cross(dFdx(site),dFdy(site))))));
+            diffuseColor.rgb *= .84 + .38*smoothstep(.3,2.2,site.y) + .24*edge;
+          }
         #endif
-      }
+        if (site.y < .006) diffuseColor.rgb *= .93 + .042*sin(p.x*7.+p.y*3.);
+      #endif
     `).replace('#include <fog_fragment>', `
       #include <fog_fragment>
       #ifdef USE_FOG
         float haze = smoothstep(fogNear, fogFar, vFogDepth);
-        float mistBand = sin(haze*3.14159);
-        gl_FragColor.rgb += vec3(.115,.09,.15) * mistBand;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, .18*mistBand*(1.-smoothstep(0.,2.4,site.y)));
-        if (site.y>90.) {
-          float crest = smoothstep(99.,113.,site.y);
-          float light = max(0.,dot(normalize(cross(dFdx(site),dFdy(site))),vec3(.52,.78,.26)));
-          vec3 mist = gl_FragColor.rgb;
-          gl_FragColor.rgb = mix(mist, mist*.54 + vec3(.16,.18,.29) + light*vec3(.21,.13,.14), crest);
-        }
+        float day = smoothstep(.14,.68,fogColor.r);
+        float mistBand = 4.*haze*(1.-haze);
+        float moon = (1.-day)*(1.-haze);
+        gl_FragColor.rgb += moon*(vec3(.032,.039,.063)+.21*gl_FragColor.rgb);
+        gl_FragColor.rgb += mix(vec3(.023,.028,.072),vec3(.052,.039,.047),day) * mistBand;
+        #ifndef SCATTER
+          if (site.y>90.) {
+            // Three distinct ink washes. Let each range dissolve gently into
+            // the same horizon colour as the streamed land below its feet.
+            float layer = clamp((length(site.xz)-31.)/18.,0.,1.);
+            float y = (site.y-100.) / (4.+6.4*layer);
+            vec3 peak = mix(mix(vec3(.155,.207,.36),vec3(.36,.334,.554),layer),
+                            mix(vec3(.36,.585,.67),vec3(.81,.755,.82),layer),day);
+            gl_FragColor.rgb = mix(fogColor,peak,smoothstep(-.22,.81,y));
+          }
+        #endif
       #endif
     `);
   }
   matte.onBeforeCompile = landscape;
+  const lawn = keep(matte.clone());
+  lawn.defines = { MEADOW: 1 };
+  lawn.onBeforeCompile = landscape;
   const foliage = keep(matte.clone());
   foliage.defines = { FOLIAGE: 1 };
   foliage.onBeforeCompile = landscape;
@@ -241,7 +273,7 @@ export function createWorldView(seed: number) {
 
   function meadow() {
     const r = PATCH / 2, blades = [-r,0,-r, -r,0,r, r,0,-r, r,0,-r, -r,0,r, r,0,r];
-    for (let tuft = 0; tuft < 28; tuft++) {
+    for (let tuft = 0; tuft < 18; tuft++) {
       const x = ((tuft + 1) * .75488 % 1 - .5) * PATCH, z = ((tuft + 1) * .56984 % 1 - .5) * PATCH;
       for (let i = -1; i <= 1; i++) {
         const h = .07 + .082 * ((tuft * 7 + i + 1) % 9) / 8;
@@ -254,12 +286,12 @@ export function createWorldView(seed: number) {
     return patch;
   }
   function canopy(pine: boolean) {
-    const n = pine ? 8 : 7;
+    const n = pine ? 7 : 6;
     const positions = [0, pine ? .16 : -.8, 0, 0, 1, 0], faces: number[] = [];
     for (let i = 0; i < n; i++) {
       const a = i * 2 * Math.PI / n;
-      const outer = 1 + .14 * Math.sin(4 * a), inner = pine ? .45 : .86 + .12 * Math.cos(3 * a);
-      positions.push(outer * Math.sin(a), (pine ? .04 : -.32) + .13 * Math.sin(3 * a), outer * Math.cos(a),
+      const outer = 1 + .17 * Math.sin(4 * a), inner = pine ? .45 : .82 + .14 * Math.sin(2 * a);
+      positions.push(outer * Math.sin(a), (pine ? .04 : -.29) + .17 * Math.sin(3 * a + 1.), outer * Math.cos(a),
         inner * Math.sin(a + .39), (pine ? .32 : .41) + .08 * Math.cos(3 * a), inner * Math.cos(a + .39));
       const b = 2 + 2 * i, c = 2 + 2 * ((i + 1) % n);
       faces.push(0,c,b, b,c,b+1, b+1,c,c+1, b+1,c+1,1);
@@ -271,7 +303,7 @@ export function createWorldView(seed: number) {
     return geo;
   }
   const batches: Record<Shape, Batch> = {
-    ground: batch(meadow(), matte, WINDOW * PER_CHUNK.ground),
+    ground: batch(meadow(), lawn, WINDOW * PER_CHUNK.ground),
     trunk: batch(new THREE.CylinderGeometry(0.06, 0.09, 1, 5, 1, true).translate(0, 0.5, 0), matte, WINDOW * PER_CHUNK.trunk),
     cone: batch(canopy(true), foliage, WINDOW * PER_CHUNK.cone),
     blob: batch(canopy(false), foliage, WINDOW * PER_CHUNK.blob),
@@ -355,10 +387,9 @@ export function createWorldView(seed: number) {
 
   // The authored places: the trail, a sign, three buildings and a bench at each. They are few and they never move, so they are built once.
   // The play camera sees the low-z side of everything here (mainland.ts mirrors z into the scene), so fronts, doors and notices are on low z and bench backs on high z.
-  const boxes: Item[] = [], roofs: Item[] = [], panes: Item[] = [], pools: Item[] = [];
+  const boxes: Item[] = [], panes: Item[] = [], pools: Item[] = [];
   const unit = keep(new THREE.BoxGeometry(1, 1, 1));
   const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string) => { boxes.push({ x, y, z, sx, sy, sz, color }); };
-  const roof = (x: number, y: number, z: number, w: number, h: number, d: number, color: string) => { roofs.push({ x, y, z, sx: w / Math.SQRT2, sy: h, sz: d / Math.SQRT2, color }); };
   /** A lit pane, and the light it throws: a disc of radius reach, on the ground in front of it unless lift says otherwise. */
   const pane = (x: number, y: number, z: number, sx: number, sy: number, sz: number, reach: number, lift = 0.012) => {
     panes.push({ x, y, z, sx, sy, sz, color: '#ffffff' });
@@ -395,9 +426,15 @@ export function createWorldView(seed: number) {
   // A bench is drawn behind its rest spot. Its collider is benchSolid in world.ts: move the two together.
   function bench(id: string, spot: Point) {
     const z = spot.z + 0.45;
-    box(spot.x, 0.4, z, 1, 0.05, 0.4, WOOD);
-    box(spot.x, 0.62, z + 0.17, 1, 0.4, 0.05, WOOD);
-    for (const side of [-0.4, 0.4]) box(spot.x + side, 0.19, z, 0.07, 0.38, 0.34, WOOD);
+    for (const i of [-1, 0, 1]) {
+      box(spot.x,.4,z + i*.13,1,.05,.11,PLANK);
+      box(spot.x,.63 + i*.112,z+.17,1,.085,.047,WOOD);
+    }
+    for (const side of [-.4,.4]) {
+      box(spot.x+side,.19,z,.07,.38,.34,DARK);
+      box(spot.x+side,.56,z+.19,.056,.51,.063,DARK);
+      box(spot.x+side,.824,z+.19,.078,.043,.078,'#eeb766');
+    }
     mark(id + ':bench', spot.x, 0.4, z, 1, 0.8, 0.4);
   }
   function front(id: string, door: number, notice: number, z: number, color: string) {
@@ -406,8 +443,6 @@ export function createWorldView(seed: number) {
     box(notice, 1.25, z - 0.06, 0.9, 0.65, 0.06, color);
     mark(id, notice, 0.9, z - 0.2, 1.4, 1.8, 0.5);
   }
-  // Paving lies under the blob shadow of the character (0.006 over the ground in room.ts), or it would cover it.
-  for (const line of TRAIL) box((line.x0 + line.x1) / 2, 0.002, (line.z0 + line.z1) / 2, line.x1 - line.x0 + TRAIL_WIDTH, 0.004, line.z1 - line.z0 + TRAIL_WIDTH, PATH);
   for (const { id, footprint: f, bench: seat, entrance, interact } of LANDMARKS) {
     const x = (f.x0 + f.x1) / 2, z = (f.z0 + f.z1) / 2, w = f.x1 - f.x0, d = f.z1 - f.z0;
     bench(id, seat);
@@ -425,38 +460,26 @@ export function createWorldView(seed: number) {
       mark(id, x, 0.6, z + 0.25, w, 1.2, d + 0.5);
     } else if (id === 'gallery') {
       box(x, 1.2, z, w, 2.4, d, '#e9e4d8');
-      box(x, 2.49, z, w + 0.5, 0.18, d + 0.5, '#5b5f73');
       // The frame of the print. hang() puts the picture in it.
       box(entrance.x - 1.1, 1.4, f.z0 - 0.03, 0.9, 1.25, 0.08, PLANK);
       box(entrance.x - 1.1, 1.4, f.z0 - 0.06, 0.76, 1.1, 0.06, '#7d97ec');
       print.position.set(entrance.x - 1.1, 1.4, f.z0 - 0.1);
       prop('gallery:break', entrance.x - 1.1, f.z0);
       front(id, x, interact.x + 0.3, f.z0, '#f2c6d8');
-      pane(x, 2.02, f.z0 - 0.03, 0.9, 0.36, 0.06, 1.7);
-      pane(x + 2.55, 1.45, f.z0 - 0.03, 0.5, 0.8, 0.06, 1.1);
     } else if (id === 'workshop') {
-      box(x, 1.1, z, w, 2.2, d, '#a9744a');
-      roof(x, 2.2, z, w + 0.6, 1.5, d + 0.6, '#8c3f33');
-      box(x + 1.6, 3, z + 1, 0.5, 1.2, 0.5, '#7b4a3f');
+      box(x, 1.1, z, w, 2.2, d, '#e2c9a3');
       front(id, x, interact.x + 0.3, f.z0, '#e6d7b0');
-      pane(x - 1.8, 1.3, f.z0 - 0.03, 1.1, 0.8, 0.06, 1.6);
+      pane(x - 1.9, 1.18, f.z0 - 0.03, 1.34, 0.86, 0.08, 1.6);
       // The test console: a lit screen on a post.
       box(entrance.x - 1, 0.45, f.z0 - 0.2, 0.08, 0.9, 0.08, DARK);
       box(entrance.x - 1, 1, f.z0 - 0.2, 0.5, 0.36, 0.3, DARK);
       pane(entrance.x - 1, 1, f.z0 - 0.36, 0.4, 0.26, 0.02, 0.6);
       prop('workshop:test-console', entrance.x - 1, f.z0);
     } else {
-      box(x, 0.3, z, w, 0.6, d, STONE);
-      box(x, 1.7, z, 2, 2.2, 2, '#f1efe8');
-      box(x, 3.05, z, 1.8, 0.5, 1.8, '#b8483f');
-      box(x, 4, z, 1.6, 1.4, 1.6, '#f1efe8');
-      box(x, 4.76, z, 2.1, 0.12, 2.1, DARK);
-      roof(x, 5.58, z, 1.4, 0.8, 1.4, '#b8483f');
-      box(x, 1.2, z - 1.02, 0.7, 1.2, 0.08, DARK);
+      box(x, 0.12, z, w, 0.24, d, STONE);
       box(interact.x + 0.2, 0.45, f.z0 - 0.15, 0.08, 0.9, 0.08, DARK);
       box(interact.x + 0.2, 1, f.z0 - 0.15, 0.42, 0.3, 0.3, '#4f6fd0');
       mark(id, interact.x + 0.2, 0.7, f.z0 - 0.2, 0.9, 1.4, 0.5);
-      pane(x, 4, z - 0.82, 0.4, 0.6, 0.06, 1.5);
       // The lamp, and its halo level with it: the play camera looks down on both.
       pane(x, 5.2, z, 1, 0.76, 1, 2.6, 5.2);
       beacon.position.set(x, 5.2, z);
@@ -474,56 +497,9 @@ export function createWorldView(seed: number) {
     group.add(mesh);
     return mesh;
   };
-  for (let i = 0; i < 8; i++) {
-    const x = 8 + (i % 2 ? 1 : -1) * .71, z = 10.8 + i * 1.77;
-    box(x, .33, z, .055, .66, .055, DARK);
-    box(x, .68, z, .27, .04, .27, WOOD);
-    pane(x, .83, z, .174, .27, .174, 1.2);
-    roof(x, .97, z, .32, .13, .32, '#963d37');
-    for (const side of [-1,1]) box(x + side * .097, .82, z - .091, .02, .3, .02, WOOD);
-  }
-  const cap = new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0);
-  for (const { id, footprint: f } of LANDMARKS) {
-    if (id !== 'gallery' && id !== 'workshop') continue;
-    const x = (f.x0+f.x1)/2, h = id === 'gallery' ? 2.57 : 2.22;
-    for (const side of [-1,1]) {
-      for (let i=0; i<7; i++) {
-        const post = x+side*(1.52+i*.224);
-        box(post,h*.48,f.z0-.14,.052,h*.96,.084,WOOD);
-        box(post,h-.14,f.z0-.28,.072,.12,.62,PLANK);
-      }
-      box(x+side*2.89,h/2,f.z0-.13,.18,h,.21,WOOD);
-      box(x+side*2.89,.17,f.z0-.13,.24,.34,.26,STONE);
-    }
-    for (let i=0; i<4; i++) box(x,h+i*.078,f.z0-.3+i*.09,6.84-i*.21,.085,.57,i===0?WOOD:'#35405c');
-    if(id==='gallery') roof(x,h+.1,(f.z0+f.z1)/2,6.74,1.17,5.74,'#343559');
-  }
-  for (const z of GATES) {
-    for (const side of [-1,1]) {
-      const x = 8 + side*GATE_HALF;
-      box(x,1.48,z,.154,2.96,.154,'#b93232');
-      box(x,.23,z,.21,.46,.21,DARK);
-      for(const y of [.49,2.24,2.54,2.86]) box(x,y,z,.19,.053,.19,'#ebb366');
-      for(const i of [0,1,2]) box(x+side*(.22+i*.19),3.09+.03*i*i,z,.2,.102,.37,DARK);
-    }
-    box(8,2.43,z,3.52,.132,.18,'#cc4037');
-    box(8,2.92,z,3.74,.19,.29,'#cc4037');
-    box(8,3.064,z,3.13,.108,.37,DARK);
-    box(8,2.69,z,.31,.49,.21,WOOD);
-    box(8,2.69,z-.115,.22,.37,.02,'#ffc86a');
-  }
-  const ridges = new THREE.PlaneGeometry(1,1,128,4);
-  const points = ridges.attributes.position;
-  for (let i = 0; i < points.count; i++) {
-    const a = -Math.PI*2*(i%129)/128, row = Math.floor(i/129);
-    const r = 52 - 7*row + 2*Math.cos(a*13+row);
-    const peak = 6.4 + 1.9*Math.cos(7*a) + 1.55*Math.sin(4*a) + .8*Math.cos(23*a) + .52*Math.sin(a*47);
-    points.setXYZ(i,r*Math.sin(a),100 + peak*(1-row*.27),r*Math.cos(a));
-  }
-  ridges.computeVertexNormals();
-  ridges.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(points.count*3).fill(1),3));
-  const architecture = mergeGeometries([ridges, ...[...boxes, ...roofs].map((item, i) => {
-    const geo = (i < boxes.length ? unit : cap).clone().scale(item.sx, item.sy, item.sz).translate(item.x, item.y, item.z);
+  const valley = stoneAndTimber(box, pane);
+  const architecture = mergeGeometries([...valley, ...boxes.map((item) => {
+    const geo = unit.clone().scale(item.sx, item.sy, item.sz).translate(item.x, item.y, item.z);
     const tint = new Float32Array(geo.attributes.position.count * 3);
     color.set(item.color);
     for (let j = 0; j < tint.length; j += 3) color.toArray(tint, j);
@@ -573,6 +549,7 @@ export function createWorldView(seed: number) {
       const palette = PALETTE[light ? 'light' : 'dark'];
       matte.color.set(palette.tint);
       if (!light) matte.color.lerp(color.set(palette.sky[1]), NIGHT.dim);
+      lawn.color.copy(matte.color);
       masonry.color.copy(matte.color);
       foliage.color.copy(matte.color);
       zenith.value.set(palette.sky[0]);
