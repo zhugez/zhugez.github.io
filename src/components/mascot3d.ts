@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { backdropVisible, watchBackdrop } from './backdrop-frames';
 
 /** onReady is called once: the mascot drew its first frame, or it failed. */
 type MascotOptions = { base: URL; get: () => { playing: boolean }; onReady?: () => void };
@@ -63,7 +64,7 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
     camera.left = -HALF_HEIGHT * aspect;
     camera.right = HALF_HEIGHT * aspect;
     camera.updateProjectionMatrix();
-    if (model && !running) draw(performance.now() / 1000);
+    if (model && !running && backdropVisible()) draw(performance.now() / 1000);
   }
 
   function pose(t: number, dt: number) {
@@ -108,15 +109,16 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   }
 
   function frame(now: number) {
+    if (!backdropVisible()) { running = false; return; }
     raf = requestAnimationFrame(frame);
-    if (now - last < FRAME * 1000 - 2 || document.documentElement.classList.contains('room-locked')) return;
+    if (now - last < FRAME * 1000 - 2) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     draw(now / 1000, dt);
   }
 
   function sync() {
-    const want = !disposed && !!model && !motion.matches && onScreen && document.visibilityState === 'visible';
+    const want = !disposed && !!model && !motion.matches && onScreen && backdropVisible();
     if (want && !running) {
       running = true;
       last = 0;
@@ -138,10 +140,10 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
   });
   const onMotion = () => {
     sync();
-    if (model && !running) draw(performance.now() / 1000);
+    if (model && !running && backdropVisible()) draw(performance.now() / 1000);
   };
   window.addEventListener('pointermove', onPointer, { passive: true });
-  document.addEventListener('visibilitychange', sync);
+  const unwatch = watchBackdrop(sync);
   motion.addEventListener('change', onMotion);
   resizeObserver.observe(host);
   visibleObserver.observe(host);
@@ -181,7 +183,7 @@ export function mountMascot(host: HTMLElement, opts: MascotOptions) {
     cancelAnimationFrame(raf);
     running = false;
     window.removeEventListener('pointermove', onPointer);
-    document.removeEventListener('visibilitychange', sync);
+    unwatch();
     motion.removeEventListener('change', onMotion);
     resizeObserver.disconnect();
     visibleObserver.disconnect();

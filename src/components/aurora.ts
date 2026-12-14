@@ -1,3 +1,5 @@
+import { backdropFrames, backdropVisible } from './backdrop-frames';
+
 const FS = [
   'precision mediump float;',
   'uniform vec2 u_res; uniform float u_time; uniform vec2 u_mouse; uniform vec3 u_a; uniform vec3 u_b;',
@@ -59,29 +61,28 @@ export function mountAurora(cv: HTMLCanvasElement, getHue: () => number, getPoin
   const resize = () => {
     cv.width = Math.ceil(innerWidth * SCALE); cv.height = Math.ceil(innerHeight * SCALE);
     gl.viewport(0, 0, cv.width, cv.height);
-    render(shown);
+    if (backdropVisible()) render(shown);
   };
   resize(); addEventListener('resize', resize, { passive: true });
 
-  let raf = 0, drawn = 0, probeFrom = 0, ticks = 0;
-  const loop = (now: number) => {
+  let drawn = 0, probeFrom = 0, ticks = 0, staticFallback = false;
+  const frames = backdropFrames((now) => {
+    if (still || staticFallback) return false;
     if (!probeFrom) probeFrom = now + 1000;
     else if (probeFrom > 0 && now > probeFrom) {
       ticks++;
       if (now - probeFrom > 1500) {
         const rate = ticks / ((now - probeFrom) / 1000);
         probeFrom = -1;
-        if (rate < 20) return;
+        if (rate < 20) { staticFallback = true; return false; }
       }
     }
-    raf = requestAnimationFrame(loop);
-    if (document.hidden || now - drawn < 33) return;
-    drawn = now;
-    render(now);
-  };
-  const restartProbe = () => { if (probeFrom > 0) { probeFrom = 0; ticks = 0; } };
-  document.addEventListener('visibilitychange', restartProbe);
-  if (!still) raf = requestAnimationFrame(loop);
+    if (now - drawn >= 33) { drawn = now; render(now); }
+    return true;
+  }, () => {
+    if (probeFrom > 0) { probeFrom = 0; ticks = 0; }
+    if (still || staticFallback) render(shown);
+  });
   cv.classList.add('on');
-  return () => { cancelAnimationFrame(raf); removeEventListener('resize', resize); document.removeEventListener('visibilitychange', restartProbe); gl.deleteBuffer(buffer); gl.deleteProgram(prog); gl.getExtension('WEBGL_lose_context')?.loseContext(); };
+  return () => { frames.dispose(); removeEventListener('resize', resize); gl.deleteBuffer(buffer); gl.deleteProgram(prog); gl.getExtension('WEBGL_lose_context')?.loseContext(); };
 }

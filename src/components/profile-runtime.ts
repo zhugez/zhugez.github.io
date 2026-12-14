@@ -1,4 +1,5 @@
 import { mountAurora } from './aurora';
+import { backdropFrames } from './backdrop-frames';
 import type { VinylState } from './room-feature';
 
 // The parts of the loading progress, in the order that the screen names them, with their weights. The weights sum to 100.
@@ -63,7 +64,8 @@ export class ProfileRuntime {
   _typeT: any; _loadT: any; _sfxStop: any; _copyT: any;
   _roomAsked = false; _roomEager = false; _load: Partial<Record<LoadPart, number>> = {}; _shown = -1; _held: Element[] = []; _capT: any;
   _roomZone = -1; _loadStudio?: () => Promise<void>;
-  _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any; _raf: any; _pRaf: any;
+  _bootT: any; _mascot: any; _mascotEl: any; _mascotLoading = false; _ghT: any;
+  _cursorFrames?: ReturnType<typeof backdropFrames>; _particleFrames?: ReturnType<typeof backdropFrames>;
   _tiltT: any; _onMove: any; _onKey: any; _onOver: any; _onDown: any;
   _pResize: any; _heroResize?: ResizeObserver;
 
@@ -98,7 +100,7 @@ export class ProfileRuntime {
     try { this.setState({ musicOpen: localStorage.getItem('zhugez.music.open') === '1' }); } catch {}
     // custom cursor follow
     this._tx = window.innerWidth / 2; this._ty = window.innerHeight / 2; this._crx = this._tx; this._cry = this._ty;
-    this._onMove = (e: any) => { this._tx = e.clientX; this._ty = e.clientY; };
+    this._onMove = (e: MouseEvent) => { this._tx = e.clientX; this._ty = e.clientY; this._cursorFrames?.wake(); };
     window.addEventListener('mousemove', this._onMove, { passive: true });
     // capability / motion preference
     this._fine = !!(window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches);
@@ -160,14 +162,15 @@ export class ProfileRuntime {
       if (this.state.gearOpen) { document.body.classList.remove('dc-modal-lock'); this.setState({ gearOpen: false }); if (this._lastFocus && this._lastFocus.focus) this._lastFocus.focus(); } else if (this.state.modalIndex != null) { this.closeModal(); }
     };
     window.addEventListener('keydown', this._onKey);
-    const loop = () => {
-      this._raf = requestAnimationFrame(loop);
-      if (document.documentElement.classList.contains('room-locked')) return;
+    if (this._fine && !this._rm) this._cursorFrames = backdropFrames(() => {
       if (this._curDot) this._curDot.style.transform = 'translate(' + this._tx + 'px,' + this._ty + 'px) translate(-50%,-50%)';
-      this._crx += (this._tx - this._crx) * 0.25; this._cry += (this._ty - this._cry) * 0.25;
+      const dx = this._tx - this._crx, dy = this._ty - this._cry;
+      const moving = Math.abs(dx) > .25 || Math.abs(dy) > .25;
+      this._crx = moving ? this._crx + dx * .25 : this._tx;
+      this._cry = moving ? this._cry + dy * .25 : this._ty;
       if (this._curRing) this._curRing.style.transform = 'translate(' + this._crx + 'px,' + this._cry + 'px) translate(-50%,-50%)';
-    };
-    if (this._fine && !this._rm) this._raf = requestAnimationFrame(loop);
+      return moving;
+    });
     this._startTyping();
     this._startLoader();
     this._ghT = setTimeout(() => this._fetchGitHub(), 2600);
@@ -240,6 +243,7 @@ export class ProfileRuntime {
   reveal = () => {
     if (!this._loading) return;
     this._loading = false;
+    this._particleFrames?.wake();
     clearTimeout(this._loadT); clearTimeout(this._capT);
     this._held.forEach((el) => { (el as HTMLElement).inert = false; });
     this.setState({ boot: 1 });
@@ -293,7 +297,7 @@ export class ProfileRuntime {
       set('stars', stars);
     }).catch(() => unavailable('stars'));
   }
-  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); this._loadStudio = undefined; this._heroResize?.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._copyT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); cancelAnimationFrame(this._raf); cancelAnimationFrame(this._pRaf); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
+  dispose() { this._disposed = true; this._abort.abort(); this._clearLyrics(); this._sfx?.pause(); if (this._greet) { window.removeEventListener('pointerdown', this._greet); window.removeEventListener('keydown', this._greet); } if (this._aurora) this._aurora(); this._loadStudio = undefined; this._heroResize?.disconnect(); if (this._room) this._room.dispose(); if (this._mascot) this._mascot.dispose(); clearTimeout(this._typeT); clearTimeout(this._copyT); clearTimeout(this._loadT); clearTimeout(this._capT); clearTimeout(this._sfxStop); clearTimeout(this._bootT); this._cursorFrames?.dispose(); this._particleFrames?.dispose(); window.removeEventListener('mousemove', this._onMove); window.removeEventListener('keydown', this._onKey); window.removeEventListener('pointerover', this._onOver); clearTimeout(this._tiltT); clearTimeout(this._ghT); if (this._onDown) window.removeEventListener('pointerdown', this._onDown, true); document.documentElement.classList.remove('dc-cursor-on'); document.body.classList.remove('dc-modal-lock'); if (this._pResize) window.removeEventListener('resize', this._pResize); }
   fmt(s: number) { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); }
   floatRef = (el: HTMLElement | null) => {
     if (!el || this._float.length) return;
@@ -423,9 +427,8 @@ export class ProfileRuntime {
     };
     resize();
     this._pResize = resize; window.addEventListener('resize', resize);
-    const draw = () => {
-      this._pRaf = requestAnimationFrame(draw);
-      if (this._loading || document.documentElement.classList.contains('room-locked')) return;
+    this._particleFrames = backdropFrames(() => {
+      if (this._loading) return false;
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       for (const p of flies) {
@@ -435,8 +438,8 @@ export class ProfileRuntime {
         ctx.drawImage(sprites[p.ci], p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       }
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    };
-    draw();
+      return true;
+    });
   }
   // ---- theme application (runs at mount via ref and on every render) ----
   _applyTheme(el: any) {
