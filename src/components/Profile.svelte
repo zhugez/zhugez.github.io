@@ -1,28 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import Rise from './Rise.svelte';
   import Boot from './Boot.svelte';
   import GameMenu from './GameMenu.svelte';
   import '../styles/game-edition.css';
   import type { GameEntry } from './game-entry';
   import '../styles/after-hours.css';
-  import '../styles/studio-revue.css';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
   import SelectedProjects from './SelectedProjects.svelte';
   import { ProfileRuntime, createProfileState, GEAR, STUDIO_STOPS, STEPS, type ProfileProps } from './profile-runtime';
   import { ARTWORKS } from './artworks';
-  const chapters = [
-    ['01', '#sec-music', 'The room', 'Walk through Studio 808'],
-    ['02', '#sec-works', 'The archive', 'A wall of colour studies'],
-    ['03', '#sec-projects', 'The projects', 'Experiences from the studio'],
-    ['04', '#sec-about', 'The maker', 'About ZhugeZ and contact'],
-  ] as const;
-  const satellites = [
-    ['Security & VR', 'sec.lyngocvu.tech'],
-    ['Software & Dev', 'dev.lyngocvu.tech'],
-    ['Editor', 'editor.lyngocvu.tech'],
-    ['Research', 'research.lyngocvu.tech'],
-  ] as const;
   let props: ProfileProps = $props();
   const state = $state(createProfileState());
   const runtime = new ProfileRuntime(state, () => props);
@@ -73,7 +61,7 @@
   </svg>
 {/snippet}
 
-<div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page after-hours revue">
+<div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page after-hours">
         {#if state.boot}<Boot {state} skip={runtime.reveal} />{/if}
         <GameMenu bind:this={titleMenu} launch={launchGame} ready={state.studioStatus === 'ready'} />
         <a class="skip-link" href="#content">Skip to content</a>
@@ -94,7 +82,7 @@
 
         <header class="hero" id="top">
           <nav class="hero-nav" aria-label="Main navigation">
-            <a class="site-mark after-brand" href="#top" aria-label="ZhugeZ home"><span class="after-brand-star" aria-hidden="true"></span><span>STUDIO <b>808</b><small>BY ZHUGEZ</small></span></a>
+            <a class="site-mark after-brand" href="#top" aria-label="ZhugeZ home"><span class="after-brand-star" aria-hidden="true">✦</span><span>STUDIO <b>808</b><small>BY ZHUGEZ</small></span></a>
             <div class="nav-links">
               <a href="#sec-music">Studio</a>
               <a href="#sec-works">Artworks</a>
@@ -103,40 +91,38 @@
             </div>
             {#if state.mounted}<button type="button" class="after-theme" aria-label={state.theme === 'light' ? 'Switch to dusk theme' : 'Switch to day theme'} aria-pressed={state.theme === 'light'} onclick={() => state.theme = state.theme === 'light' ? 'dark' : 'light'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20.5 15A9 9 0 1 1 9 3.5 7.5 7.5 0 0 0 20.5 15Z"/></svg>{state.theme === 'light' ? 'Day' : 'Dusk'}</button>{/if}
           </nav>
-          <div class="hero-main revue-cover">
-            <div class="hero-copy">
-              <p class="after-kicker revue-cover-kicker"><span aria-hidden="true">✦</span> STUDIO NOTES / VOL. 01</p>
-              <h1 class="hero-word">Zhuge<span class="word-z">Z</span></h1>
-              <p class="hero-role">A portfolio you<br class="revue-title-break" /> can <em>walk into.</em></p>
-              <p class="hero-note">Artwork, records and a playable world by {props.artistName ?? 'Ly Ngoc Vu'}.</p>
-              <div class="hero-actions" role="group" aria-label="Explore Studio 808">
-                <a class="hero-primary after-rpg-link" href="#sec-music" bind:this={gameLink} aria-haspopup="dialog" onclick={openGame}>Play Zhuge World {@render outwardArrow()}</a>
-                <a class="hero-secondary revue-studio-entry" href="#sec-music" data-studio-entry="walk" onclick={(event) => runtime.openStudio('walk', event)}>Enter 3D Studio {@render outwardArrow()}</a>
-              </div>
-              {#if state.mounted}<button class="hero-intro" type="button" onclick={runtime.playIntro}><span aria-hidden="true">♪</span> Play intro</button>{/if}
-            </div>
-            <figure class="after-hero-figure">
-              <div class="after-hero-photo">
-                <img src="media/after-hours-room.webp" srcset="media/after-hours-room-560.webp 560w, media/after-hours-room-900.webp 900w, media/after-hours-room.webp 1400w" sizes="(max-width: 700px) calc(100vw - 32px), 76vw" width="1400" height="735" fetchpriority="high" alt="Studio 808 at dusk, with a wine-red sofa, a cobalt desk and a harbor window beside the record shelf." />
-                <span class="after-photo-mark">FIG. 01 / 808</span>
-                <span class="after-photo-badge">HARBOR AT DUSK</span>
-              </div>
-              <figcaption><span>ACTUAL FRAME / STUDIO 808</span><a href="media/after-hours-room.webp">View room photo {@render outwardArrow()}</a></figcaption>
-            </figure>
+          <div class="hero-main">
+          <div class="hero-copy">
+          <p class="after-kicker after-signal"><span aria-hidden="true"></span> AN INTERACTIVE PORTFOLIO</p>
+          <h1 class="hero-word">Zhuge<span class="word-z">Z</span></h1>
+          <p class="hero-role">Designer, developer<br /><em>&amp; music lover.</em></p>
+          <p class="hero-note">A room for the things I make and the records I play.</p>
+          <div class="hero-actions" role="group" aria-label="Explore Studio 808">
+            <a class="hero-primary" href="#sec-music" data-studio-entry="walk" onclick={(event) => runtime.openStudio('walk', event)}>Enter 3D Studio {@render outwardArrow()}</a>
+            <a class="hero-secondary after-gallery-link" href="#sec-works">Browse artworks <span aria-hidden="true">↓</span></a>
+            <a class="hero-secondary after-rpg-link" href="#sec-music" bind:this={gameLink} aria-haspopup="dialog" onclick={openGame}>Play Zhuge World {@render outwardArrow()}</a>
           </div>
-          <nav class="after-index revue-index" aria-label="Portfolio chapters">
-            {#each chapters as [n, href, title, subtitle]}
-              <a {href}><b>{n}</b><span><strong>{title}</strong><small>{subtitle}</small></span><svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 3l10 10M5 13h8V5"/></svg></a>
-            {/each}
+          {#if state.mounted}<button class="hero-intro" type="button" onclick={runtime.playIntro}><span aria-hidden="true">♪</span> Play intro</button>{/if}
+          </div>
+          <figure class="after-hero-figure">
+            <div class="after-hero-photo">
+              <img src="media/after-hours-room.webp" srcset="media/after-hours-room-560.webp 560w, media/after-hours-room-900.webp 900w, media/after-hours-room.webp 1400w" sizes="(max-width: 700px) calc(100vw - 34px), (max-width: 1300px) 56vw, 740px" width="1400" height="735" fetchpriority="high" alt="Studio 808 at dusk, with a wine-red sofa, a cobalt desk and a harbor window beside the record shelf." />
+              <span class="after-photo-mark">FIG. 01</span><span class="after-photo-badge">HARBOR VIEW</span>
+            </div>
+            <figcaption><span>STUDIO 808 <i aria-hidden="true"></i> DUSK SESSION</span><a href="media/after-hours-room.webp">View room photo {@render outwardArrow()}</a></figcaption>
+          </figure>
+          </div>
+          <nav class="after-index" aria-label="Portfolio chapters">
+            <a href="#sec-music"><b>01</b> THE ROOM</a><a href="#sec-works"><b>02</b> THE ARCHIVE</a><a href="#sec-projects"><b>03</b> THE PROJECTS</a><a href="#sec-about"><b>04</b> THE MAKER</a>
           </nav>
         </header>
 
         <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
 
           <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
-            <p class="after-kicker revue-chapter"><b>01</b> THE LISTENING ROOM</p>
+            <p class="after-kicker"><b>01</b> THE ROOM</p>
             <div class="studio-head">
-              <h2 id="make-title" tabindex="-1">Inside <em>Studio 808.</em></h2>
+              <h2 id="make-title" tabindex="-1">Inside Studio 808<span class="after-point">.</span></h2>
               {#if state.studioStatus === 'ready'}
                 <button type="button" class="studio-replay" onclick={runtime.replayEntrance} aria-label="Replay room assembly">↻ Replay</button>
               {/if}
@@ -175,7 +161,6 @@
               {/if}
             </div>
             <div class="after-studio-side">
-            <p class="revue-console-kicker"><span aria-hidden="true">◉</span> CAMERA INDEX / LIVE 3D</p>
             <p class="after-studio-lede">Put on a record, sit at the keys, or watch the harbor from the sofa.</p>
             {#if state.studioEntry}
               <div class="studio-entry">
@@ -199,100 +184,197 @@
             </div>
           </section>
 
-          <section id="sec-works" class="works revue-prints" aria-labelledby="prints-title">
+          <section id="sec-works" class="works">
             <div class="works-head">
-              <div>
-                <p class="after-kicker revue-chapter"><b>02</b> THE PRINT ROOM</p>
-                <h2 id="prints-title" class="works-title">After the <em>lights.</em></h2>
-              </div>
-              <p class="works-hint">Three studies in colour and character. <span class="spotlight-hint">Move your light to trace a detail.</span><span class="enlarge-hint">Select a print to see it full-size.</span></p>
+              <p class="after-kicker"><b>02</b> THE ARCHIVE</p>
+              <h2 class="works-title">Artworks<span class="wob" aria-hidden="true">✦</span></h2>
+              <span class="works-hint"><span class="spotlight-hint">Move your light. Find the colour.</span><span class="enlarge-hint">Select an artwork to enlarge.</span></span>
             </div>
             <div class="works-row">
               {#each ARTWORKS as { src, label }, i (src)}
                 <button type="button" class="work-cell" onclick={() => state.modalIndex = i} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={`Enlarge ${label}`}>
                   <img class="work-base" loading="lazy" decoding="async" src={src} alt="" />
                   <img class="work-color" loading="lazy" decoding="async" src={src} alt="" aria-hidden="true" />
-                  <span class="work-label" data-index={String(i + 1).padStart(2, '0')}>{label}</span>
+                  <span class="work-label">{label}</span>
                 </button>
               {/each}
             </div>
           </section>
 
-          <SelectedProjects launch={openGame} />
+          <SelectedProjects />
 
-          <section id="sec-about" class="revue-about" aria-labelledby="maker-title">
-            <p class="after-kicker revue-chapter"><b>04</b> THE MAKER</p>
-            <div class="revue-profile">
-              <div class="revue-bio">
-                <p class="revue-marginalia">DESIGN / CODE / SOUND</p>
-                <h2 id="maker-title">I’m <em>{props.artistName ?? 'Ly Ngoc Vu'}.</em></h2>
-                <p>{props.aboutText ?? 'I design and build for the web, with a soft spot for music, useful tools and the details that make an interface feel right.'}</p>
-                <p>Studio 808 is where those interests meet: a room to put on a record, a wall to hang the work, and a world to walk into.</p>
-                {#if props.statusText}<p class="revue-marginalia">{props.statusText}</p>{/if}
-                <button type="button" class="handle-copy revue-inline" onclick={runtime.onCopy} title="Copy handle">{props.handle ?? '@zhugez'} <span aria-hidden="true">⧉</span></button>
-              </div>
-              <div class="revue-makers-card">
-                <img class="revue-avatar" src="media/avatar.webp" alt="" width="64" height="64" loading="lazy" decoding="async" />
-                <p>BUILT BY ZHUGEZ <span aria-hidden="true">✦</span></p>
-                <div class="revue-maker-note">
-                  <strong>STUDIO COMPANION</strong>
-                  <small>Meet Encore. Tap to say hello.</small>
+          <section class="intro-block">
+            <Rise as="h2" chars class="display" text="Design, code & sound." />
+            <Rise class="lede" text="I work across interfaces and software, and I’m curious about the details that make them feel right: a transition, a sound, or a tool that gets out of the way." />
+          </section>
+
+          <section class="process">
+            <Rise as="h2" chars class="display" text="Slow ears, fast hands." />
+            <div class="steps">
+              {#each STEPS as st, i}<div class="step">
+                  <span class="step-n">{st[0]}</span>
+                  <Rise as="h3" chars class="step-t" text={st[1]} />
+                  <Rise class="step-d" text={st[2]} />
+                </div>{/each}
+            </div>
+          </section>
+
+          <div class="grid profile-index">
+
+            <div id="sec-about" class="index-section s12">
+              <p class="after-kicker"><b>04</b> THE MAKER</p>
+              <h2>About<span class="after-point">.</span></h2>
+          <div class="hero-id">
+            <div class="hero-who">
+                  <div style="position:relative;flex:none;">
+                    <div style="width:64px;height:64px;border-radius:50%;padding:3px;background:conic-gradient(from 0deg,var(--accent),var(--accent2),var(--accent));box-shadow:0 6px 20px rgba(0,0,0,.4),0 0 22px hsla({state.hue},80%,65%,.45);animation:pf-spin 7s linear infinite">
+                      <div style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--card);border:3px solid var(--card);animation:pf-spinr 7s linear infinite;">
+                        <img src="media/avatar.webp" alt="avatar" style="width:100%;height:100%;object-fit:cover;display:block;" />
+                      </div>
+                    </div>
+                    <span style="position:absolute;right:3px;bottom:3px;width:16px;height:16px;border-radius:50%;background:#43d17a;border:3px solid var(--card);animation:pf-pip 2.4s infinite;z-index:2;"></span>
+                  </div>
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="font-family:'Zen Kaku Gothic New',sans-serif;font-weight:900;font-size:1.375rem;line-height:1;color:var(--t1)">{props.artistName ?? 'Ly Ngoc Vu'}</span>
+                  <span style="font-size:0.8125rem;color:var(--accent);display:inline-block;animation:pf-twinkle 2.6s ease-in-out infinite;">✦</span>
+                  </div>
+                <button type="button" class="handle-copy" style="display:block;padding:0;border:0;background:none;font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--t2);margin-top:6px;cursor:pointer;" onclick={runtime.onCopy} title="Copy handle">{props.handle ?? '@zhugez'} · <span style="color:var(--t4);">#0001</span></button>
                 </div>
+            </div>
+                <div class="hero-badges" style="flex-wrap:wrap;gap:6px;">
+                  <span style="display:inline-flex;align-items:center;gap:4px;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);padding:3px 9px;border-radius:8px;">◆ Designer</span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--accent2);background:color-mix(in srgb,var(--accent2) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 30%,transparent);padding:3px 9px;border-radius:8px;">✦ Developer</span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:#ffcf6b;background:rgba(255,207,107,.1);border:1px solid rgba(255,207,107,.28);padding:3px 9px;border-radius:8px;">♪ Music lover</span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:#f2a88a;background:rgba(232,130,96,.1);border:1px solid rgba(232,130,96,.28);padding:3px 9px;border-radius:8px;">🛡 Security</span>
+                </div>
+                <div class="glass hero-status" style="display:inline-flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:7px 11px;">
+                  <span style="font-size:0.75rem;">🎨</span>
+                  <span style="font-size:0.75rem;color:var(--t2);">{state.typed}</span>
+                  <span style="display:inline-block;width:7px;height:13px;background:var(--accent);border-radius:1px;animation:pf-blink 1.1s steps(1) infinite"></span>
+                </div>
+                <div class="hero-joined" style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">Joined since 2024</div>
                 <button type="button" aria-label="Greet Encore" class={'mascot' + (live ? ' dance' : '')} onclick={runtime.onMascot}>
                   <span class="mascot-bob">
-                    <span class={'mascot-pop' + (state.poke ? (state.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="" width="192" height="192" loading="lazy" decoding="async" /></span>
+                    <span class={'mascot-pop' + (state.poke ? (state.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
                     <span class="say">{state.say}</span>
                   </span>
                 </button>
+          </div>
+
+              <div class="about-tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:15px;">
+                <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z" /><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18" /><path d="m2.3 2.3 7.286 7.286" /><circle cx="11" cy="11" r="2" /></svg>Design</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--accent2);background:color-mix(in srgb,var(--accent2) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 24%,transparent);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4" /><path d="m6 8-4 4 4 4" /><path d="m14.5 4-5 16" /></svg>Dev</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:#9ff0d0;background:rgba(67,209,122,.1);border:1px solid rgba(67,209,122,.24);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>Music</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:#f2a88a;background:rgba(232,130,96,.1);border:1px solid rgba(232,130,96,.24);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /><path d="M4 17v2" /><path d="M5 18H3" /></svg>AI</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:#ffd79a;background:rgba(255,207,107,.1);border:1px solid rgba(255,207,107,.24);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></svg>Cyber</span>
+              </div>
+              <div style="font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--accent2);margin-bottom:8px;">&gt; currently shipping side projects...</div>
+              <p style="margin:0;font-size:0.875rem;line-height:1.7;color:var(--t2);">{props.aboutText ?? 'Designer, developer & music lover — building web apps, AI tools and audio, with a soft spot for cybersec. Turning ideas into things you can see, hear and use.'}</p>
+              <p style="margin:10px 0 0;font-size:0.875rem;line-height:1.7;color:var(--t2);">dm me if you want to talk about <span style="color:var(--accent);font-weight:600;">design, music, code or AI</span> :)</p>
+            </div>
+
+            <div id="sec-tech" class="index-section s12">
+              <h2>Elsewhere on the web</h2>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px;">
+                <a class="soc glass" href="https://sec.lyngocvu.tech" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:#ff5555;transform:translateY(-3px);box-shadow:0 0 20px rgba(255,85,85,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(255,85,85,.14);display:flex;align-items:center;justify-content:center;color:#ff8585;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span>
+                  <div style="min-width:0;">
+                    <div style="font-size:0.875rem;color:var(--t1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Security & VR</div>
+                    <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">sec.lyngocvu.tech</div>
+                  </div>
+                </a>
+                <a class="soc glass" href="https://dev.lyngocvu.tech" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:#5ee0ff;transform:translateY(-3px);box-shadow:0 0 20px rgba(94,224,255,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(94,224,255,.14);display:flex;align-items:center;justify-content:center;color:#9fe9ff;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></span>
+                  <div style="min-width:0;">
+                    <div style="font-size:0.875rem;color:var(--t1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Software & Dev</div>
+                    <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">dev.lyngocvu.tech</div>
+                  </div>
+                </a>
+                <a class="soc glass" href="https://editor.lyngocvu.tech" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:#ffd166;transform:translateY(-3px);box-shadow:0 0 20px rgba(255,209,102,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(255,209,102,.14);display:flex;align-items:center;justify-content:center;color:#ffe08a;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg></span>
+                  <div style="min-width:0;">
+                    <div style="font-size:0.875rem;color:var(--t1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Video Editor & Designer</div>
+                    <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">editor.lyngocvu.tech</div>
+                  </div>
+                </a>
+                <a class="soc glass" href="https://research.lyngocvu.tech" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:var(--accent);transform:translateY(-3px);box-shadow:0 0 20px rgba(201,182,255,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(201,182,255,.14);display:flex;align-items:center;justify-content:center;color:#d8c9ff;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg></span>
+                  <div style="min-width:0;">
+                    <div style="font-size:0.875rem;color:var(--t1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Research & Lab</div>
+                    <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">research.lyngocvu.tech</div>
+                  </div>
+                </a>
               </div>
             </div>
-            <div class="revue-process" aria-label="Studio process">
-              {#each STEPS as st}
-                <div><span>{st[0]}</span><h3>{st[1]}</h3><p>{st[2]}</p></div>
-              {/each}
-            </div>
-          </section>
 
-          <section class="revue-directory" aria-label="Elsewhere and links">
-            <div id="sec-tech">
-              <p class="revue-marginalia">WEB INDEX</p>
-              <h2>Elsewhere.</h2>
-              {#each satellites as [label, host]}
-                <a class="revue-rowlink" href={'https://' + host} target="_blank" rel="noopener"><span><strong>{label}</strong><small>{host}</small></span>{@render outwardArrow()}</a>
-              {/each}
-            </div>
-            <div id="sec-socials">
-              <p class="revue-marginalia">FIND ME</p>
-              <h2>Contact.</h2>
-              <a class="revue-rowlink" href="https://discord.com/app" data-discord="zhugez" title="Discord: zhugez" aria-label="Discord: add zhugez on Discord"><span><strong>Discord</strong><small>zhugez</small></span>{@render outwardArrow()}</a>
-              <a class="revue-rowlink" href="https://twitter.com/dezzhu1" target="_blank" rel="noopener"><span><strong>Twitter / X</strong><small>@dezzhu1</small></span>{@render outwardArrow()}</a>
-              <a class="revue-rowlink" href="https://github.com/zhugez" target="_blank" rel="noopener"><span><strong>GitHub</strong><small>@zhugez</small></span>{@render outwardArrow()}</a>
-              <a class="revue-rowlink" href="mailto:dezzhuge@gmail.com"><span><strong>Email</strong><small>dezzhuge@gmail.com</small></span>{@render outwardArrow()}</a>
-            </div>
-            <div id="sec-links">
-              <p class="revue-marginalia">STUDIO FILES</p>
-              <h2>Notes.</h2>
-              <a class="revue-rowlink" href="mailto:dezzhuge@gmail.com?subject=Resume%20request"><strong>Request my résumé</strong>{@render outwardArrow()}</a>
-              <button type="button" class="revue-rowlink" onclick={runtime.openGear}><strong>Tech stack &amp; setup</strong>{@render outwardArrow()}</button>
-              <a class="revue-rowlink" href="https://github.com/zhugez?tab=repositories" target="_blank" rel="noopener"><strong>GitHub repositories</strong>{@render outwardArrow()}</a>
-              <div class="revue-stats" aria-label="GitHub counts">
-                <div><b data-gh="repos" title="Unavailable until GitHub responds">…</b><span>repos</span></div>
-                <div><b data-gh="followers" title="Unavailable until GitHub responds">…</b><span>followers</span></div>
-                <div><b data-gh="stars" title="Across up to 100 recently updated public repositories">…</b><span>recent stars</span></div>
+            <div id="sec-socials" class="index-section s5">
+              <h2>Socials</h2>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <a class="soc glass" href="https://discord.com/app" data-discord="zhugez" title="Discord: zhugez" aria-label="Discord: add zhugez on Discord" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:#7c9bff;transform:translateY(-3px);box-shadow:0 0 20px rgba(124,155,255,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(124,155,255,.14);display:flex;align-items:center;justify-content:center;color:#aab8f5;"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.369A19.79 19.79 0 0 0 15.432 3c-.21.375-.45.88-.617 1.28a18.27 18.27 0 0 0-5.63 0A12.6 12.6 0 0 0 8.56 3 19.74 19.74 0 0 0 3.677 4.37C.533 9.046-.32 13.58.1 18.057a19.9 19.9 0 0 0 6.073 3.058c.49-.668.927-1.377 1.304-2.122a12.9 12.9 0 0 1-2.05-.978c.172-.126.34-.258.502-.392a14.2 14.2 0 0 0 12.142 0c.164.139.332.27.502.392-.654.388-1.34.716-2.05.978.377.745.814 1.454 1.304 2.122a19.86 19.86 0 0 0 6.073-3.058c.5-5.177-.838-9.674-3.56-13.688zM8.02 15.331c-1.182 0-2.157-1.085-2.157-2.419 0-1.333.955-2.418 2.157-2.418 1.21 0 2.176 1.094 2.157 2.418 0 1.334-.955 2.419-2.157 2.419zm7.96 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.418 2.157-2.418 1.21 0 2.176 1.094 2.157 2.418 0 1.334-.946 2.419-2.157 2.419z"></path></svg></span>
+                  <div style="min-width:0;">
+                    <div style="font-size:0.875rem;color:var(--t1);font-weight:500;">Discord</div>
+                    <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">zhugez</div>
+                  </div>
+                </a>
+                <a class="soc glass" href="https://twitter.com/dezzhu1" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:#5ee0ff;transform:translateY(-3px);box-shadow:0 0 20px rgba(94,224,255,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(94,224,255,.14);display:flex;align-items:center;justify-content:center;color:#9fe9ff;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 3a10.9 10.9 0 0 1-3.14 1.53 4.48 4.48 0 0 0-7.86 3v1A10.66 10.66 0 0 1 3 4s-4 9 5 13a11.64 11.64 0 0 1-7 2c9 5 20 0 20-11.5a4.5 4.5 0 0 0-.08-.83A7.72 7.72 0 0 0 23 3z"></path></svg></span>
+                  <span style="font-size:0.875rem;color:var(--t1);font-weight:500;">Twitter</span>
+                </a>
+                <a class="soc glass" href="https://github.com/zhugez" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:var(--t2);transform:translateY(-3px);box-shadow:0 0 20px rgba(174,182,210,.4);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(200,210,235,.12);display:flex;align-items:center;justify-content:center;color:var(--t2);"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path></svg></span>
+                  <span style="font-size:0.875rem;color:var(--t1);font-weight:500;">GitHub</span>
+                </a>
+                <a class="soc glass" href="https://shadowforge.vercel.app" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:var(--accent);transform:translateY(-3px);box-shadow:0 0 20px var(--accent);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:color-mix(in srgb,var(--accent) 14%,transparent);display:flex;align-items:center;justify-content:center;color:var(--accent);"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></span>
+                  <span style="font-size:0.875rem;color:var(--t1);font-weight:500;">Portfolio</span>
+                </a>
+                <a class="soc glass" href="mailto:dezzhuge@gmail.com" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:11px 13px;transition:.18s;" data-style-hover="border-color:#43d17a;transform:translateY(-3px);box-shadow:0 0 20px rgba(67,209,122,.5);">
+                  <span class="soc-ic" style="flex:none;width:32px;height:32px;border-radius:8px;background:rgba(67,209,122,.14);display:flex;align-items:center;justify-content:center;color:#9ff0d0;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg></span>
+                  <span style="font-size:0.875rem;color:var(--t1);font-weight:500;">Email</span>
+                </a>
               </div>
             </div>
+
+            <div id="sec-links" class="index-section s4">
+              <h2>Links & setup</h2>
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <a class="glass" href="mailto:dezzhuge@gmail.com?subject=Resume%20request" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;transition:.18s;" data-style-hover="border-color:var(--accent);transform:translateX(3px);">
+                  <span style="width:8px;height:8px;border-radius:50%;background:var(--accent);"></span>
+                  <span style="flex:1;font-size:0.875rem;color:var(--t1);font-weight:500;">📄 Resume / CV</span>
+                  <span style="color:var(--t4);">{@render outwardArrow()}</span>
+                </a>
+                <a class="glass" href="#sec-links" onclick={runtime.openGear} style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;transition:.18s;cursor:pointer;" data-style-hover="border-color:var(--accent2);transform:translateX(3px);">
+                  <span style="width:8px;height:8px;border-radius:50%;background:var(--accent2);"></span>
+                  <span style="flex:1;font-size:0.875rem;color:var(--t1);font-weight:500;">🛠️ Tech Stack & Setup</span>
+                  <span style="color:var(--t4);">{@render outwardArrow()}</span>
+                </a>
+                <a class="glass" href="https://github.com/zhugez?tab=repositories" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;transition:.18s;" data-style-hover="border-color:var(--accent);transform:translateX(3px);">
+                  <span style="width:8px;height:8px;border-radius:50%;background:var(--accent);"></span>
+                  <span style="flex:1;font-size:0.875rem;color:var(--t1);font-weight:500;">⭐ GitHub Repos</span>
+                  <span style="color:var(--t4);">{@render outwardArrow()}</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="index-section s3">
+              <h2>GitHub</h2>
+              <div class="stats-col">
+                <div class="stat"><span class="stat-n" data-gh="repos" title="Unavailable until GitHub responds">…</span><span class="stat-l">repos</span></div>
+                <div class="stat"><span class="stat-n" data-gh="followers" title="Unavailable until GitHub responds">…</span><span class="stat-l">followers</span></div>
+                <div class="stat"><span class="stat-n" data-gh="stars" title="Unavailable until GitHub responds">…</span><span class="stat-l" title="Across up to 100 recently updated public repositories">stars · recent repos</span></div>
+              </div>
+            </div>
+
+          </div>
+
+          <section class="outro">
+            <Rise as="h2" chars class="display big" text="Let’s make something that sticks." />
+            <a class="outro-mail" href="mailto:dezzhuge@gmail.com">dezzhuge@gmail.com <span aria-hidden="true">{@render outwardArrow()}</span></a>
           </section>
 
-          <section class="revue-outro">
-            <p class="revue-marginalia"><span aria-hidden="true">✦</span> THE LAST TRACK</p>
-            <h2>Let’s make something<br /> <em>that sticks.</em></h2>
-            <a class="outro-mail" href="mailto:dezzhuge@gmail.com">dezzhuge@gmail.com {@render outwardArrow()}</a>
-          </section>
-          <footer class="revue-footer">
-            <span>© 2026 ZhugeZ · Studio 808</span>
-            <span>Mascot: <a href="https://sketchfab.com/3d-models/encorenew1-1-wuthering-waves-7bfa0d20d0bd4422a35d56cef71e9de6" target="_blank" rel="noopener noreferrer">Encore · ilyakardailskiy</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · adapted</span>
-            <a href="#top">Back to top ↑</a>
-          </footer>
+          <div style="text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);padding:26px 0 6px;">© 2026 zhugez<br />Mascot: <a href="https://sketchfab.com/3d-models/encorenew1-1-wuthering-waves-7bfa0d20d0bd4422a35d56cef71e9de6" target="_blank" rel="noopener noreferrer" style="color:var(--t2);">Encore · ilyakardailskiy</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" style="color:var(--t2);">CC BY 4.0</a> · adapted for this site</div>
 
         </main>
 

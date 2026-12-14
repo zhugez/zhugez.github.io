@@ -39,7 +39,7 @@ try {
   assert.deepEqual(evaluate(`[...document.querySelectorAll('#sec-projects article')].map(project => {
     const link = project.querySelector('a');
     return [project.querySelector('h3').textContent, link.getAttribute('href'), !!document.querySelector(link.getAttribute('href'))];
-  })`), [['Zhuge World', '#sec-music', true], ['Studio 808', '#sec-music', true]]);
+  })`), [['Studio 808', '#sec-music', true], ['Mainland RPG', '#sec-music', true]]);
   assert.equal(evaluate("document.querySelector('.page').style.getPropertyValue('--accent')"), 'hsl(226 72% 68%)');
   assert.equal(evaluate("getComputedStyle(document.querySelector('.page')).getPropertyValue('--bg')"), '#070a15');
   const forced = evaluate(`(()=>{

@@ -4,7 +4,7 @@
 
   const canonical = 'https://lyngocvu.tech/';
   const title = 'Ly Ngoc Vu (ZhugeZ) · Studio 808';
-  const description = 'The portfolio of Ly Ngoc Vu. Explore the print archive, visit the interactive Studio 808 listening room, or play Zhuge World.';
+  const description = 'Explore ZhugeZ’s portfolio and step inside Studio 808, an interactive 3D room with a turntable, piano and harbor view.';
   const image = `${canonical}media/studio-808-share.jpg`;
   const imageAlt = 'Studio 808 by ZhugeZ: a 3D room with a wine-red sofa, cobalt workstation, vinyl records and a harbor sunset.';
 </script>
