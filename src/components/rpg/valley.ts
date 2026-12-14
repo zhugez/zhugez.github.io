@@ -111,7 +111,8 @@ export function stoneAndTimber(box: Box, pane: Pane) {
     drum(x,2.123,z,.019,.045,.112,BRASS,5);
   }
   for (const z of [10.72, 16.12, 20.25]) for (const side of [-1,1]) lamp(8+side*.98,z);
-  for (let i=0; i<7; i++) lamp(11.8+i*4.38,22+(i%2 ? -.87 : .87));
+  // Start beyond the gallery bench so the lamp never hides a resting player.
+  [13.35,16.18,20.56,24.94,29.32,33.7,38.08].forEach((x,i) => lamp(x,22+(i%2 ? -.87 : .87)));
   // Rosette of pale cobbles at the arrival: the paving and the brass inlay
   // stay below both the shadow and the lit rings of a technique.
   const plaza = (g: THREE.BufferGeometry, y: number, color: string) => add(g.rotateX(-Math.PI/2).translate(8.16,y,8.14),color);
