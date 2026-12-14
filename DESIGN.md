@@ -84,3 +84,7 @@ The mantle, masks, moths and swept effects are procedural meshes in `src/compone
 The profile's aurora, fireflies, cursor and mascot yield their animation frames while the fullscreen studio covers them or the tab is hidden. The cursor also sleeps once its ring catches up to the pointer. These rules do not affect the studio's own rendering or the simulation clock.
 
 The record set uses WebP for its six printed textures without reducing their dimensions. The main room keeps the existing geometry and printed labels, with six repeating floor/fabric maps limited to 768 px. The welcome clip contains only the short part the page plays. Together these three eager assets are 1,394,506 bytes smaller (7.79 MB to 6.39 MB before HTTP compression). Keep the asset budgets and animation scheduling checks in `scripts/check-profile-budget.mjs` current when changing them.
+
+## After Hours portfolio
+
+The landing is the editorial entrance to Studio 808. Keep the outlined Z, ink and lavender surfaces, and warm amber accents drawn from the actual room. Lead with the captured harbor view, then the real interactive room, the archive, the projects, and the maker. The primary **Enter 3D Studio** action enters Walk; **View room photo** and **Browse artworks** are separate, honest paths. Preserve the real readiness gate, all existing Studio controls and the independent RPG route. The hero still is a responsive WebP from the existing room renderer, not a replacement for the WebGL scene.

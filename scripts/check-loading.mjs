@@ -73,6 +73,9 @@ try {
   const html = await (await fetch(target)).text();
   assert.match(html, /<dialog class="boot[\s"]/, 'the loading screen ships closed for progressive enhancement');
   assert.match(html, /<h1 class="hero-word">Zhuge[\s\S]*?Play RPG[\s\S]*?Studio floor plan/, 'portfolio, entry links and plan are in the first response');
+  assert.match(html, /fetchpriority="high"[^>]*alt="Studio 808 at dusk/, 'the actual responsive room photo is prioritized');
+  assert.match(html, /href="#sec-works"[^>]*>Browse artworks/, 'gallery has its own route without entering 3D');
+  assert.match(html, /data-studio-entry="walk"[^>]*>Enter 3D Studio/, 'primary entry is bound to Walk');
   assert.match(html, /<audio[^>]*preload="none"/, 'the greeting is fetched only when chosen');
 
   await run('open');
@@ -93,7 +96,7 @@ try {
   await until(() => requested('/media/konichiwa.mp3'), 30, 'choosing the intro starts a greeting audio request');
 
   // A route chosen before the room finishes remains available without auto-opening the fullscreen dialog.
-  await run('click', '.hero-actions a:last-child');
+  await run('click', '.hero-actions [data-studio-entry="play"]');
   await waitForModel();
   await until(() => evaluate(loading), 40, 'the delayed studio reports loading in place after skip');
   if (screenshots) await run('screenshot', screenshots + '/verified-slow-desktop.png');
@@ -111,7 +114,7 @@ try {
   await until(() => evaluate(ready), 180, 'unknown-length model responses still finish without a click');
   await until(() => evaluate(shown), 20, 'fully warmed studio releases the page');
   assert.ok(await evaluate("document.querySelector('.room').dataset.roomBuild==='complete' && !document.querySelector('.room-enter').hidden"));
-  await run('click', '.hero-actions a:nth-child(2)');
+  await run('click', '.hero-actions [data-studio-entry="walk"]');
   await until(() => evaluate("document.querySelector('.room').dataset.roomMode==='play'"), 30, 'Walk opens immediately without another opt-in');
   await open('fail');
   await until(() => evaluate(`document.querySelector('.studio-placeholder')?.dataset.state==='error'`), 60, 'failed studio replaces the loading status with an error');
@@ -133,7 +136,7 @@ try {
   }
   assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth`), true, 'mobile entry has no horizontal overflow');
   if (screenshots) await run('screenshot', screenshots + '/verified-reduced-mobile.png');
-  await run('click', '.hero-actions a:nth-child(2)');
+  await run('click', '.hero-actions [data-studio-entry="walk"]');
   await waitForModel();
   await until(() => evaluate(loading), 40, 'Walk starts the delayed studio');
   assert.match(await evaluate(`document.querySelector('.studio-entry').textContent`), /Getting walking mode ready/);

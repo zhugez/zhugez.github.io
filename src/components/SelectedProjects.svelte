@@ -1,4 +1,5 @@
 <section id="sec-projects" class="projects" aria-labelledby="projects-title">
+  <p class="after-kicker"><b>03</b> THE PROJECTS</p>
   <h2 id="projects-title">Selected projects<span aria-hidden="true">✦</span></h2>
   <div class="project-grid">
     <article class="project glass" aria-labelledby="studio-project">

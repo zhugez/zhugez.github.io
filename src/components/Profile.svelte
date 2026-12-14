@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import Rise from './Rise.svelte';
   import Boot from './Boot.svelte';
+  import '../styles/after-hours.css';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
   import SelectedProjects from './SelectedProjects.svelte';
@@ -41,7 +42,7 @@
   </svg>
 {/snippet}
 
-<div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page">
+<div {@attach (element) => { untrack(() => runtime.pageRef(element)); }} class="page after-hours">
         {#if state.boot}<Boot {state} skip={runtime.reveal} />{/if}
         <a class="skip-link" href="#content">Skip to content</a>
         <p class="copy-status" role="status">{state.copyStatus}</p>
@@ -61,26 +62,148 @@
 
         <header class="hero" id="top">
           <nav class="hero-nav" aria-label="Main navigation">
-            <a class="site-mark" href="#top" aria-label="ZhugeZ home">z<span class="wob" aria-hidden="true">✦</span></a>
+            <a class="site-mark after-brand" href="#top" aria-label="ZhugeZ home"><span class="after-brand-star" aria-hidden="true">✦</span><span>STUDIO <b>808</b><small>BY ZHUGEZ</small></span></a>
             <div class="nav-links">
               <a href="#sec-music">Studio</a>
               <a href="#sec-works">Artworks</a>
               <a href="#sec-projects">Projects</a>
               <a href="#sec-about">About</a>
             </div>
-            <a class="nav-contact" href="mailto:dezzhuge@gmail.com">Say hello <span aria-hidden="true">{@render outwardArrow()}</span></a>
+            {#if state.mounted}<button type="button" class="after-theme" aria-label={state.theme === 'light' ? 'Switch to dusk theme' : 'Switch to day theme'} aria-pressed={state.theme === 'light'} onclick={() => state.theme = state.theme === 'light' ? 'dark' : 'light'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20.5 15A9 9 0 1 1 9 3.5 7.5 7.5 0 0 0 20.5 15Z"/></svg>{state.theme === 'light' ? 'Day' : 'Dusk'}</button>{/if}
           </nav>
           <div class="hero-main">
           <div class="hero-copy">
+          <p class="after-kicker after-signal"><span aria-hidden="true"></span> AN INTERACTIVE PORTFOLIO</p>
           <h1 class="hero-word">Zhuge<span class="word-z">Z</span></h1>
           <p class="hero-role">Designer, developer<br /><em>&amp; music lover.</em></p>
-          <p class="hero-note">Play a record, try the piano<br />or follow the trail to the mainland.</p>
-          <div class="hero-actions" role="group" aria-label="Ways to enter the studio">
-            <a class="hero-primary" href="#sec-music" onclick={(event) => runtime.openStudio('explore', event)}>Explore <span aria-hidden="true">↓</span><span class="sr-only"> the studio</span></a>
-            <a class="hero-secondary" href="#sec-music" onclick={(event) => runtime.openStudio('walk', event)}>Walk <span class="sr-only">around the studio</span></a>
-            <a class="hero-secondary" href="#sec-music" onclick={(event) => runtime.openStudio('play', event)}>Play RPG</a>
+          <p class="hero-note">A room for the things I make and the records I play.</p>
+          <div class="hero-actions" role="group" aria-label="Explore Studio 808">
+            <a class="hero-primary" href="#sec-music" data-studio-entry="walk" onclick={(event) => runtime.openStudio('walk', event)}>Enter 3D Studio {@render outwardArrow()}</a>
+            <a class="hero-secondary after-gallery-link" href="#sec-works">Browse artworks <span aria-hidden="true">↓</span></a>
+            <a class="hero-secondary after-rpg-link" href="#sec-music" data-studio-entry="play" onclick={(event) => runtime.openStudio('play', event)}>Play RPG</a>
           </div>
           {#if state.mounted}<button class="hero-intro" type="button" onclick={runtime.playIntro}><span aria-hidden="true">♪</span> Play intro</button>{/if}
+          </div>
+          <figure class="after-hero-figure">
+            <div class="after-hero-photo">
+              <img src="media/after-hours-room.webp" srcset="media/after-hours-room-560.webp 560w, media/after-hours-room-900.webp 900w, media/after-hours-room.webp 1400w" sizes="(max-width: 700px) calc(100vw - 34px), (max-width: 1300px) 56vw, 740px" width="1400" height="735" fetchpriority="high" alt="Studio 808 at dusk, with a wine-red sofa, a cobalt desk and a harbor window beside the record shelf." />
+              <span class="after-photo-mark">FIG. 01</span><span class="after-photo-badge">HARBOR VIEW</span>
+            </div>
+            <figcaption><span>STUDIO 808 <i aria-hidden="true"></i> DUSK SESSION</span><a href="media/after-hours-room.webp">View room photo {@render outwardArrow()}</a></figcaption>
+          </figure>
+          </div>
+          <nav class="after-index" aria-label="Portfolio chapters">
+            <a href="#sec-music"><b>01</b> THE ROOM</a><a href="#sec-works"><b>02</b> THE ARCHIVE</a><a href="#sec-projects"><b>03</b> THE PROJECTS</a><a href="#sec-about"><b>04</b> THE MAKER</a>
+          </nav>
+        </header>
+
+        <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
+
+          <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
+            <p class="after-kicker"><b>01</b> THE ROOM</p>
+            <div class="studio-head">
+              <h2 id="make-title" tabindex="-1">Inside Studio 808<span class="after-point">.</span></h2>
+              {#if state.studioStatus === 'ready'}
+                <button type="button" class="studio-replay" onclick={runtime.replayEntrance} aria-label="Replay room assembly">↻ Replay</button>
+              {/if}
+            </div>
+            <div class="after-studio-index">
+            <div class="studio-frame">
+              <div id="studio-preview" class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
+              {#if state.studioStatus !== 'ready'}
+                <div class="studio-placeholder" class:has-still={state.studioStill} data-state={state.studioStatus}>
+                  {#if state.mounted && !state.studioDeferred}
+                    <img class="studio-still" src="media/studio-preview.webp" width="720" height="378" loading="lazy" decoding="async" alt="" onload={() => state.studioStill = true} onerror={() => state.studioStill = false} />
+                  {/if}
+                  <svg viewBox="0 0 190 100" fill="none" aria-hidden="true" focusable="false">
+                    <g fill="currentColor" opacity=".07">
+                      <rect x="13" y="14" width="164" height="72" rx="6" />
+                      <rect x="28" y="28" width="59" height="22" rx="2" /><rect x="112" y="50" width="48" height="22" rx="2" />
+                    </g>
+                    <g stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="13" y="14" width="164" height="72" rx="6" opacity=".46" />
+                      <path opacity=".46" d="M94 14v42h-6m24 25v5M172 31h5M13 62h5M112 14v15h48v-15" />
+                      <path stroke-dasharray="2 6" opacity=".48" d="M36 69h52c12 0 14-12 14-20s10-11 19-11h16" />
+                      <rect x="28" y="28" width="59" height="22" rx="2" /><path d="M30 36h55M42 36v12m11-12v12m11-12v12m11-12v12" />
+                      <rect x="112" y="50" width="48" height="22" rx="2" /><circle cx="129" cy="61" r="7" /><circle cx="129" cy="61" r="1" /><path d="M149 56v8l-6 4" />
+                      <path d="M138 33v10m-5-5h10" />
+                    </g>
+                  </svg>
+                  <div class="studio-placeholder-label">{state.studioStill ? 'Studio 808 · still preview' : 'Studio floor plan'}</div>
+                  <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.studioDeferred ? 'Data Saver is on.' : 'Studio 808'}</p>
+                  <noscript><p>The interactive studio needs JavaScript.</p></noscript>
+                  {#if state.studioStatus === 'error'}
+                    <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
+                  {:else if state.mounted && state.studioStatus === 'waiting'}
+                    <button type="button" class="studio-load" onclick={() => runtime.openStudio('explore')}>Load 3D studio</button>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+            <div class="after-studio-side">
+            <p class="after-studio-lede">Put on a record, sit at the keys, or watch the harbor from the sofa.</p>
+            {#if state.studioEntry}
+              <div class="studio-entry">
+                {#if state.studioEntryReady}
+                  <button type="button" class="studio-load" onclick={() => runtime.openStudio(state.studioEntry ?? 'explore')}>{state.studioEntry === 'play' ? 'Start RPG' : 'Start walking'}</button>
+                  <span class="sr-only" role="status">{state.studioEntry === 'play' ? 'The RPG is ready.' : 'Walking mode is ready.'}</span>
+                {:else}
+                  <span role="status">{state.studioEntry === 'play' ? 'Getting the RPG ready…' : 'Getting walking mode ready…'}</span>
+                {/if}
+                <button type="button" class="studio-entry-cancel" onclick={runtime.cancelStudioEntry}>Cancel</button>
+              </div>
+            {/if}
+            <div class="studio-stops" role="group" aria-label="Studio camera views">
+              {#each STUDIO_STOPS as [zone, label], i}
+                <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}><span aria-hidden="true">0{i + 1}</span>{label}</button>
+              {/each}
+            </div>
+            <p class="studio-caption" aria-live="polite">{STUDIO_STOPS.find(([zone]) => zone === state.studioZone)?.[2]}</p>
+            <a class="after-studio-walk" href="#sec-music" data-studio-entry="walk" onclick={(event) => runtime.openStudio('walk', event)}>Walk around the studio {@render outwardArrow()}</a>
+            </div>
+            </div>
+          </section>
+
+          <section id="sec-works" class="works">
+            <div class="works-head">
+              <p class="after-kicker"><b>02</b> THE ARCHIVE</p>
+              <h2 class="works-title">Artworks<span class="wob" aria-hidden="true">✦</span></h2>
+              <span class="works-hint"><span class="spotlight-hint">Move your light. Find the colour.</span><span class="enlarge-hint">Select an artwork to enlarge.</span></span>
+            </div>
+            <div class="works-row">
+              {#each ARTWORKS as { src, label }, i (src)}
+                <button type="button" class="work-cell" onclick={() => state.modalIndex = i} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={`Enlarge ${label}`}>
+                  <img class="work-base" loading="lazy" decoding="async" src={src} alt="" />
+                  <img class="work-color" loading="lazy" decoding="async" src={src} alt="" aria-hidden="true" />
+                  <span class="work-label">{label}</span>
+                </button>
+              {/each}
+            </div>
+          </section>
+
+          <SelectedProjects />
+
+          <section class="intro-block">
+            <Rise as="h2" chars class="display" text="Design, code & sound." />
+            <Rise class="lede" text="I work across interfaces and software, and I’m curious about the details that make them feel right: a transition, a sound, or a tool that gets out of the way." />
+          </section>
+
+          <section class="process">
+            <Rise as="h2" chars class="display" text="Slow ears, fast hands." />
+            <div class="steps">
+              {#each STEPS as st, i}<div class="step">
+                  <span class="step-n">{st[0]}</span>
+                  <Rise as="h3" chars class="step-t" text={st[1]} />
+                  <Rise class="step-d" text={st[2]} />
+                </div>{/each}
+            </div>
+          </section>
+
+          <div class="grid profile-index">
+
+            <div id="sec-about" class="index-section s12">
+              <p class="after-kicker"><b>04</b> THE MAKER</p>
+              <h2>About<span class="after-point">.</span></h2>
           <div class="hero-id">
             <div class="hero-who">
                   <div style="position:relative;flex:none;">
@@ -118,108 +241,7 @@
                   </span>
                 </button>
           </div>
-          </div>
-          <section id="sec-music" class="studio-tour" aria-labelledby="make-title">
-            <div class="studio-head">
-              <h2 id="make-title" tabindex="-1">Inside the studio</h2>
-              {#if state.studioStatus === 'ready'}
-                <button type="button" class="studio-replay" onclick={runtime.replayEntrance} aria-label="Replay room assembly">↻ Replay</button>
-              {/if}
-            </div>
-            <div class="studio-frame">
-              <div id="studio-preview" class="room" {@attach (element) => { untrack(() => runtime.roomRef(element)); }} role="group" aria-label="Interactive studio with a piano, computer, TV and record player"></div>
-              {#if state.studioStatus !== 'ready'}
-                <div class="studio-placeholder" class:has-still={state.studioStill} data-state={state.studioStatus}>
-                  {#if state.mounted && !state.studioDeferred}
-                    <img class="studio-still" src="media/studio-preview.webp" width="720" height="378" loading="lazy" decoding="async" alt="" onload={() => state.studioStill = true} onerror={() => state.studioStill = false} />
-                  {/if}
-                  <svg viewBox="0 0 190 100" fill="none" aria-hidden="true" focusable="false">
-                    <g fill="currentColor" opacity=".07">
-                      <rect x="13" y="14" width="164" height="72" rx="6" />
-                      <rect x="28" y="28" width="59" height="22" rx="2" /><rect x="112" y="50" width="48" height="22" rx="2" />
-                    </g>
-                    <g stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="13" y="14" width="164" height="72" rx="6" opacity=".46" />
-                      <path opacity=".46" d="M94 14v42h-6m24 25v5M172 31h5M13 62h5M112 14v15h48v-15" />
-                      <path stroke-dasharray="2 6" opacity=".48" d="M36 69h52c12 0 14-12 14-20s10-11 19-11h16" />
-                      <rect x="28" y="28" width="59" height="22" rx="2" /><path d="M30 36h55M42 36v12m11-12v12m11-12v12m11-12v12" />
-                      <rect x="112" y="50" width="48" height="22" rx="2" /><circle cx="129" cy="61" r="7" /><circle cx="129" cy="61" r="1" /><path d="M149 56v8l-6 4" />
-                      <path d="M138 33v10m-5-5h10" />
-                    </g>
-                  </svg>
-                  <div class="studio-placeholder-label">{state.studioStill ? 'Studio 808 · still preview' : 'Studio floor plan'}</div>
-                  <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.studioDeferred ? 'Data Saver is on.' : 'Studio 808'}</p>
-                  <noscript><p>The interactive studio needs JavaScript.</p></noscript>
-                  {#if state.studioStatus === 'error'}
-                    <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
-                  {:else if state.mounted && state.studioStatus === 'waiting'}
-                    <button type="button" class="studio-load" onclick={() => runtime.openStudio('explore')}>Load 3D studio</button>
-                  {/if}
-                </div>
-              {/if}
-            </div>
-            {#if state.studioEntry}
-              <div class="studio-entry">
-                {#if state.studioEntryReady}
-                  <button type="button" class="studio-load" onclick={() => runtime.openStudio(state.studioEntry ?? 'explore')}>{state.studioEntry === 'play' ? 'Start RPG' : 'Start walking'}</button>
-                  <span class="sr-only" role="status">{state.studioEntry === 'play' ? 'The RPG is ready.' : 'Walking mode is ready.'}</span>
-                {:else}
-                  <span role="status">{state.studioEntry === 'play' ? 'Getting the RPG ready…' : 'Getting walking mode ready…'}</span>
-                {/if}
-                <button type="button" class="studio-entry-cancel" onclick={runtime.cancelStudioEntry}>Cancel</button>
-              </div>
-            {/if}
-            <div class="studio-stops" role="group" aria-label="Studio camera views">
-              {#each STUDIO_STOPS as [zone, label], i}
-                <button type="button" aria-pressed={state.studioZone === zone} aria-controls="studio-preview" onclick={() => runtime.selectStudioZone(zone)}><span aria-hidden="true">0{i + 1}</span>{label}</button>
-              {/each}
-            </div>
-            <p class="studio-caption" aria-live="polite">{STUDIO_STOPS.find(([zone]) => zone === state.studioZone)?.[2]}</p>
-          </section>
-          </div>
 
-        </header>
-
-        <main {@attach (element) => { untrack(() => runtime.rootRef(element)); }} class="wrap" id="content" tabindex="-1">
-
-          <section id="sec-works" class="works">
-            <div class="works-head">
-              <h2 class="works-title">Artworks<span class="wob" aria-hidden="true">✦</span></h2>
-              <span class="works-hint"><span class="spotlight-hint">Move your light. Find the colour.</span><span class="enlarge-hint">Select an artwork to enlarge.</span></span>
-            </div>
-            <div class="works-row">
-              {#each ARTWORKS as { src, label }, i (src)}
-                <button type="button" class="work-cell" onclick={() => state.modalIndex = i} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={`Enlarge ${label}`}>
-                  <img class="work-base" loading="lazy" decoding="async" src={src} alt="" />
-                  <img class="work-color" loading="lazy" decoding="async" src={src} alt="" aria-hidden="true" />
-                  <span class="work-label">{label}</span>
-                </button>
-              {/each}
-            </div>
-          </section>
-
-          <SelectedProjects />
-
-          <section class="intro-block">
-            <Rise as="h2" chars class="display" text="Design, code & sound." />
-            <Rise class="lede" text="I work across interfaces and software, and I’m curious about the details that make them feel right: a transition, a sound, or a tool that gets out of the way." />
-          </section>
-
-          <section class="process">
-            <Rise as="h2" chars class="display" text="Slow ears, fast hands." />
-            <div class="steps">
-              {#each STEPS as st, i}<div class="step">
-                  <span class="step-n">{st[0]}</span>
-                  <Rise as="h3" chars class="step-t" text={st[1]} />
-                  <Rise class="step-d" text={st[2]} />
-                </div>{/each}
-            </div>
-          </section>
-
-          <div class="grid profile-index">
-
-            <div id="sec-about" class="index-section s12">
-              <h2>About</h2>
               <div class="about-tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:15px;">
                 <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z" /><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18" /><path d="m2.3 2.3 7.286 7.286" /><circle cx="11" cy="11" r="2" /></svg>Design</span>
                 <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--accent2);background:color-mix(in srgb,var(--accent2) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 24%,transparent);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4" /><path d="m6 8-4 4 4 4" /><path d="m14.5 4-5 16" /></svg>Dev</span>
