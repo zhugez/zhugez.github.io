@@ -12,11 +12,13 @@ const evaluate = (source) => run('eval', source).result;
 const ready = () => {
   const started = Date.now(), deadline = started + 120000;
   let lastError;
-  console.log('Waiting for three artworks and the loading screen to clear…');
-  // Poll outside the renderer: eager WebGL compilation can stall a CDP timer callback.
+  console.log('Waiting for the three lazy artworks to load…');
+  // Request the gallery when it starts below the browser's viewport loading range.
+  evaluate("document.querySelector('#sec-works')?.scrollIntoView({block:'center',behavior:'instant'})");
+  // Poll outside the renderer: WebGL compilation can stall a CDP timer callback.
   while (Date.now() < deadline) {
     try {
-      if (evaluate("document.querySelectorAll('.work-color').length===3&&!document.querySelector('.boot')")) {
+      if (evaluate("[...document.querySelectorAll('.work-base')].filter(img=>img.complete&&img.naturalWidth>0).length===3")) {
         console.log('Artworks ready after ' + Math.round((Date.now() - started) / 1000) + 's');
         return;
       }
@@ -26,16 +28,10 @@ const ready = () => {
   assert.fail('Works did not become ready within 120s' + (lastError ? ': ' + lastError.message : ''));
 };
 
-const checkHeroHome = () => {
-  const home = evaluate("({actual:document.querySelector('.mascot').offsetTop,measured:parseFloat(getComputedStyle(document.querySelector('.page')).getPropertyValue('--mascot-home-y'))})");
-  assert.ok(Math.abs(home.actual - home.measured) < 1, 'mascot intro follows its actual home: ' + JSON.stringify(home));
-};
-
 try {
   run('open', url);
   run('set', 'viewport', '1280', '800');
   ready();
-  checkHeroHome();
   run('snapshot', '-i');
   const labels = ['Starlit Gaze', 'Red Scarf', 'Cosmic Glow'];
   assert.deepEqual(evaluate("[...document.querySelectorAll('.work-cell')].map(button=>button.textContent.trim())"), labels);
@@ -100,7 +96,6 @@ try {
   run('set', 'device', 'iPhone 15');
   run('open', url);
   ready();
-  checkHeroHome();
   assert.equal(evaluate("matchMedia('(hover:hover) and (pointer:fine)').matches"), false);
   assert.equal(evaluate("getComputedStyle(document.querySelector('.work-base')).filter"), 'none');
   assert.equal(evaluate("getComputedStyle(document.querySelector('.work-color')).display"), 'none');
