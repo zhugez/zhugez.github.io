@@ -627,6 +627,7 @@ input.vinyl-range:disabled{opacity:.45;cursor:wait;}
 @media (hover:none),(pointer:coarse){
   .room-stick:not([hidden]){display:block;}
 }
+.room-stage.rpg-lean{--hud-filter:none;--hud-fill:var(--hud-solid);--hud-fill-lift:var(--hud-solid);}
 .room-stage:has(.room-rpg-actions:not([hidden])){background:linear-gradient(#14264d,#8a759f 30%,#1e3958 50%);}
 .room-stage[data-theme=light]:has(.room-rpg-actions:not([hidden])){background:linear-gradient(#7fbce9,#fff4de 36%,#86ad9b);}
 .room-rpg-fight:has(.rpg-sound){grid-template-columns:1fr auto auto;align-items:center;padding:0 6px 0 14px;gap:0 12px;}

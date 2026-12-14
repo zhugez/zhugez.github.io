@@ -157,7 +157,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     ctx.shared.chaining = true;
     fight.press('attack');
   });
-  attackButton.addEventListener('lostpointercapture', () => { ctx.shared.chaining = false; });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    attackButton.addEventListener(type, () => { ctx.shared.chaining = false; });
+  }
   actions.append(attackButton, dodgeButton);
   attackButton.dataset.key = 'J';
   dodgeButton.dataset.key = 'K';
@@ -396,7 +398,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         mainland.view.wave.set(5 * (1 - (1-t)**3), shot.age < shot.impact ? 0 : (1-t)**2);
       } else mainland.view.wave.set(0,0);
       if (mainland.active && ctx.camera instanceof THREE.PerspectiveCamera)
-        mainland.view.cull(ctx.camera, ctx.shared.graphics === 'eco' || (ctx.shared.graphics !== 'detail' && !ctx.shared.smooth));
+        mainland.view.cull(ctx.camera, !!ctx.shared.lean);
       drawFight();
       // While the play is paused the mascots stand still, and no model of one is asked for.
       return (mainland.active && !fight.suspended && errands.frame(info)) || more || busy;

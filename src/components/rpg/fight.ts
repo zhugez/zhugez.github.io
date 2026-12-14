@@ -309,7 +309,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       target.visible = !close && Math.hypot(state.player.x - DUMMY.x, state.player.z - DUMMY.z) < 12;
       target.rotation.x = ctx.still() ? 0 : -.28 * wobble * Math.sin(wobble * 8);
       target.material.emissive.setRGB(.8 * wobble ** 3, .27 * wobble ** 3, .09 * wobble ** 3);
-      view.frame(state, drawn, ctx.still(), shared?.smooth ? previous : null, this.fraction, clock + this.fraction * TICK);
+      view.frame(state, drawn, ctx.still(), shared?.smooth ? previous : null, this.fraction, clock + this.fraction * TICK, shared?.lean);
       drawn.length = 0;
       const { player, enemies } = state;
       return !suspended && (attack || shared?.chaining || dodge || !!art || !!player.cast || arts.some((name) => player.cooldown[name] > 0) || player.chainWindow > 0 || player.counter > 0 || player.attackCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0

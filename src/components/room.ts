@@ -8,7 +8,7 @@ import { createPiano, type Piano } from './room-piano';
 import { createMovie } from './room-movie';
 import { createTvApp } from './room-tv';
 import { keyLegend, noteName } from './piano/input';
-import { EARLY, bufferRatio, fastFrameDue, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
+import { EARLY, FRAME, bufferRatio, frameDue, frameGap, lazyFeature, type FeatureTarget, type PlayFeature, type RoomContext, type RoomFeature, type VinylState } from './room-feature';
 import type { LedMode } from './room-lights';
 import { FEATURES } from './room-features';
 import { toonify } from './toon';
@@ -1372,6 +1372,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   const onPlayKey = (event: KeyboardEvent) => {
+    if (event.type === 'keyup' && event.code === 'KeyJ') shared.chaining = false;
     if (event.key === 'Tab' || (graphicsPaused && event.key !== 'Escape')) return;
     running = event.shiftKey;
     if (event.key === 'Escape' && screen.querySelector('[aria-expanded="true"]')) return;
@@ -1388,7 +1389,6 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       return;
     }
     const move = MOVES[event.code];
-    if (event.code === 'KeyJ' && !event.repeat && nav.away) shared.chaining = event.type === 'keydown' && !control;
     if (event.type === 'keyup') {
       if (move) held.delete(move);
       return;
@@ -1408,7 +1408,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     else if (event.key === '+' || event.key === '=') zoomBy(1.25);
     else if (event.key === '-' || event.key === '_') zoomBy(0.8);
-    else handled = rpg.key(event.code, event.repeat, !!control);
+    else {
+      handled = rpg.key(event.code, event.repeat, !!control);
+      if (handled && event.code === 'KeyJ' && !event.repeat && !rpg.modal()) shared.chaining = true;
+    }
     if (handled) event.preventDefault();
     if (handled || !control) event.stopImmediatePropagation();
   };
@@ -1588,7 +1591,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     const paced = exploring && nav.away;
     if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }
     const elapsed = lastTime ? Math.min(0.5, (now - lastTime) / 1000) : 0;
-    shared.smooth = paced && !motion.matches && (shared.graphics === 'detail' || (shared.graphics !== 'eco' && !slow && !handheld.matches));
+    const lean = paced && shared.graphics !== 'detail' && (slow || handheld.matches || shared.graphics === 'eco');
+    if (lean !== shared.lean) {
+      shared.lean = lean;
+      stage.classList.toggle('rpg-lean', lean);
+    }
+    shared.smooth = paced && !motion.matches && !lean;
     const stop = Math.min(shared.stopTime ?? 0, elapsed);
     shared.stopTime = (shared.stopTime ?? 0) - stop;
     const dt = elapsed - stop;
@@ -1752,8 +1760,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     if (!renderFrame()) return;
     drawn = now;
-    if (shared.smooth) due = fastFrameDue(due, now);
-    else if (paced) due = frameDue(due, now);
+    if (paced) due = frameDue(due, now, shared.smooth ? FRAME / 2 : FRAME);
     lastPlaying = playing;
     lastActive = active;
     host.dataset.roomDrawCalls = String(renderer.info.render.calls);

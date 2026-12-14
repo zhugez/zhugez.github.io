@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { BENCH_REST } from '../src/components/feature-garden.ts';
-import { EARLY, FRAME, bufferRatio, fastFrameDue, frameDue, frameGap } from '../src/components/room-feature.ts';
+import { EARLY, FRAME, bufferRatio, frameDue, frameGap } from '../src/components/room-feature.ts';
 import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
@@ -161,8 +161,7 @@ function raf(now, pace = true) {
   feature.frame({ now, dt, animate: true });
   last = render();
   drawn = now;
-  if (ctx.shared.smooth) due = fastFrameDue(due, now);
-  else if (paced) due = frameDue(due, now);
+  if (paced) due = frameDue(due, now, ctx.shared.smooth ? FRAME / 2 : FRAME);
   count.frames++;
   if (nav.away) {
     most.views = most.views.map((calls, i) => Math.max(calls, last.views[i]));
@@ -357,7 +356,7 @@ assert.deepEqual(holds(), [0, 0, 0, 0], 'With the studio released too the render
 // The wiring in room.ts, where no node check can run the loop itself
 const source = readFileSync(new URL('../src/components/room.ts', import.meta.url), 'utf8');
 const loop = source.slice(source.indexOf('function render(now: number) {'), source.indexOf('const pollState ='));
-const order = ['const paced = exploring && nav.away;', 'if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;', 'if (shared.smooth) due = fastFrameDue(due, now);', 'if (paced) due = frameDue(due, now);'].map((text) => loop.indexOf(text));
+const order = ['const paced = exploring && nav.away;', 'if (paced ? now < due - EARLY : now - drawn < frameGap(exploring, dragging, slow)) { schedule(); return; }', 'lastTime = now;', 'rpg.step(dt, ', 'if (!renderFrame()) return;', 'drawn = now;', 'if (paced) due = frameDue(due, now, shared.smooth ? FRAME / 2 : FRAME);'].map((text) => loop.indexOf(text));
 assert.ok(order.every((index, i) => index > (order[i - 1] ?? -1)), 'render() of room.ts skips a frame that comes too soon before it takes any time for the tick: the time between two drawn frames reaches the fight whole. On the mainland the frame that is drawn sets when the next one is due');
 assert.ok(source.includes('const OFFSET = new THREE.Vector3(-1.8, 6.1, 9);') && source.includes('Math.hypot(camera.right, camera.top * OFFSET.length() / OFFSET.y) / nav.reach'), 'The play camera is the one this check counts with');
 assert.ok(source.includes("const handheld = matchMedia('(pointer:coarse),(max-width:700px)');") && source.includes('const ratio = bufferRatio(devicePixelRatio, width, height, slow, nav.away && handheld.matches);') && source.includes('ratio !== renderer.getPixelRatio()'), 'A phone or a small window draws the mainland at a pixel ratio of 1 at most, and each frame sets the ratio of where the character is: it comes back with the island');

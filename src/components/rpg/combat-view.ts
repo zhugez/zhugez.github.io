@@ -92,7 +92,7 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
   }
   theme(false);
 
-  function frame(state: CombatState, events: readonly EncounterEvent[], still: boolean, previous: CombatState | null = null, fraction = 0, clock = 0) {
+  function frame(state: CombatState, events: readonly EncounterEvent[], still: boolean, previous: CombatState | null = null, fraction = 0, clock = 0, lean = false) {
     beat.value = still ? 0 : clock * 25;
     bugs.count = Math.min(state.enemies.length, MAX_ACTIVE_BUGS);
     for (let i = 0; i < bugs.count; i++) {
@@ -132,7 +132,7 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
       incoming.scale.setScalar(area.radius);
     }
 
-    swing(state.player, still, fraction);
+    swing(state.player, still, fraction, lean);
   }
 
   function release() {

@@ -4,7 +4,8 @@ import { ARTS, ATTACK_COOLDOWN, TICK, type CombatState } from './combat.ts';
 const COLORS = { pulse: 0xffbf66, gale: 0x59ddff, bloom: 0x63ffb0, spiral: 0xfb84d1, nova: 0xffad4c };
 
 export function starfall() {
-  const vertices: number[] = [], faces: number[] = [];
+  const vertices: number[] = [], faces: number[] = [], sparse: number[] = [];
+  const counts = [0], reduced = [0];
   // One indexed surface per stroke. The shader sweeps the cross sections along the changing trajectory.
   for (let stroke = 0; stroke < 148; stroke++) {
     const span = stroke < 12 ? 56 : stroke < 36 ? 14 : 4;
@@ -13,11 +14,17 @@ export function starfall() {
       vertices.push(i / span, j * Math.PI / 3, stroke);
       const a = start + i * 6 + j, b = start + i * 6 + (j + 1) % 6;
       if (i) faces.push(a - 6, b - 6, b, a - 6, b, a);
+      if (i && i % 2 === 0 && j % 2 === 0) {
+        const c = start + i * 6 + (j+2) % 6;
+        sparse.push(a-12, c-12, c, a-12, c, a);
+      }
     }
+    counts.push(faces.length);
+    reduced.push(sparse.length);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setIndex(faces);
+  geometry.setIndex(faces.concat(sparse));
   const uniforms = {
     tint: { value: new THREE.Color() }, phase: { value: new THREE.Vector4() }, kind: { value: 0 },
   };
@@ -132,7 +139,8 @@ export function starfall() {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'rpg_swing';
   mesh.visible = mesh.frustumCulled = false;
-  function frame(p: CombatState['player'], still: boolean, fraction: number) {
+  const names = Object.keys(COLORS);
+  function frame(p: CombatState['player'], still: boolean, fraction: number, lean: boolean) {
     const name = p.cast?.art ?? 'pulse';
     const age = (p.cast?.age ?? ATTACK_COOLDOWN - p.attackCooldown) + fraction;
     const { hits, end, range } = name === 'pulse' ? { hits: [0], end: 10, range: 1.04 } : ARTS[name];
@@ -140,14 +148,15 @@ export function starfall() {
     if (!mesh.visible) return;
     const last = hits[hits.length - 1];
     const simple = name === 'pulse';
-    geometry.setDrawRange(0, simple ? 6 * 56 * 36 : name === 'nova' ? Infinity : (12*56 + 24*14 + 50*4)*36);
+    const strokes = simple ? 6 : name === 'nova' ? 148 : 86;
+    geometry.setDrawRange(lean ? faces.length : 0, lean ? reduced[strokes] : counts[strokes]);
     const impact = hits.find((hit) => age < hit + 4) ?? last;
     const after = still ? .12 : (age - impact) * TICK;
     mesh.position.set(p.x, 0, -p.z);
     mesh.rotation.y = -p.swingFacing;
     mesh.scale.setScalar(still || p.cast ? 1 : (p.chain === 3 ? 1.2 : 1) * (.85 + .15 * Math.min(1, age / 2)));
     if (simple && p.chain === 2) mesh.scale.x *= -1;
-    uniforms.kind.value = Object.keys(COLORS).indexOf(name);
+    uniforms.kind.value = names.indexOf(name);
     uniforms.tint.value.setHex(simple && p.chain === 3 ? 0xff5445 : COLORS[name]);
     uniforms.phase.value.set(still ? 0 : age * TICK, after, range, still ? .68 : 1 - THREE.MathUtils.smoothstep(age, last + 2, end));
   }

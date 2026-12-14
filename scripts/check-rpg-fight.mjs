@@ -474,6 +474,14 @@ ctx.shared.startMainland = true;
 feature.enter();
 frames(2);
 assert.ok(nav.away && scene.getObjectByName('training_guardian'));
+assert.equal(feature.key('KeyJ', false, false), true);
+ctx.shared.chaining = true;
+frames(26);
+assert.equal(ctx.shared.action.chain, 3);
+feature.pause();
+assert.equal(ctx.shared.chaining, false);
+frames(15);
+assert.equal(ctx.shared.action, undefined);
 assert.equal(feature.key('KeyR', false, true), false);
 assert.equal(feature.key('KeyR', false, false), true);
 feature.pause();
@@ -488,7 +496,15 @@ for (const [code, move, duration] of [['Digit1','gale',17], ['Digit2','bloom',26
   assert.equal(feature.key(code, true, false), true);
   frames(ctx.shared.action.impact);
   assert.ok(scene.getObjectByName('training_guardian').material.emissive.r > 0, move);
-  if (move === 'nova') break;
+  if (move === 'nova') {
+    const mesh = scene.getObjectByName('rpg_swing'), full = mesh.geometry.drawRange.count;
+    ctx.shared.lean = true;
+    frame();
+    const { start, count } = mesh.geometry.drawRange;
+    assert.ok(start >= full && count === full/4 && start + count <= mesh.geometry.index.count);
+    ctx.shared.lean = false;
+    break;
+  }
   frames(duration);
   assert.equal(ctx.shared.action, undefined);
 }
@@ -539,8 +555,9 @@ feature.dispose();
 const dir = new URL('../src/components/', import.meta.url);
 const read = (file) => readFileSync(new URL(file, dir), 'utf8');
 const room = read('room.ts'), keys = room.slice(room.indexOf('const onPlayKey ='), room.indexOf('const onStageClick ='));
-const order = ["closest?.('.room-screen,.room-tv')", "control?.matches('select, input, summary')", 'piano.key(event)', "event.type === 'keyup'", "event.code === 'KeyE'", 'else handled = rpg.key(event.code, event.repeat, !!control);'].map((text) => keys.indexOf(text));
+const order = ["closest?.('.room-screen,.room-tv')", "control?.matches('select, input, summary')", 'piano.key(event)', "if (event.type === 'keyup') {", "event.code === 'KeyE'", 'handled = rpg.key(event.code, event.repeat, !!control);', 'shared.chaining = true;'].map((text) => keys.indexOf(text));
 assert.ok(order.every((index, i) => index > (order[i - 1] ?? 0)), 'J and K are asked for last in onPlayKey: after the computer and the TV, the fields, the piano, the key-up and every key of the room');
+assert.ok(keys.indexOf('shared.chaining = false;') > 0 && keys.indexOf('shared.chaining = false;') < order[0], 'A J release over a focused control still ends the combo');
 const loop = room.indexOf('rpg.step(dt, ');
 assert.ok(loop > 0 && loop < room.indexOf('updateExplore(dt / steps, animate, fought)') && room.split('rpg.step(').length === 2, 'The fixed tick runs once per drawn frame, before the room reads the position');
 const body = (name) => room.slice(room.indexOf(name), room.indexOf('\n  }\n', room.indexOf(name)));

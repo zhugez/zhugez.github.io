@@ -69,7 +69,8 @@ export type RoomContext = {
   readonly shared: {
     action?: ActionPose; startMainland?: boolean;
     graphics?: 'auto' | 'detail' | 'eco';
-    smooth?: boolean; chaining?: boolean; walkPhase?: number;
+    smooth?: boolean; lean?: boolean;
+    chaining?: boolean; walkPhase?: number;
     renderX?: number; renderZ?: number;
     stopTime?: number;
     impact?: number;
@@ -136,7 +137,7 @@ export type PlayFeature = {
 export const frameGap = (exploring: boolean, dragging: boolean, slow: boolean) => dragging || exploring ? 0 : slow ? 100 : 33;
 
 /**
- * The mainland draws 30 frames a second on any display: one is due every FRAME ms, and render() of room.ts draws the first frame of the display that comes no more than EARLY ms before it is due.
+ * The mainland targets one frame per tick in Eco and two on faster displays.
  * The fixed tick of the mainland (rpg/encounters.ts advance) takes the time between drawn frames, so it runs 30 times a second whatever is drawn.
  * EARLY: the second frame of a 60 Hz display must pass also when it comes a little early.
  */
@@ -145,8 +146,7 @@ export const FRAME = 1000 / 30, EARLY = 3;
  * When the frame after the one drawn at now is due. A frame that came late leaves the next one due on time, so a display of 40 Hz draws three frames in four and not every other one.
  * After a stall the count begins anew: no backlog is drawn in a burst.
  */
-export const fastFrameDue = (due: number, now: number) => now - due > FRAME / 2 ? now + FRAME / 2 : due + FRAME / 2;
-export const frameDue = (due: number, now: number) => now - due > FRAME ? now + FRAME : due + FRAME;
+export const frameDue = (due: number, now: number, gap = FRAME) => now - due > gap ? now + gap : due + gap;
 
 /** The pixel ratio of the drawing buffer: that of the device up to 1.5, up to 1 where lean (a handheld on the mainland), and on a slow device no more than 320 px along the long side. */
 export function bufferRatio(device: number, width: number, height: number, slow: boolean, lean: boolean) {

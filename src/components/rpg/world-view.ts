@@ -119,6 +119,9 @@ export function createWorldView(seed: number) {
       vec3 eye = cameraPosition - focus;
       float t = clamp(dot(site-focus,eye)/dot(eye,eye),0.,1.);
       float cover = length(site-focus-eye*t);
+      #ifdef USE_INSTANCING
+        if (site.y > .15 && t > .12 && cover < 1.85) discard;
+      #endif
       if (site.y > .25 && t > .08 && cover < .82 && fract(dot(gl_FragCoord.xy,vec2(.75488,.56984))) > smoothstep(.48,.82,cover)) discard;
       vec2 p = site.xz;
       float fleck = fract(sin(dot(floor(p*14.),vec2(35.7,12.9)))*4211.);
@@ -150,7 +153,7 @@ export function createWorldView(seed: number) {
         float haze = smoothstep(fogNear, fogFar, vFogDepth);
         gl_FragColor.rgb += vec3(.115,.09,.15) * sin(haze*3.14159);
         if (site.y>90.) {
-          float crest = smoothstep(99.,111.,site.y);
+          float crest = smoothstep(99.,113.,site.y);
           float light = max(0.,dot(normalize(cross(dFdx(site),dFdy(site))),vec3(.52,.78,.26)));
           vec3 mist = gl_FragColor.rgb;
           gl_FragColor.rgb = mix(mist, mist*.54 + vec3(.16,.18,.29) + light*vec3(.21,.13,.14), crest);
@@ -476,7 +479,7 @@ export function createWorldView(seed: number) {
   for (let i = 0; i < points.count; i++) {
     const a = -Math.PI*2*(i%129)/128, row = Math.floor(i/129);
     const r = 52 - 7*row + 2*Math.cos(a*13+row);
-    const peak = 9 + 3.2*Math.cos(7*a) + 2.5*Math.sin(4*a) + 1.3*Math.cos(23*a) + Math.sin(a*47);
+    const peak = 6.4 + 1.9*Math.cos(7*a) + 1.55*Math.sin(4*a) + .8*Math.cos(23*a) + .52*Math.sin(a*47);
     points.setXYZ(i,r*Math.sin(a),100 + peak*(1-row*.27),r*Math.cos(a));
   }
   ridges.computeVertexNormals();
