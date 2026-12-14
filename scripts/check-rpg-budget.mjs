@@ -7,6 +7,7 @@ import { RADIUS, createNavigation } from '../src/components/room-navigation.ts';
 import { TICK } from '../src/components/rpg/combat.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
 import { SAVE_KEY } from '../src/components/rpg/progress.ts';
+import { PREFERENCES_KEY, loadPlayPreferences } from '../src/components/rpg/preferences.ts';
 import { CHUNK, LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
 import { El, page } from './rpg-dom.mjs';
 
@@ -24,7 +25,11 @@ globalThis.fetch = async (request) => { requests.push(request.url); return { sta
 // The print of the gallery is an image: the check hands it over itself, as the load event of a browser does.
 const images = [], createElementNS = document.createElementNS;
 document.createElementNS = (space, tag) => { const node = createElementNS(space, tag); if (tag === 'img') images.push(node); return node; };
-const disk = { text: null, getItem: (key) => key === SAVE_KEY ? disk.text : null, setItem: (key, value) => { if (key === SAVE_KEY) disk.text = value; } };
+const disk = {
+  text: null, preferences: null,
+  getItem: (key) => key === SAVE_KEY ? disk.text : key === PREFERENCES_KEY ? disk.preferences : null,
+  setItem: (key, value) => { if (key === SAVE_KEY) disk.text = value; if (key === PREFERENCES_KEY) disk.preferences = value; },
+};
 globalThis.localStorage = disk;
 const { rpgFeature } = await import('../src/components/feature-rpg.ts');
 
@@ -222,7 +227,28 @@ assert.deepEqual([bufferRatio(2, 800, 600, true, false), bufferRatio(2, 800, 600
 
 const bare = stage.all().length;
 disk.text = JSON.stringify({ v: 1, worldGen: 1, seed: 808, bench: 'garden', xp: 0, quests: {}, records: [], peaceful: false });
+const originalSave = disk.text;
+assert.deepEqual(loadPlayPreferences(() => { throw Error('denied'); }), { graphics: 'auto', sound: true });
+disk.preferences = 'invalid JSON';
+assert.deepEqual(loadPlayPreferences(() => disk), { graphics: 'auto', sound: true });
+disk.preferences = JSON.stringify({ graphics: 'detail', sound: false });
 const feature = rpgFeature(ctx);
+const qualityButton = byClass('rpg-quality'), soundButton = byClass('rpg-sound');
+assert.equal(ctx.shared.graphics, 'detail', 'The renderer receives the saved mode before the first fight');
+assert.equal(qualityButton.textContent, 'Detail');
+assert.match(qualityButton['aria-label'], /Switch to Eco/);
+assert.equal(soundButton['aria-pressed'], 'false');
+qualityButton.focus();
+qualityButton.fire('click');
+assert.equal(ctx.shared.graphics, 'eco');
+assert.equal(page.active, qualityButton, 'Keyboard activation leaves focus on the mode control');
+assert.match(qualityButton['aria-label'], /Switch to Auto/);
+assert.deepEqual(loadPlayPreferences(() => disk), { graphics: 'eco', sound: false });
+qualityButton.fire('click');
+soundButton.fire('click');
+assert.deepEqual(loadPlayPreferences(() => disk), { graphics: 'auto', sound: true });
+assert.equal(disk.text, originalSave, 'Device preferences never overwrite adventure progress');
+stage.focus();
 const hits = byClass('room-rpg-hits');
 const land = new World(808, RADIUS);
 land.update(...chunkOf(-5, 13));

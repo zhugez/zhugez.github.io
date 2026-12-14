@@ -9,6 +9,7 @@ import { createMainland, type CardContent } from './rpg/mainland.ts';
 import { content } from './rpg/content.ts';
 import { createErrands, journalOf, type ErrandCard } from './rpg/errands.ts';
 import { createCues } from './rpg/cues.ts';
+import { graphicsNames, loadPlayPreferences, nextGraphics, savePlayPreferences } from './rpg/preferences.ts';
 import { mantle } from './rpg/guardians.ts';
 import { rectDistance } from './collide.ts';
 import { DUMMY, TRAIL, TRAIL_WIDTH } from './rpg/world.ts';
@@ -65,7 +66,11 @@ function cardExtra(content: CardContent | ErrandCard) {
 
 /** The RPG layer over the studio walk. Loaded on entering play mode only (room.ts enterExplore), so the embedded studio reads no save and loads no mainland. */
 export function rpgFeature(ctx: RoomContext): PlayFeature {
+  const preferences = loadPlayPreferences(() => localStorage);
+  const writePreferences = () => savePlayPreferences(() => localStorage, preferences);
+  ctx.shared.graphics = preferences.graphics;
   const cues = createCues(ctx.base);
+  if (!preferences.sound) cues.enable(false);
   const cloak = mantle(), spine = ctx.player.getObjectByName('body');
   const details: THREE.Object3D[] = [];
   ctx.player.traverse((node) => {
@@ -187,20 +192,28 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   const sound = el('button', 'rpg-sound', 'SFX');
   sound.type = 'button';
   sound.setAttribute('aria-label', 'Combat sound');
-  sound.setAttribute('aria-pressed', 'true');
-  let audible = true;
+  sound.setAttribute('aria-pressed', String(preferences.sound));
   sound.addEventListener('click', () => {
-    sound.setAttribute('aria-pressed', String(audible = !audible));
-    cues.enable(audible);
+    preferences.sound = !preferences.sound;
+    sound.setAttribute('aria-pressed', String(preferences.sound));
+    cues.enable(preferences.sound);
+    writePreferences();
   });
-  const quality = el('button', 'rpg-quality', 'Auto');
+  const quality = el('button', 'rpg-quality');
   quality.type = 'button';
-  quality.title = 'Graphics: Auto, Detail or Eco';
-  quality.addEventListener('click', () => {
-    const next = ctx.shared.graphics === 'detail' ? 'eco' : ctx.shared.graphics === 'eco' ? 'auto' : 'detail';
-    ctx.shared.graphics = next;
-    quality.textContent = next === 'auto' ? 'Auto' : next === 'detail' ? 'Detail' : 'Eco';
-    ctx.stage.focus({ preventScroll: true });
+  const updateQuality = () => {
+    const current = graphicsNames[preferences.graphics], next = graphicsNames[nextGraphics(preferences.graphics)];
+    quality.textContent = current;
+    quality.title = 'Graphics: ' + current + ' (next: ' + next + ')';
+    quality.setAttribute('aria-label', 'Graphics: ' + current + '. Switch to ' + next);
+  };
+  updateQuality();
+  quality.addEventListener('click', (event) => {
+    ctx.shared.graphics = preferences.graphics = nextGraphics(preferences.graphics);
+    updateQuality();
+    writePreferences();
+    // A keyboard user must be able to cycle presets without tabbing back.
+    if (event.detail) ctx.stage.focus({ preventScroll: true });
     ctx.start();
   });
   const chain = el('strong', 'rpg-chain'), foe = el('div', 'practice-tag rpg-foe');
