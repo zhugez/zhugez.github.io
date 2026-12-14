@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import { starfall } from './starfall.ts';
+import { moth } from './guardians.ts';
+import { DUMMY } from './world.ts';
 import { TICK, type CombatState, type Point } from './combat.ts';
 import { MAX_ACTIVE_BUGS, type EncounterEvent } from './encounters.ts';
 
-const DISSOLVE_TICKS = 12, SWING_COOLDOWN = Math.round(0.4 / TICK), SWING_TICKS = 3, SWING_REACH = 0.85;
-const SWING_ARC = 100 * Math.PI / 180;
+const DISSOLVE_TICKS = 12;
 export const HIT_LABEL_LIFETIME = 0.8;
 
-export type HitLabel = { text: '−1'; worldPoint: Point; age: number; target: 'bug' | 'player' };
+export type HitLabel = { text: string; worldPoint: Point; age: number; target: 'bug' | 'player' | 'dummy' };
 
 export const scenePoint = ({ x, z }: Point): Point => ({ x, z: -z });
 const isTelegraph = (bug: CombatState['enemies'][number]) => bug.phase === 'telegraph';
@@ -15,7 +17,7 @@ const isTelegraph = (bug: CombatState['enemies'][number]) => bug.phase === 'tele
 export function projectHitLabel(label: HitLabel, camera: THREE.Camera, still: boolean, out: THREE.Vector3): boolean {
   if (label.age >= HIT_LABEL_LIFETIME) return false;
   const { x, z } = label.worldPoint;
-  const height = label.target === 'bug' ? 0.45 : 1.35;
+  const height = label.target === 'bug' ? .63 : label.target === 'dummy' ? 1.62 : 1.35;
   out.set(x, height + (still ? 0 : 0.35 * label.age / HIT_LABEL_LIFETIME), -z).project(camera);
   return Math.abs(out.x) <= 1 && Math.abs(out.y) <= 1 && Math.abs(out.z) <= 1;
 }
@@ -26,9 +28,8 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
   group.name = 'rpg_combat';
   const glow = new THREE.Color(accent);
   const body = new THREE.Color(), fading = new THREE.Color(), flash = new THREE.Color();
-  const material = new THREE.MeshStandardMaterial({ emissive: glow, roughness: 0.8, flatShading: true });
-  const cube = new THREE.BoxGeometry(0.33, 0.3, 0.33).rotateX(0.24).rotateZ(-0.32);
-  const bugs = new THREE.InstancedMesh(cube, material, MAX_ACTIVE_BUGS);
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: glow, roughness: .68, flatShading: true });
+  const bugs = new THREE.InstancedMesh(moth(), material, MAX_ACTIVE_BUGS);
   bugs.name = 'rpg_bug';
   bugs.count = 0;
   bugs.frustumCulled = false;
@@ -51,7 +52,8 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
       label.worldPoint.x = at.x;
       label.worldPoint.z = at.z;
       label.age = 0;
-      label.target = event.type === 'hit' ? 'bug' : 'player';
+      label.target = event.type === 'damage' ? 'player' : event.enemyId === DUMMY.id ? 'dummy' : 'bug';
+      label.text = '−' + (event.type === 'hit' ? event.damage ?? 1 : 1);
     }
   }
 
@@ -67,16 +69,15 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
     return mesh;
   }
   const incoming = decal('rpg_incoming', new THREE.RingGeometry(0.82, 1, 32));
-  const pulse = decal('rpg_swing', new THREE.RingGeometry(0.88, 1, 16, 1, Math.PI / 2 - SWING_ARC / 2, SWING_ARC));
+  const { mesh: pulse, frame: swing } = starfall();
   group.add(bugs, incoming, pulse);
 
   function theme(light: boolean) {
     material.emissiveIntensity = light ? 0.12 : 0.45;
-    body.copy(glow).multiplyScalar(light ? 0.42 : 0.72);
+    body.setScalar(light ? 1 : 1.35);
     fading.set(light ? '#514a65' : '#605477');
-    flash.set(light ? '#ffcf4b' : '#fff0a3');
+    flash.setRGB(5, 3, 1.5);
     incoming.material.color.set(light ? '#b52228' : '#ff685a');
-    pulse.material.color.copy(glow).lerp(new THREE.Color(light ? '#262039' : '#ffffff'), 0.55);
   }
   theme(false);
 
@@ -91,7 +92,8 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
         const event = events[j];
         hit = event.type === 'hit' && event.enemyId === bug.id;
       }
-      dummy.position.set(bug.x, 0.23 * scale, -bug.z);
+      dummy.position.set(bug.x, (.36 + (hit && !still ? .11 : 0)) * scale, -bug.z);
+      dummy.rotation.set(hit && !still ? -.55 : 0, Math.atan2(state.player.x - bug.x, bug.z - state.player.z), 0);
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       bugs.setMatrixAt(i, dummy.matrix);
@@ -106,16 +108,9 @@ export function createCombatView(accent: THREE.ColorRepresentation) {
       incoming.scale.setScalar(area.radius);
     }
 
-    const { player } = state, age = SWING_COOLDOWN - player.attackCooldown;
-    pulse.visible = player.swingId > 0 && age >= 0 && age < SWING_TICKS;
-    if (pulse.visible) {
-      pulse.position.set(player.x, 0.02, -player.z);
-      pulse.rotation.y = -player.swingFacing;
-      pulse.scale.setScalar(SWING_REACH * (still ? 1 : 0.55 + 0.45 * age / (SWING_TICKS - 1)));
-    }
+    swing(state.player, still);
   }
 
-  /** Frees what the renderer holds of the view. Nothing here is lost: drawn again, three uploads it again. */
   function release() {
     bugs.dispose();
     for (const mesh of [bugs, incoming, pulse]) {

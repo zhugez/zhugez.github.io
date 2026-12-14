@@ -144,6 +144,7 @@ export class ProfileRuntime {
       window.addEventListener('pointerdown', this._onDown, true);
     }
     this._onKey = (e: any) => {
+      if (document.documentElement.classList.contains('room-locked')) return;
       const k = e.key;
       if ((e.metaKey || e.ctrlKey) && (k === 'k' || k === 'K')) { e.preventDefault(); if (this.state.paletteOpen) this._closePalette(); else this._openPalette(); return; }
       if (this.state.paletteOpen) {
@@ -257,6 +258,13 @@ export class ProfileRuntime {
       { id: 'go-about', label: 'Go to · About', hint: 'section', icon: '§', run: () => go('sec-about') },
       { id: 'go-socials', label: 'Go to · Socials', hint: 'section', icon: '§', run: () => go('sec-socials') },
       { id: 'go-tech', label: 'Go to · Zhuge in Tech', hint: 'section', icon: '§', run: () => go('sec-tech') },
+      { id: 'play-rpg', label: 'Play RPG · Mainland', hint: 'combat', icon: '✦', run: () => {
+        go('sec-music');
+        this.loadStudio();
+        const play = document.querySelector<HTMLButtonElement>('.mainland-play:not([hidden])');
+        play?.focus({ preventScroll: true });
+        play?.click();
+      } },
       { id: 'go-music', label: 'Go to · Studio', hint: 'section', icon: '§', run: () => go('sec-music') },
       { id: 'go-works', label: 'Go to · Artworks', hint: 'section', icon: '§', run: () => go('sec-works') },
       { id: 'go-links', label: 'Go to · Links', hint: 'section', icon: '§', run: () => go('sec-links') }

@@ -1,18 +1,27 @@
 // The .ts extensions let node load this module for scripts/check-rpg-fight.mjs.
+import * as THREE from 'three';
+import type { createCues } from './cues.ts';
+import { trainingGuardian } from './guardians.ts';
 import type { RoomContext } from '../room-feature.ts';
-import { TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
+import { ARTS, arts, type Art, TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
 import { HIT_LABEL_LIFETIME, createCombatView } from './combat-view.ts';
 import { advance, createCombatWorld, createEncounters, type EncounterEvent } from './encounters.ts';
 import type { createMainland } from './mainland.ts';
 import { maxHp, type BenchId, type Save } from './progress.ts';
 import { levelOf } from './quests.ts';
-import { LANDMARKS } from './world.ts';
+import { DUMMY, LANDMARKS } from './world.ts';
 
 /** How far a swing from a standstill looks for a bug to turn to: the reach of the swing plus about a step. */
 export const AIM_REACH = 1.4;
 /** Soft aim: the facing toward the nearest live bug within AIM_REACH that the swing can hit, else the facing the player already has. blocked is the line-of-sight test of the damage. Of two bugs as near, the first stays. */
-function softAim(state: CombatState, facing: number, blocked: CombatWorld['losBlocked']) {
-  let best = AIM_REACH, aim = facing;
+function softAim(state: CombatState, facing: number, blocked: CombatWorld['losBlocked'], reach = AIM_REACH) {
+  let best = reach, aim = facing;
+  const dx = DUMMY.x - state.player.x, dz = DUMMY.z - state.player.z;
+  const target = Math.hypot(dx, dz);
+  if (target < best && !blocked(state.player, DUMMY)) {
+    aim = Math.atan2(dx, dz);
+    best = target;
+  }
   for (const bug of state.enemies) {
     const d = bug.hp > 0 ? Math.hypot(bug.x - state.player.x, bug.z - state.player.z) : Infinity;
     if (d < best && d > 1e-6 && !blocked(state.player, bug)) { best = d; aim = Math.atan2(bug.x - state.player.x, bug.z - state.player.z); }
@@ -22,6 +31,7 @@ function softAim(state: CombatState, facing: number, blocked: CombatWorld['losBl
 
 type Context = Pick<RoomContext, 'scene' | 'accent' | 'nav' | 'isLight' | 'still' | 'start' | 'gesture' | 'arrive' | 'hideCard' | 'clearInput'>;
 type Options = {
+  cues?: ReturnType<typeof createCues>;
   save(): Save;
   /** Adds XP to the save: one transition, one write. */
   xp(amount: number): void;
@@ -41,7 +51,18 @@ type Options = {
 export function createFight(ctx: Context, mainland: ReturnType<typeof createMainland>, opts: Options) {
   const encounters = createEncounters(mainland.world), view = createCombatView(ctx.accent), { nav } = ctx, { losBlocked } = createCombatWorld(mainland.world);
   // The session outlives a crossing back: HP and cleared clearings are as the visitor left them. Null before the first crossing.
-  let state: CombatState | null = null;
+  const target = new THREE.Mesh(trainingGuardian(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, flatShading: true }));
+  target.name = 'training_guardian';
+  target.position.set(DUMMY.x, 0, -DUMMY.z);
+  target.rotation.order = 'YXZ';
+  target.rotation.y = -.93;
+  view.group.add(target);
+  function releaseTarget() {
+    target.geometry.dispose();
+    target.material.dispose();
+  }
+
+  let state: CombatState | null = null, art: Art | undefined;
   // suspended: the play was paused and no frame has run since. That frame runs no tick either, so the time of a pause is never caught up.
   // closed: a frame found the play paused and let go of what was held. A key after that is a new one.
   let acc = 0, attack = false, dodge = false, suspended = true, closed = false, walking = false, light: boolean | undefined;
@@ -50,8 +71,10 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
 
   function pause() {
     acc = 0;
+    art = undefined;
     attack = dodge = walking = false;
     suspended = true;
+    opts.cues?.stop();
   }
 
   /** Puts the combat player on a World point, at rest and with the HP it had. */
@@ -82,10 +105,12 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     // A level gained raises the most HP before the next tick, not the HP the character has now.
     if (was.maxHp !== max) state = { ...state!, player: { ...was, maxHp: max } };
     let walk: { x: number; z: number } | undefined, arrived = false;
-    if (vx || vz) {
+    const casting = art && !was.cast && was.cooldown[art] <= 1 && !was.dodgeTicks && was.attackCooldown <= 1;
+    if (casting) nav.cancel();
+    else if (!was.cast && (vx || vz)) {
       nav.cancel();
       walk = { x: vx * TICK, z: -vz * TICK };
-    } else if (nav.routing) {
+    } else if (!was.cast && nav.routing) {
       // The leg is asked for once per tick. Only the one that takes the last waypoint ends the route: a search that still runs and a waypoint on the way do not.
       const leg = nav.leg(speed * TICK);
       if (leg) walk = { x: leg[0] * leg[2], z: -leg[1] * leg[2] };
@@ -94,7 +119,9 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     const held = walk ? undefined : Math.atan2(facing.x, -facing.y);
     // Soft aim turns the character only in the tick a swing from a standstill begins (combat.ts): off its cooldown, and with no dodge beginning. A dodge and a press the cooldown turns down keep the facing; in the middle of a dodge the tick takes no facing at all.
     const swings = attack && !walk && was.attackCooldown <= 1 && !(dodge && was.dodgeCooldown <= 1);
-    const result = encounters.tick(state!, { walk, facing: swings ? softAim(state!, held!, losBlocked) : held, attack, dodge }, save.peaceful, save.bench);
+    const aim = swings || casting ? softAim(state!, held!, losBlocked, art && ARTS[art].range) : held;
+    const result = encounters.tick(state!, { walk, facing: aim, attack, dodge, art }, save.peaceful, save.bench);
+    art = undefined;
     attack = dodge = false;
     state = result.state;
     const { player } = state;
@@ -106,9 +133,20 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     facing.x = Math.sin(player.facing);
     facing.y = -Math.cos(player.facing);
     // The labels take the point of the hit now: a knock-out moves the player before the frame is drawn.
+    const cue = opts.cues;
+    if (player.cast?.age === 0) {
+      const move = player.cast.art;
+      if (move === 'nova') cue?.play('charge');
+      else cue?.play('sweep', move === 'gale' ? 1.42 : move === 'bloom' ? .72 : 1.08);
+    }
+    if (player.cast?.art === 'nova' && player.cast.age === ARTS.nova.hits[0]) cue?.play('burst', 1, .85);
+    else if (result.events.some((event) => event.type === 'hit')) cue?.play('strike', 1 + (player.swingId % 3 - 1) * .085);
+    else if (player.swingId > was.swingId) cue?.play('sweep', 1.35, .34);
+    if (result.events.some((event) => event.type === 'damage')) cue?.play('strike', .64);
+    if (result.events.some((event) => event.type === 'dodge')) cue?.play('sweep', 1.75, .35);
     view.tickHitLabels(player, result.events);
     drawn.push(...result.events);
-    if (player.swingId > was.swingId) ctx.gesture('press');
+    if (!player.cast && player.swingId > was.swingId) ctx.gesture('press');
 
     const news: string[] = [];
     let xp = 0;
@@ -131,13 +169,15 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     if (arrived && !result.respawnBench) ctx.arrive();
   }
 
-  /** One press of attack or dodge, from a key or a button. It acts once, on the next tick. It closes a card: the visitor asked for the fight. While anything else pauses the play it is turned down here, so a panel that closes before the next frame finds no press waiting; one made before the pause is dropped by pause(). */
-  function press(action: 'attack' | 'dodge') {
+  /** One press of an action, from a key or a button. It acts once, on the next tick. It closes a card: the visitor asked for the fight. While anything else pauses the play it is turned down here, so a panel that closes before the next frame finds no press waiting; one made before the pause is dropped by pause(). */
+  function press(action: 'attack' | 'dodge' | Art) {
     if (!mainland.active) return;
     ctx.hideCard();
     if (!opts.open()) return;
+    opts.cues?.prepare();
     if (action === 'attack') attack = true;
-    else dodge = true;
+    else if (action === 'dodge') dodge = true;
+    else art = action;
     ctx.start();
   }
 
@@ -155,7 +195,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       closed = false;
       drawn.length = 0;
       view.clearHitLabels();
-      if (!on) { view.group.removeFromParent(); view.release(); return; }
+      if (!on) { view.group.removeFromParent(); view.release(); releaseTarget(); return; }
       place(nav.x, -nav.z);
       // Straight into the scene, next to the mirrored view of the land: the combat view mirrors its points itself.
       ctx.scene.add(view.group);
@@ -170,7 +210,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
 
     /** J attacks and K dodges, on the mainland and while no control has the focus. True when the key was taken; a repeat is taken and does nothing. */
     key(code: string, repeat: boolean, control: boolean) {
-      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : null;
+      const action = code === 'KeyJ' ? 'attack' : code === 'KeyK' ? 'dodge' : arts.find((name) => code === (name === 'nova' ? 'KeyR' : 'Digit' + ARTS[name].key));
       if (!action || control || !mainland.active) return false;
       if (!repeat) press(action);
       return true;
@@ -207,14 +247,21 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     frame() {
       if (!mainland.active || !state) return false;
       if (light !== ctx.isLight()) view.theme(light = ctx.isLight());
+      const wobble = state.player.practiceHit / 10;
+      const shot = state.player.cast;
+      const close = !ctx.still() && shot?.art === 'nova' && shot.age >= 5 && shot.age < 37;
+      target.visible = !close && Math.hypot(state.player.x - DUMMY.x, state.player.z - DUMMY.z) < 12;
+      target.rotation.x = ctx.still() ? 0 : -.28 * wobble * Math.sin(wobble * 8);
+      target.material.emissive.setRGB(.8 * wobble ** 3, .27 * wobble ** 3, .09 * wobble ** 3);
       view.frame(state, drawn, ctx.still());
       drawn.length = 0;
       const { player, enemies } = state;
-      return !suspended && (attack || dodge || player.attackCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
+      return !suspended && (attack || dodge || !!art || !!player.cast || arts.some((name) => player.cooldown[name] > 0) || player.attackCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
         || enemies.some((bug) => bug.phase !== 'idle') || view.hitLabels.some((label) => label.age < HIT_LABEL_LIFETIME));
     },
 
     dispose() {
+      releaseTarget();
       view.dispose();
     },
   };

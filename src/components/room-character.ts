@@ -1,7 +1,12 @@
 export type Pivot = { rotation: { x: number; y: number; z: number }; position: { y: number } };
 export type Joints = Partial<Record<'body' | 'head' | 'leg_l' | 'leg_r' | 'knee_l' | 'knee_r' | 'arm_l' | 'arm_r' | 'elbow_l' | 'elbow_r' | 'tail_l' | 'tail_r', Pivot>>;
 export type Gesture = 'wave' | 'water' | 'press' | 'inspect' | 'jump' | 'cheer' | 'stretch' | 'place';
+export type ActionPose = {
+  move: 'gale' | 'bloom' | 'spiral' | 'nova' | 'pulse' | 'dodge' | 'hurt';
+  age: number; end: number; impact: number;
+};
 export type RigInput = {
+  action?: ActionPose;
   dt: number;
   now: number;
   animate: boolean;
@@ -235,6 +240,48 @@ export function createRig(joints: Joints) {
       }
     }
 
+    if (animate && input.action && !seated) {
+      const { move, age, end, impact } = input.action;
+      const ramp = (t: number) => smooth(clamp(t, 0, 1));
+      const recover = 1 - ramp((age - impact - 2) / (end - impact - 2));
+      const release = ramp((age - impact + 3) / 3);
+      const wind = ramp((age + 1) / Math.max(1, impact - 3)) * (1 - release);
+      const drive = recover * release;
+      const sweep = drive - wind;
+      const spiral = move === 'spiral', nova = move === 'nova', wide = move === 'bloom';
+      if (move === 'dodge' || move === 'hurt') {
+        const force = Math.sin(Math.PI * (age + 1) / (end + 1));
+        p.brx += force * (move === 'dodge' ? .72 : -.4);
+        p.arx += force * .6;
+        p.alx += force * .6;
+        p.klx += .8 * force;
+        p.llx -= .5 * force;
+        p.by -= .08 * force;
+      } else {
+        const tuck = wind + .6 * drive;
+        const landing = nova ? Math.sin(Math.PI * clamp((age - impact + 1) / 10, 0, 1)) : 0;
+        const air = nova ? ramp((age - 5) / 21) * (1 - ramp((age - 34) / 6)) : 0;
+        lift = .74 * air;
+        p.by -= .09 * tuck + .1 * landing;
+        p.llx -= .66 * tuck + .54 * air;
+        p.lrx += .26 * sweep;
+        p.klx += .78 * tuck + .51 * air;
+        p.krx += .46 * tuck + .64 * air;
+        p.brx += .38 * drive - .21 * wind + .38 * landing;
+        p.bry += (spiral ? 1.14 * Math.sin(age * Math.PI / 6) * tuck : .79 * sweep);
+        p.brz += .19 * sweep;
+        p.hry -= .55 * p.bry;
+        p.hrx -= .53 * p.brx;
+        p.arx = -.96 * drive - (nova ? 2.87 : wide ? 1.4 : .14) * wind;
+        p.alx = nova || wide ? p.arx : -.99 * wind + .7 * drive;
+        p.arz = (wide || spiral ? 1.4 : .66) * tuck;
+        p.alz = -p.arz;
+        p.erx = -.92 * wind - .21 * drive;
+        p.elx = -.42 * tuck;
+        p.tx += .56 * tuck;
+        p.tz -= .32 * sweep;
+      }
+    }
     const rate = blend(40);
     for (const key of POSE_KEYS) {
       const next = out[key] + (p[key] - out[key]) * rate;

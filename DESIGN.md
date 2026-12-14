@@ -59,3 +59,18 @@ Place the ivory **Walk around** button at the lower left of the preview. Use neu
 Nested controls are 14px glass chips with their own rim and top highlight, not their own blur. Primary and selected controls use white frosted pills with dark ink and no halo. Use Hanken Grotesk, lighter-weight titles, and muted secondary text with a tight, contrasting text halo against the moving scene. Use solid neutral panes without backdrop filtering or with reduced transparency, and Canvas/CanvasText in forced colors. Pressed controls change fill, never size, so hit targets stay 44px. A held piano key is also underlined. Reduced motion removes non-opacity transitions.
 
 The **Walk around** button is available during assembly and skips directly to play. Reduced motion opens on the assembled room.
+
+## Mainland combat
+
+**Play RPG** opens the existing mainland at the island sign. **Walk around** still resumes the saved visit. The masked training dummy stands beside the trail and grants no XP. Drag to orbit the character. Use J to attack and K to dodge, or press the corresponding buttons.
+
+| Key | Action |
+| --- | --- |
+| 1 | Gale hits a forward arc. |
+| 2 | Bloom hits nearby targets and restores 1 HP on contact. |
+| 3 | Spiral strikes three times. |
+| R | Starfall protects the player during the cast and hits a wide area. |
+
+The combat clock drives the pose, damage, sound cues and camera. Reduced motion keeps the camera steady and shows the reach of each attack. The Journal lists the moves. SFX toggles combat audio independently of the record player.
+
+The masks, moths and swept effects are procedural meshes in `src/components/rpg/`. The four clips in `public/media/rpg/` mix Earshot’s hit/drop, magic/cast, rise/breath, explosion/huge and note/wind_chime sounds (seed 71) with FFmpeg.

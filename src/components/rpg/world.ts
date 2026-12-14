@@ -11,6 +11,7 @@ export const CELLS = CHUNK / CELL;
 const SIDE = 3 * CELLS;
 export const MAX_PROPS = 64;
 export const TRAIL_WIDTH = 1.2;
+export const DUMMY = { id: 'training', x: 8.97, z: 8.33 };
 /** Clear ground kept around every bench, entrance and interaction point. */
 const APRON = 1;
 /** Scatter keeps this far off reserved ground, so a footprint up to this radius walks the full width of the trail. */
@@ -131,6 +132,7 @@ export function chunkDescriptor(seed: number, cx: number, cz: number): ChunkDesc
   const x0 = cx * CHUNK, z0 = cz * CHUNK;
   const solids = LANDMARKS.filter((l) => l.cx === cx && l.cz === cz).flatMap((l) => [l.footprint, benchSolid(l.bench)]);
 
+  if (!cx && !cz) solids.push({ x0: DUMMY.x - .17, x1: DUMMY.x + .17, z0: DUMMY.z - .17, z1: DUMMY.z + .17 });
   const water: Ellipse[] = [];
   let rand = stream(seed, cx, cz, CHANNEL.water);
   for (let i = 0; i < 2; i++) {

@@ -8,7 +8,7 @@ import { TICK } from '../src/components/rpg/combat.ts';
 import { AIM_REACH, createFight } from '../src/components/rpg/fight.ts';
 import { chunkSpawns } from '../src/components/rpg/encounters.ts';
 import { SAVE_KEY, decode } from '../src/components/rpg/progress.ts';
-import { LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
+import { DUMMY, LANDMARKS, World, chunkOf } from '../src/components/rpg/world.ts';
 import { El, Input, page } from './rpg-dom.mjs';
 
 // No model of a mascot is fetched here: her stand-in serves.
@@ -467,6 +467,40 @@ assert.equal(frame(), null, 'With the journal closed the room moves the characte
 frames(9);
 assert.ok(off(from) > 0.1, 'and the walk goes on');
 nav.cancel();
+
+const beforePractice = disk.text;
+page.active = stage;
+ctx.shared.startMainland = true;
+feature.enter();
+frames(2);
+assert.ok(nav.away && scene.getObjectByName('training_guardian'));
+assert.equal(feature.key('KeyR', false, true), false);
+assert.equal(feature.key('KeyR', false, false), true);
+feature.pause();
+frames(2);
+assert.equal(ctx.shared.action, undefined);
+for (const [code, move, duration] of [['Digit1','gale',17], ['Digit2','bloom',26], ['Digit3','spiral',29], ['KeyR','nova',72]]) {
+  assert.equal(feature.key(code, false, false), true);
+  frame();
+  assert.equal(ctx.shared.action.move, move);
+  assert.equal(stage.dataset.cast, move);
+  assert.ok(scene.getObjectByName('rpg_swing').visible);
+  assert.equal(feature.key(code, true, false), true);
+  frames(ctx.shared.action.impact);
+  assert.ok(scene.getObjectByName('training_guardian').material.emissive.r > 0, move);
+  if (move === 'nova') break;
+  frames(duration);
+  assert.equal(ctx.shared.action, undefined);
+}
+assert.equal(disk.text, beforePractice);
+frames(35);
+assert.equal(feature.key('KeyK', false, false), true);
+frames(8);
+assert.ok(Math.hypot(nav.x - DUMMY.x, nav.z + DUMMY.z) >= .34, 'Dodge stops outside the training dummy');
+feature.exit();
+assert.equal(ctx.shared.action, undefined);
+assert.equal(stage.dataset.cast, '');
+assert.equal(scene.getObjectByName('training_guardian'), undefined);
 
 // Disposal takes everything of the fight out of the stage and the scene
 feature.dispose();

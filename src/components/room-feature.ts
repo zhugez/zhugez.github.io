@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { LedMode } from './room-lights';
-import type { Gesture } from './room-character';
+import type { ActionPose, Gesture } from './room-character';
 import type { Navigation, Surface } from './room-navigation';
 
 /** where: album, side and track position. status: the state of the deck in one or two words. playing: the visitor asked for music, also while the deck still starts. */
@@ -66,7 +66,7 @@ export type RoomContext = {
    * level: the loudest speaker, 0 to 1, for anything that moves with the music.
    * records: the records claimed on the mainland, each with its song (rpg/content.ts). The play feature sets it when it loads and after each quest action, and the deck reads it; the embedded studio never sets it.
    */
-  readonly shared: { ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[] };
+  readonly shared: { action?: ActionPose; startMainland?: boolean; ledMode: LedMode; vinyl: boolean; nowPlaying: string; lyric: string; level: number; deck?: DeckRemote; records?: readonly ClaimedRecord[] };
   readonly player: THREE.Object3D;
   isLight(): boolean;
   still(): boolean;

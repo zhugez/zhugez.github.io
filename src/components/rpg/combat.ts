@@ -1,11 +1,22 @@
+import { DUMMY } from './world.ts';
+
 export const TICK = 1 / 30;
 
+export const ARTS = {
+  gale:   { name: 'Gale',      key: '1', range: 3.6, damage: 2, hits: [7],         end: 17, cooldown: 75 },
+  bloom:  { name: 'Bloom',     key: '2', range: 2.2, damage: 2, hits: [13],        end: 26, cooldown: 165 },
+  spiral: { name: 'Spiral',    key: '3', range: 2.6, damage: 1, hits: [6, 12, 18], end: 29, cooldown: 210 },
+  nova:   { name: 'Starfall',  key: 'R', range: 5,   damage: 5, hits: [40],        end: 72, cooldown: 540 },
+};
+export type Art = keyof typeof ARTS;
+export const arts = Object.keys(ARTS) as Art[];
 const ATTACK_REACH = 0.85;
 const ARC_COS = Math.cos(50 * Math.PI / 180);
 const ARC_SIN = Math.sin(50 * Math.PI / 180);
 const ATTACK_ACTIVE = 3;
-const ATTACK_COOLDOWN = Math.round(0.4 / TICK);
-const DODGE_TICKS = Math.round(0.23 / TICK);
+export const ATTACK_COOLDOWN = Math.round(0.4 / TICK);
+export const RECOIL = 9;
+export const DODGE_TICKS = Math.round(0.23 / TICK);
 const DODGE_STEP = 0.8 / DODGE_TICKS;
 const DODGE_IFRAMES = Math.round(0.17 / TICK);
 const DODGE_COOLDOWN = Math.round(0.8 / TICK);
@@ -44,6 +55,10 @@ type Player = Point & {
   swingId: number;
   swingFacing: number;
   swingHit: boolean;
+  cast?: { art: Art; age: number };
+  cooldown: Record<Art, number>;
+  recoil: number;
+  practiceHit: number;
   attackCooldown: number;
   dodgeFacing: number;
   dodgeTicks: number;
@@ -59,20 +74,23 @@ export type CombatInput = {
   facing?: number;
   // One-tick press edges, not held buttons. The caller discards queued edges on pause.
   attack?: boolean;
+  art?: Art;
   dodge?: boolean;
   paused?: boolean;
 };
 
 export type CombatWorld = {
   move(x: number, z: number, dx: number, dz: number): readonly [number, number];
+  moveBug?: CombatWorld['move'];
   losBlocked(a: Point, b: Point): boolean;
   // Pure PRNG step: return the next uint32 seed. Sampled when a bug enters recovery.
   rng(seed: number): number;
   peaceful?: boolean;
+  practice?: boolean;
 };
 
 export type CombatEvent =
-  | { type: 'hit'; enemyId: string; swingId: number; hp: number; at: Point }
+  | { type: 'hit'; enemyId: string; swingId: number; hp: number; at: Point; damage?: number }
   | { type: 'miss'; swingId: number }
   | { type: 'telegraph-start'; enemyId: string; area: StrikeArea }
   | { type: 'telegraph-end'; enemyId: string }
@@ -95,6 +113,7 @@ export function createCombat(
   return {
     player: {
       x, z, hp: maxHp, maxHp, facing, swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
+      cooldown: { gale: 0, bloom: 0, spiral: 0, nova: 0 }, recoil: 0, practiceHit: 0,
       dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
     },
     enemies: spawns.map((spawn) => {
@@ -110,7 +129,7 @@ export function createCombat(
 const down = (ticks: number) => Math.max(0, ticks - 1);
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
-function inAttackArc(player: Player, enemy: Bug) {
+function inAttackArc(player: Player, enemy: Point) {
   const dx = enemy.x - player.x, dz = enemy.z - player.z;
   const d = Math.hypot(dx, dz);
   if (d <= BUG_RADIUS) return true;
@@ -139,7 +158,7 @@ function approach(enemy: Bug, target: Point, world: CombatWorld) {
   const d = distance(enemy, target);
   if (d > 0) {
     const scale = Math.min(1, BUG_SPEED * TICK / d);
-    move(enemy, world, (target.x - enemy.x) * scale, (target.z - enemy.z) * scale);
+    [enemy.x, enemy.z] = (world.moveBug ?? world.move)(enemy.x, enemy.z, (target.x - enemy.x) * scale, (target.z - enemy.z) * scale);
   }
 }
 
@@ -154,43 +173,73 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   player.dodgeCooldown = down(player.dodgeCooldown);
   player.immunity = down(player.immunity);
 
-  const walk = input.walk;
+  player.practiceHit = down(player.practiceHit);
+  player.recoil = down(player.recoil);
+  player.cooldown = { ...player.cooldown };
+  for (const art of arts) player.cooldown[art] = down(player.cooldown[art]);
+  if (player.cast) {
+    const { art, age } = player.cast;
+    player.cast = age + 1 < ARTS[art].end ? { art, age: age + 1 } : undefined;
+  }
+  const walk = player.cast ? undefined : input.walk;
   const walking = walk && Number.isFinite(walk.x) && Number.isFinite(walk.z) && (walk.x !== 0 || walk.z !== 0);
   const facing = Number.isFinite(input.facing) ? input.facing : undefined;
-  if (!player.dodgeTicks) player.facing = facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
-  if (input.dodge && !player.dodgeCooldown) {
+  if (!player.cast && !player.dodgeTicks) player.facing = facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
+  if (!player.cast && input.dodge && !player.dodgeCooldown) {
     player.dodgeFacing = walking ? Math.atan2(walk.x, walk.z) : player.facing;
     player.dodgeCooldown = DODGE_COOLDOWN;
     player.dodgeTicks = DODGE_TICKS;
     events.push({ type: 'dodge' });
   }
+  if (input.art && !player.cast && !player.dodgeTicks && !player.attackCooldown && !player.cooldown[input.art]) {
+    player.cast = { art: input.art, age: 0 };
+    player.cooldown[input.art] = ARTS[input.art].cooldown;
+    player.swingFacing = player.facing;
+  }
+  const cast = player.cast;
   const dodging = player.dodgeTicks > 0;
-  const invulnerable = player.dodgeTicks > DODGE_TICKS - DODGE_IFRAMES;
+  const invulnerable = cast?.art === 'nova' || player.dodgeTicks > DODGE_TICKS - DODGE_IFRAMES;
   if (dodging) {
     move(player, world, Math.sin(player.dodgeFacing) * DODGE_STEP, Math.cos(player.dodgeFacing) * DODGE_STEP);
     player.dodgeTicks--;
-  } else if (walking) {
+  } else if (walking && !cast) {
     move(player, world, walk.x, walk.z);
   }
 
-  if (input.attack && !player.attackCooldown && !dodging) {
-    player.attackCooldown = ATTACK_COOLDOWN;
+  const pulse = cast && ARTS[cast.art].hits.includes(cast.age) ? ARTS[cast.art] : null;
+  if (pulse || (input.attack && !cast && !player.attackCooldown && !dodging)) {
+    if (!pulse) player.attackCooldown = ATTACK_COOLDOWN;
     player.swingId++;
     player.swingFacing = player.facing;
     player.swingHit = false;
   }
   const lastActive = ATTACK_COOLDOWN - ATTACK_ACTIVE + 1;
-  if (player.attackCooldown >= lastActive) {
-    for (const enemy of enemies) {
-      if (enemy.hp <= 0 || enemy.lastSwing === player.swingId || !inAttackArc(player, enemy) || world.losBlocked(player, enemy)) continue;
-      enemy.lastSwing = player.swingId;
-      enemy.hp--;
+  if (pulse || player.attackCooldown >= lastActive) {
+    const connects = (target: Point) => {
+      if (!pulse) return inAttackArc(player, target) && !world.losBlocked(player, target);
+      const d = distance(player, target);
+      if (d > pulse.range) return false;
+      const forward = (target.x - player.x) * Math.sin(player.facing) + (target.z - player.z) * Math.cos(player.facing);
+      return (cast?.art !== 'gale' || forward >= d * 0.64) && !world.losBlocked(player, target);
+    };
+    const hit = ({ id, x, z, hp }: BugSpawn) => {
+      events.push({ type: 'hit', enemyId: id, swingId: player.swingId, hp, at: { x, z }, ...(pulse && { damage: pulse.damage }) });
       player.swingHit = true;
-      events.push({ type: 'hit', enemyId: enemy.id, swingId: player.swingId, hp: enemy.hp, at: { x: enemy.x, z: enemy.z } });
+    };
+    if (world.practice && (pulse || player.attackCooldown === ATTACK_COOLDOWN) && connects(DUMMY)) {
+      hit({ ...DUMMY, hp: 1 });
+      player.practiceHit = 10;
+    }
+    for (const enemy of enemies) {
+      if (enemy.hp <= 0 || enemy.lastSwing === player.swingId || !connects(enemy)) continue;
+      enemy.lastSwing = player.swingId;
+      enemy.hp = Math.max(0, enemy.hp - (pulse?.damage ?? 1));
+      hit(enemy);
       if (enemy.hp === 0) setPhase(enemy, 'dissolve', events, DISSOLVE_TICKS);
       else setPhase(enemy, 'stagger', events, STAGGER_TICKS);
     }
-    if (player.attackCooldown === lastActive && !player.swingHit) events.push({ type: 'miss', swingId: player.swingId });
+    if (pulse && cast?.art === 'bloom' && player.swingHit) player.hp = Math.min(player.maxHp, player.hp + 1);
+    if ((pulse || player.attackCooldown === lastActive) && !player.swingHit) events.push({ type: 'miss', swingId: player.swingId });
   }
 
   let strikeSlotOccupied = enemies.some((enemy) => enemy.phase === 'telegraph' || enemy.phase === 'strike');
@@ -243,6 +292,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
           const area = enemy.strikeArea!;
           if (!invulnerable && !player.immunity && distance(player, area) <= area.radius + PLAYER_RADIUS && !world.losBlocked(enemy, player)) {
             player.hp--;
+            player.recoil = RECOIL;
             player.immunity = HIT_IMMUNITY;
             events.push({ type: 'damage', enemyId: enemy.id, hp: player.hp });
             if (!player.hp) events.push({ type: 'ko' });

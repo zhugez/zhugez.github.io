@@ -195,6 +195,11 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   tour.className = 'house-tour';
   tour.textContent = 'Full house';
   tour.hidden = true;
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = 'house-tour mainland-play';
+  play.textContent = 'Play RPG';
+  play.hidden = true;
   const stage = document.createElement('div');
   stage.className = 'room-stage';
   stage.tabIndex = -1;
@@ -285,7 +290,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   restartButton.textContent = 'Restart studio';
   restartButton.addEventListener('click', restart);
   recovery.append(recoveryMessage, restartButton);
-  host.append(status, tip, enter, tour);
+  host.append(status, tip, enter, tour, play);
   if (lowQuality && document.activeElement === document.body) {
     status.tabIndex = -1;
     status.focus({ preventScroll: true });
@@ -313,7 +318,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.01, 100);
   const interior = new THREE.PerspectiveCamera(66, 1, 0.06, 80);
   const exterior = new THREE.PerspectiveCamera(34, 1, .1, 140);
-  const view = () => overview === 'roof' ? exterior : !exploring && camZone === -1 && !focused ? interior : camera;
+  const view = () => nav.away || overview === 'roof' ? exterior : !exploring && camZone === -1 && !focused ? interior : camera;
   const world = new THREE.Group();
   scene.add(world);
   const sky = new THREE.HemisphereLight();
@@ -424,7 +429,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const syncEnter = () => {
     const canEnter = nav.ready && !!joints.body;
     player.visible = canEnter && (!entrance || entrance.stage === 'pending');
-    tour.hidden = enter.hidden = !canEnter || recovery.isConnected;
+    play.hidden = tour.hidden = enter.hidden = !canEnter || recovery.isConnected;
   };
   function finishEntrance() {
     if (!entrance) return;
@@ -517,9 +522,9 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     exposure = light ? 1.08 : 1.02;
     sky.color.setHex(light ? 0xfff4e1 : 0xd2deff);
     sky.groundColor.setHex(light ? 0xb49080 : 0x926269);
-    sky.intensity = (light ? 1.04 : .48) + (environment ? 0 : .3);
+    sky.intensity = nav.away ? (light ? 1.65 : 1.45) : (light ? 1.04 : .48) + (environment ? 0 : .3);
     key.color.setHex(light ? 0xffe5bd : 0xc5bbff);
-    key.intensity = light ? 1.98 : .58;
+    key.intensity = nav.away ? (light ? 2.45 : 1.75) : light ? 1.98 : .58;
     targets.forEach((target) => { target.dirty = true; });
     screenGlow.color.setHSL(h, 0.32, 0.73, srgb);
     deskGlow.color.copy(screenGlow.color);
@@ -540,11 +545,38 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     camera.updateMatrixWorld();
   }
 
+  function followMainland() {
+    const shot = shared.action, age = shot?.age ?? 0;
+    const smooth = THREE.MathUtils.smoothstep;
+    const nova = !motion.matches && shot?.move === 'nova';
+    const close = nova ? smooth(age, 0, 12) * (1 - smooth(age, shot.impact - 8, shot.impact)) : 0;
+    const wide = nova ? smooth(age, shot.impact - 6, shot.impact + 1) * (1 - smooth(age, shot.impact + 8, shot.end)) : 0;
+    const after = shot ? age - shot.impact : -1;
+    const kick = !motion.matches && after >= 0 && after < 6 ? (1 - after / 6) * (nova ? .12 : .033) : 0;
+    const portrait = 1 - smooth(interior.aspect, .46, .85);
+    const distance = THREE.MathUtils.clamp((5.25 + 2 * portrait) / zoom, 2.65, 5.2) + wide * 3.4;
+    const direction = yaw + sway.x + Math.atan2(OFFSET.x, OFFSET.z);
+    const front = Math.atan2(facing.x, facing.y) - direction;
+    const arc = direction + close * (Math.atan2(Math.sin(front), Math.cos(front)) + .84 - age * .036);
+    const radius = THREE.MathUtils.lerp(distance, 2.48, close);
+    exterior.aspect = interior.aspect;
+    exterior.fov = 51 + Math.max(0, 1 - exterior.aspect) * 28 - close * 11 + wide * 10;
+    exterior.position.set(
+      look.x + Math.sin(arc) * radius + kick * Math.sin(after * 4),
+      THREE.MathUtils.lerp(.86 + distance * .42 + wide * 1.45, 1.18, close) + kick * Math.cos(after * 3),
+      look.z + Math.cos(arc) * radius);
+    const shoulder = (.35 + .1 * portrait) * (1 - close);
+    exterior.lookAt(look.x + shoulder * Math.cos(direction), 1.1 + close * (.26 + Math.min(.6, player.position.y)), look.z - shoulder * Math.sin(direction));
+    exterior.updateProjectionMatrix();
+    exterior.updateMatrixWorld();
+  }
+
   function place() {
     aim(yaw + sway.x, lift + sway.y);
     camera.zoom = zoom;
     if (camera.view?.enabled) camera.clearViewOffset();
-    if (overview === 'roof') {
+    if (nav.away) followMainland();
+    else if (overview === 'roof') {
       exterior.aspect = interior.aspect;
       exterior.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.29, .49 / exterior.aspect)));
       exterior.position.set(12.8, 9.5, 24.5);
@@ -1061,14 +1093,17 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     return [(ux * iy - uz * ix) * k, (uz * iy + ux * ix) * k];
   }
 
-  let arcade = false, roundStart = 0, result = '';
+  let arcade = false, roundStart = 0, result = '', bestTiming = Infinity, streak = 0;
   function playArcade() {
     if (!arcade || rpg.modal()) return;
     const now = performance.now();
     if (!roundStart) roundStart = now;
     else {
       const seconds = (now - roundStart) / 1000;
-      result = seconds.toFixed(2) + ' s · ' + (Math.abs(seconds - 3) <= .15 ? 'Win! Play again' : 'Retry');
+      const error = Math.abs(seconds - 3);
+      bestTiming = Math.min(bestTiming, error);
+      streak = error <= .15 ? streak + 1 : 0;
+      result = seconds.toFixed(2) + ' s · ' + (streak ? 'Win! ×' + streak : seconds < 3 ? 'Early' : 'Late') + ' · Best ±' + bestTiming.toFixed(2) + ' s';
       roundStart = 0;
     }
     start();
@@ -1104,20 +1139,21 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     }
     const px = nav.x, pz = nav.z;
     const turn = Math.atan2(facing.x, facing.y), delta = Math.atan2(Math.sin(turn - heading), Math.cos(turn - heading));
-    heading += delta * blend(14);
+    heading += delta * blend(shared.action ? 29 : 14);
     stride += ((moving && animate ? 1 : 0) - stride) * blend(12);
     const k = sitting * sitting * (3 - 2 * sitting);
     const down = activity === 'piano' ? piano?.down() ?? [] : [];
     const aimAt = near && !seat ? Math.atan2((near.rect.x0 + near.rect.x1) / 2 - px, (near.rect.z0 + near.rect.z1) / 2 - pz) - heading : 0;
     const pose = rig?.update({
-      dt, now: performance.now() / 1000, animate, speed: moving ? (running ? 2 : 1) : 0, sitting,
+      dt, now: performance.now() / 1000, animate, action: shared.action, speed: moving ? (running ? 2 : 1) : 0, sitting,
       recline: !!seat?.seat?.activities.includes('tv'), activity, keys: down.length,
       keySide: down.length ? Math.max(-1, Math.min(1, (down.reduce((a, b) => a + b, 0) / down.length - 64) / 44)) : 0,
       typing: activity === 'computer' && performance.now() - typedAt < 400, playing: shared.vinyl, carry: carrying, reach: reachHold,
       look: Math.atan2(Math.sin(aimAt), Math.cos(aimAt)), clip: !!skin, fold: sitFold(),
     });
     skin?.update(animate ? dt : 1, moving && animate, running);
-    player.rotation.y = heading;
+    const spin = animate && shared.action?.move === 'spiral' ? THREE.MathUtils.smoothstep(shared.action.age, 0, 22) * Math.PI * 4 : 0;
+    player.rotation.y = heading + spin;
     const anchor = seat?.seat;
     // Stepping off the open front of the slab drops the character onto the lawn.
     standY += (nav.height() - standY) * blend(16);
@@ -1187,6 +1223,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   }
 
   function releaseStick() {
+    if (stick.id >= 0) running = false;
     stick.id = -1;
     stick.x = stick.y = 0;
     knob.style.translate = '';
@@ -1194,6 +1231,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
 
   function clearInput() {
     held.clear();
+    running = false;
     releaseStick();
     touches.clear();
     pianoPointers.clear();
@@ -1279,6 +1317,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     overview = '';
     views.hidden = true;
     exploring = false;
+    shared.startMainland = false;
     rpg.exit();
     window.removeEventListener('keydown', onPlayKey, true);
     window.removeEventListener('keyup', onPlayKey, true);
@@ -1321,6 +1360,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       return;
     }
     const control = (event.target as Element | null)?.closest?.('button, a, select, input, summary');
+    if (nav.away && event.type === 'keydown' && (event.metaKey || event.ctrlKey || event.altKey)) return;
     if (control?.matches('select, input, summary') && event.key !== 'Escape') return;
     if (activity === 'piano' && piano && !(control && event.code === 'Space') && !event.ctrlKey && !event.metaKey && !event.altKey && piano.key(event)) {
       event.preventDefault();
@@ -1355,6 +1395,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   const onStageClick = (event: MouseEvent) => {
     const button = (event.target as Element).closest('button');
     if (!button) return;
+    if (event.detail && button.closest('.room-rpg-actions,.room-rpg-fight')) stage.focus({ preventScroll: true });
     if (button.dataset.view) houseView(button.dataset.view);
     else if (button.dataset.zoom) zoomBy(button.dataset.zoom === '1' ? 1.25 : 0.8);
     else if (button.hasAttribute('data-exit')) exitExplore();
@@ -1399,6 +1440,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     let dx = (event.clientX - rect.left - radius) / radius, dy = (event.clientY - rect.top - radius) / radius;
     const length = Math.hypot(dx, dy);
     if (length > 1) { dx /= length; dy /= length; }
+    running = length > .92;
     stick.x = dx;
     stick.y = -dy;
     knob.style.translate = `${dx * radius * 0.55}px ${dy * radius * 0.55}px`;
@@ -1410,6 +1452,10 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
   stage.addEventListener('click', onStageClick);
   stage.addEventListener('wheel', onWheel, { passive: false });
   goto.addEventListener('change', onGoto);
+  play.onclick = () => {
+    shared.startMainland = true;
+    enterExplore();
+  };
   tour.onclick = () => { enterExplore(); houseView('roof'); };
   enter.addEventListener('click', enterExplore);
 
@@ -1524,7 +1570,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
     lastTime = now;
     const { active, cam = -1 } = opts.get();
     const playing = shared.vinyl;
-    const animate = !motion.matches && !slow;
+    const animate = !motion.matches && (!slow || (exploring && (!!shared.action || held.size > 0 || nav.routing || stick.id >= 0)));
     const ease = animate ? 1 - Math.exp(-dt * 10) : 1;
     let busy = false;
 
@@ -1780,7 +1826,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
         setHover(null, event.clientX, event.clientY);
       }
       if (dragging) {
-        yawGoal = THREE.MathUtils.clamp(press.yaw - dx * 0.005, -YAW, YAW);
+        yawGoal = nav.away ? press.yaw - dx * .008 : THREE.MathUtils.clamp(press.yaw - dx * 0.005, -YAW, YAW);
         start();
         return;
       }
@@ -2033,7 +2079,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       const ctx: RoomContext = context = {
         host, stage, screen, scene, world, model: gltf.scene, get camera() { return view(); }, renderer, base: baseUrl, accent, player,
         works: opts.works ?? [], links: opts.links ?? [], shared, isLight,
-        still: () => motion.matches || slow,
+        still: () => motion.matches || (slow && !nav.away),
         start,
         walkTo: (object) => { const target = targets.find((entry) => entry.object === object); if (target && exploring) walkTo(target); },
         carry: (on) => { carrying = on; start(); return carrier; },
@@ -2072,6 +2118,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
           // The key lights draw the shadows of the studio, and the studio is out of sight on the mainland.
           key.castShadow = recordKey.castShadow = !surface && !slow;
           shadowAt = -Infinity;
+          if (surface) {
+            yawGoal = yaw = .53;
+            facing.set(.82, -.57).normalize();
+            heading = Math.atan2(facing.x, facing.y);
+          } else yaw = yawGoal = 0;
+          readAccent();
           rooms.hidden = rooms.disabled = !!surface;
           for (const option of goto.options) if (option.value && option.parentElement === goto) option.hidden = option.disabled = !here(targets[Number(option.value)]);
           host.dataset.roomZone = surface ? 'mainland' : 'island';
@@ -2317,7 +2369,7 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       renderer.dispose();
       // dispose() frees the resources but keeps the WebGL context until the canvas is collected. A browser allows few contexts.
       renderer.forceContextLoss();
-      canvas.remove(); status.remove(); tip.remove(); enter.remove(); tour.remove(); recovery.remove(); stage.remove();
+      canvas.remove(); status.remove(); tip.remove(); enter.remove(); tour.remove(); play.remove(); recovery.remove(); stage.remove();
     },
   };
 }

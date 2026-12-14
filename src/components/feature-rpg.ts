@@ -8,6 +8,9 @@ import { maxHp, openProgress, type BenchId } from './rpg/progress.ts';
 import { createMainland, type CardContent } from './rpg/mainland.ts';
 import { content } from './rpg/content.ts';
 import { createErrands, journalOf, type ErrandCard } from './rpg/errands.ts';
+import { createCues } from './rpg/cues.ts';
+import { DUMMY } from './rpg/world.ts';
+import { arts, ARTS, ATTACK_COOLDOWN, DODGE_TICKS, RECOIL, TICK } from './rpg/combat.ts';
 import { createFight } from './rpg/fight.ts';
 import { projectHitLabel } from './rpg/combat-view.ts';
 
@@ -60,6 +63,7 @@ function cardExtra(content: CardContent | ErrandCard) {
 
 /** The RPG layer over the studio walk. Loaded on entering play mode only (room.ts enterExplore), so the embedded studio reads no save and loads no mainland. */
 export function rpgFeature(ctx: RoomContext): PlayFeature {
+  const cues = createCues(ctx.base);
   const store = openProgress(() => localStorage);
   // The deck plays the song of a claimed record (feature-turntable.ts). It reads no save and nothing of the RPG: it learns of the records here, and again after each quest action.
   const nameRecords = () => { ctx.shared.records = content.records.filter(({ id }) => store.progress.save.records.includes(id)); };
@@ -100,7 +104,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         });
       }
       errands.zone(on);
+      if (on) cues.prepare();
       fight.zone(on);
+      ctx.shared.action = undefined;
       if (!on) said.textContent = '';
       drawFight();
     },
@@ -131,6 +137,39 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   attackButton.addEventListener('click', () => fight.press('attack'));
   dodgeButton.addEventListener('click', () => fight.press('dodge'));
   actions.append(attackButton, dodgeButton);
+  attackButton.dataset.key = 'J';
+  dodgeButton.dataset.key = 'K';
+  const sigils = {
+    gale: 'M4 19Q19 19 25 4Q25 23 4 24L11 20M6 15Q15 14 18 8',
+    bloom: 'M15 26C3 20 9 11 15 4C21 11 27 20 15 26ZM15 26Q3 26 3 13L9 15M15 26Q27 26 27 13L21 15M15 14V23',
+    spiral: 'M6 8C23 -1 33 21 18 25C7 28 2 14 12 11C20 8 23 18 16 19L13 17M6 8L12 6M6 8L7 3',
+    nova: 'M15 1L18 11L28 15L18 18L15 29L12 18L2 15L12 11ZM6 6L9 9M24 6L21 9M6 24L9 21M21 21L24 24',
+  };
+  const skills = arts.map((art) => {
+    const { name, key } = ARTS[art], button = el('button', 'art-' + art);
+    button.type = 'button';
+    button.dataset.key = key;
+    button.setAttribute('aria-keyshortcuts', key);
+    button.setAttribute('aria-label', name + ' · ' + key);
+    button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="${sigils[art]}"/></svg>`;
+    const label = el('span', '', name);
+    button.append(label);
+    button.addEventListener('click', () => fight.press(art));
+    actions.append(button);
+    return { art, button, label };
+  });
+  const practice = el('div', 'practice-tag', 'Training dummy');
+  practice.hidden = true;
+  const sound = el('button', 'rpg-sound', 'SFX');
+  sound.type = 'button';
+  sound.setAttribute('aria-label', 'Combat sound');
+  sound.setAttribute('aria-pressed', 'true');
+  let audible = true;
+  sound.addEventListener('click', () => {
+    sound.setAttribute('aria-pressed', String(audible = !audible));
+    cues.enable(audible);
+  });
+  hud.append(sound);
   // The −1 of a hit, drawn over the canvas where it landed: for the eye only, one element for each label of the pool.
   const hits = el('div', 'room-rpg-hits'), ndc = new THREE.Vector3();
   hits.setAttribute('aria-hidden', 'true');
@@ -144,6 +183,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   });
   help?.querySelector('.room-help-keys')?.append(...keys);
   const fight = createFight(ctx, mainland, {
+    cues,
     save: () => store.progress.save,
     xp(amount) {
       store.dispatch({ type: 'xp', amount });
@@ -158,6 +198,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   function drawFight() {
     const state = fight.state;
     hud.hidden = actions.hidden = !state;
+    practice.hidden = true;
+    const move = state?.player.cast?.art ?? '';
+    if (ctx.stage.dataset.cast !== move) ctx.stage.dataset.cast = move;
     // A pause takes the labels out of sight; the HP and the buttons stay.
     hits.hidden = !state || fight.suspended;
     if (!state) return;
@@ -167,11 +210,28 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       hpBar.style.setProperty('--hp', String(hp / most));
     }
     incoming.hidden = !state.enemies.some((bug) => bug.phase === 'telegraph');
+    for (const { art, button, label } of skills) {
+      const wait = Math.ceil(state.player.cooldown[art] * TICK);
+      const caption = wait ? wait + 's' : ARTS[art].name;
+      if (label.textContent !== caption) {
+        label.textContent = caption;
+        button.setAttribute('aria-disabled', String(!!wait));
+        button.setAttribute('aria-label', ARTS[art].name + ' · ' + (wait ? wait + ' seconds' : ARTS[art].key));
+      }
+    }
     if (hits.hidden) return;
     const { clientWidth, clientHeight } = ctx.renderer.domElement, still = ctx.still();
+    if (Math.hypot(state.player.x - DUMMY.x, state.player.z - DUMMY.z) < 5) {
+      ndc.set(DUMMY.x, 1.96, -DUMMY.z).project(ctx.camera);
+      if (Math.abs(ndc.x) < .78 && Math.abs(ndc.y) < .7 && Math.abs(ndc.z) <= 1) {
+        practice.hidden = false;
+        practice.style.translate = `${(ndc.x + 1) * clientWidth / 2}px ${(1 - ndc.y) * clientHeight / 2}px`;
+      }
+    }
     fight.view.hitLabels.forEach((label, i) => {
       const node = hits.children[i] as HTMLElement, on = projectHitLabel(label, ctx.camera, still, ndc);
       node.hidden = !on;
+      if (on && node.textContent !== label.text) node.textContent = label.text;
       if (on) node.style.translate = `${((ndc.x + 1) * clientWidth / 2).toFixed(1)}px ${((1 - ndc.y) * clientHeight / 2).toFixed(1)}px`;
     });
   }
@@ -179,7 +239,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
   window.addEventListener('focus', ctx.start);
   help?.addEventListener('toggle', ctx.start);
   ctx.stage.querySelector('.room-nav')?.append(hud);
-  ctx.stage.append(hits, actions);
+  ctx.stage.append(hits, actions, practice);
 
   // The journal: a button in the row of the stage controls and a panel under it. Esc closes it through back().
   const journalButton = el('button');
@@ -206,7 +266,9 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     box.type = 'checkbox';
     box.checked = store.progress.save.peaceful;
     toggle.append(box, 'Peaceful mode · the bugs leave you alone');
-    parts.push(el('h3', '', 'Encounters'), toggle);
+    parts.push(el('h3', '', 'Combat'), el('p', '', 'Practice at the masked dummy by the island sign. J attacks and K dodges.'),
+      el('p', '', '1 · Gale sweeps forward. 2 · Bloom restores 1 HP on hit. 3 · Spiral hits three times. R · Starfall protects you and strikes all around.'),
+      el('h3', '', 'Encounters'), toggle);
     journal.replaceChildren(...parts);
   }
   journal.addEventListener('change', (event) => {
@@ -246,7 +308,10 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       fight.refill();
       const { bench } = store.progress.save;
       // A save that names an unknown bench starts in the room, not wherever the last visit ended.
-      if (!store.resume) { if (store.status === 'saved') ctx.spawn(...ctx.home()); }
+      if (ctx.shared.startMainland) {
+        ctx.shared.startMainland = false;
+        if (!ctx.spawn(...SIGN_SPOT) || !mainland.cross()) ctx.showCard('Mainland', 'Choose Signpost · Mainland in Go to… to cross from the garden.');
+      } else if (!store.resume) { if (store.status === 'saved') ctx.spawn(...ctx.home()); }
       else if (bench === 'garden') ctx.spawn(...BENCH_REST);
       // spawn refuses once the character has moved since it entered play mode. Then it stays on the island.
       else if (ctx.spawn(...SIGN_SPOT)) mainland.cross(bench);
@@ -266,6 +331,14 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     modal: () => !journal.hidden,
     step(dt, vx, vz, speed, facing) {
       const walks = fight.step(dt, vx, vz, speed, facing);
+      const p = fight.state?.player;
+      if (p) {
+        const cast = p.cast;
+        ctx.shared.action = cast ? { move: cast.art, age: cast.age, impact: ARTS[cast.art].hits[0], end: ARTS[cast.art].end }
+          : p.dodgeTicks ? { move: 'dodge', age: DODGE_TICKS - 1 - p.dodgeTicks, impact: 1, end: DODGE_TICKS }
+          : p.recoil ? { move: 'hurt', age: RECOIL - p.recoil, impact: 0, end: RECOIL }
+          : p.attackCooldown ? { move: 'pulse', age: ATTACK_COOLDOWN - p.attackCooldown, impact: 1, end: ATTACK_COOLDOWN } : undefined;
+      }
       if (walks !== null || journal.hidden) return walks;
       // On the island the fight has no say, and the open journal pauses the play all the same: the room moves nothing, and a route waits.
       if (vx || vz) ctx.clearInput();
@@ -280,6 +353,8 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       mainland.dispose();
       errands.dispose();
       fight.dispose();
+      cues.dispose();
+      practice.remove();
       for (const node of [notice, journalButton, journal, hud, actions, hits, ...keys]) node.remove();
     },
   };

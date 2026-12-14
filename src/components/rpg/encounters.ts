@@ -1,6 +1,6 @@
 import { createCombat, tick as combatTick, TICK, type BugSpawn, type CombatEvent, type CombatInput, type CombatState, type CombatWorld, type Point } from './combat.ts';
 import type { BenchId } from './progress.ts';
-import { CHANNEL, LANDMARKS, WORLD_GEN, chunkKey, hash, reserved, type ChunkDescriptor, type World } from './world.ts';
+import { CHANNEL, DUMMY, LANDMARKS, WORLD_GEN, chunkKey, hash, reserved, type ChunkDescriptor, type World } from './world.ts';
 
 export const MAX_ACTIVE_BUGS = 6;
 const ACTIVE_RADIUS = 10;
@@ -39,9 +39,14 @@ export function advance(acc: number, dtSeconds: number): { acc: number; ticks: n
 /** The default move sweeps the player's footprint; the encounter tick selects the bug radius for enemy moves. */
 export function createCombatWorld(world: World, peaceful = false): CombatWorld {
   return {
-    peaceful,
+    peaceful, practice: true,
+    moveBug: (x, z, dx, dz) => world.step(x, z, dx, dz, BUG_RADIUS),
     move: (x, z, dx, dz) => world.step(x, z, dx, dz, world.radius),
     losBlocked(a, b) {
+      if (b.x === DUMMY.x && b.z === DUMMY.z) {
+        const edge = .22 / Math.max(.22, Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+        b = { x: b.x + (a.x - b.x) * edge, z: b.z + (a.z - b.z) * edge };
+      }
       if (world.blocked(a.x, a.z, LOS_RADIUS) || world.blocked(b.x, b.z, LOS_RADIUS)) return true;
       const parts = Math.ceil(distance(a, b) / LOS_RADIUS);
       for (let i = 1; i < parts; i++) {
@@ -91,17 +96,7 @@ export function createEncounters(world: World) {
     state: CombatState; events: EncounterEvent[]; respawnBench: BenchId | null;
   } {
     if (input.paused) return { state, events: [], respawnBench: null };
-    const adapter = createCombatWorld(world, peaceful), movePlayer = adapter.move;
-    const { player } = state, walk = input.walk;
-    // combat.tick calls move once for a walking/active-dodging player before any bug moves.
-    // Match its walk guard and cooldown decrement; coordinates cannot identify overlapping actors.
-    let playerMoves = player.dodgeTicks > 0 || (input.dodge && player.dodgeCooldown <= 1)
-      || (walk && Number.isFinite(walk.x) && Number.isFinite(walk.z) && (walk.x !== 0 || walk.z !== 0));
-    adapter.move = (...args) => {
-      if (!playerMoves) return world.step(...args, BUG_RADIUS);
-      playerMoves = false;
-      return movePlayer(...args);
-    };
+    const adapter = createCombatWorld(world, peaceful);
     const result = combatTick(sync(state), input, adapter);
     const events: EncounterEvent[] = [];
     for (const event of result.events) {

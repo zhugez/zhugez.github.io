@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { step } from '../src/components/collide.ts';
-import { createCombat, tick, TICK } from '../src/components/rpg/combat.ts';
+import { DUMMY } from '../src/components/rpg/world.ts';
+import { ARTS, createCombat, tick, TICK } from '../src/components/rpg/combat.ts';
 
 const origin = { x: 0, z: 0 };
 const bug = (id, x = 0, z = 0.7, hp = 2) => ({ id, x, z, hp });
@@ -10,8 +11,35 @@ const world = {
   rng: (seed) => (Math.imul(seed, 1664525) + 1013904223) >>> 0,
 };
 const peaceful = { ...world, peaceful: true };
+for (const [art, damage, frames] of [['gale', 2, [7]], ['bloom', 2, [13]], ['spiral', 3, [6, 12, 18]], ['nova', 5, [40]]]) {
+  const start = createCombat({ x: DUMMY.x, z: DUMMY.z - .9 }, [bug('test', DUMMY.x, DUMMY.z, 8)]);
+  start.player.hp = 4;
+  const training = { ...peaceful, practice: true };
+  let state = start;
+  const landed = [];
+  for (let age = 0; age < ARTS[art].end; age++) {
+    const result = tick(state, age ? { attack: true, walk: { x: 1, z: 0 }, dodge: true } : { art }, training);
+    state = result.state;
+    assert.equal(state.player.x, start.player.x);
+    assert.equal(state.player.cast.age, age);
+    for (const hit of eventsOf(result.events, 'hit')) if (hit.enemyId === DUMMY.id) {
+      assert.ok(hit.hp > 0);
+      landed.push(age);
+    }
+  }
+  assert.equal(state.enemies.length, 1);
+  assert.equal(state.enemies[0].hp, 8 - damage);
+  assert.equal(state.player.hp, art === 'bloom' ? 5 : 4);
+  assert.deepEqual(landed, frames);
+  assert.equal(tick(state, { art }, training).state.player.cast, undefined);
+  assert.equal(tick(state, { paused: true }, training).state, state);
+  const blocked = run(start, ARTS[art].end, { ...training, losBlocked: () => true }, () => ({ art }));
+  assert.equal(blocked.state.enemies[0].hp, 8);
+  assert.equal(blocked.state.player.practiceHit, 0);
+  assert.equal(blocked.state.player.hp, 4);
+}
 const planted = { ...world, move: (x, z) => [x, z] };
-const eventsOf = (events, type) => events.filter((event) => event.type === type);
+function eventsOf(events, type) { return events.filter((event) => event.type === type); }
 
 function run(state, ticks, env = world, input = () => ({})) {
   const frames = [];

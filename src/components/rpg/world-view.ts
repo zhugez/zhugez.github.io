@@ -1,5 +1,6 @@
 // The .ts extensions let node load this module for scripts/check-rpg-mainland.mjs.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../feature-garden.ts';
 import { CHUNK, LANDMARKS, MAX_PROPS, TRAIL, TRAIL_WIDTH, WORLD_GEN, chunkKey, biomeAt, hash, type Biome, type ChunkDescriptor, type Point } from './world.ts';
 
@@ -27,13 +28,13 @@ const GROUND: Record<Biome, string[]> = {
   pine: ['#4c8058', '#56895d', '#447551'],
   coast: ['#b5c49a', '#c2cda3', '#a8bb92'],
 };
-const PINES = ['#2d6a52', '#3a7d5c', '#245a47', '#4a8a5f'], LEAVES = ['#4f8f4a', '#5f9e4e', '#3f7d45'], ROCKS = ['#8f8a90', '#77727c', '#a29c9a'];
+const PINES = ['#2d6a52', '#3a7d5c', '#245a47', '#4a8a5f'], LEAVES = ['#408f84', '#a6c879', '#5fb78d'], ROCKS = ['#8f8a90', '#77727c', '#a29c9a'];
 const PETALS = ['#f2c6d8', '#ffe08a', '#f4f1ea', '#c9b4f2'], REEDS = ['#8a9a55', '#a3a862', '#6f8a4e'];
 const BARK = '#5a3c2a', WOOD = '#9a6b45', PLANK = '#c9a56e', STONE = '#a19c92', DARK = '#3a3d52', PATH = '#d8c9a3';
 /** Night on the mainland: how far the tint of the garden goes toward its night sky, and where the fog begins. The open ground has no shade under it as the island has, and under the lights of the studio it reads as day without this. */
-const NIGHT = { dim: 0.6, fog: 11 };
+const NIGHT = { dim: .6, fog: 5 };
 /** Where the fog begins by day: past the character, which stands 11 from the play camera of room.ts. */
-const DAY_FOG = 15;
+const DAY_FOG = 8;
 const pick = (list: string[], tone: number) => list[Math.floor(tone * list.length) % list.length];
 
 function describe(seed: number, chunk: ChunkDescriptor) {
@@ -50,7 +51,7 @@ function describe(seed: number, chunk: ChunkDescriptor) {
     } else if (kind === 'round') {
       const r = s * 0.75;
       out.trunk.push({ x, y: 0, z, sx: s * 1.5, sy: r * 1.3, sz: s * 1.5, turn, color: BARK });
-      [[0, 1.75, 0, 0.85], [0.45, 1.5, 0.2, 0.6], [-0.4, 1.55, -0.15, 0.62]].forEach(([ox, oy, oz, k], i) => out.blob.push({ x: x + ox * r, y: oy * r, z: z + oz * r, sx: k * r, sy: k * r * 0.9, sz: k * r, turn: turn + i, color: pick(LEAVES, (tone + i * 0.3) % 1) }));
+      [[0, 1.75, 0, 0.85], [0.45, 1.5, 0.2, 0.6], [-0.4, 1.55, -0.15, 0.62]].forEach(([ox, oy, oz, k], i) => out.blob.push({ x: x + ox * r, y: oy * r, z: z + oz * r, sx: k * r, sy: k * r * 0.9, sz: k * r, turn: turn + i, color: pick(tone < .48 ? ['#fc9cae','#e36f99','#ffbeaf'] : LEAVES, (tone + i * .3) % 1) }));
     } else if (kind === 'rock') {
       // ponytail: a turned stone over a square collider, as on the island (gardenSolids).
       out.rock.push({ x, y: s * 0.1, z, sx: s * 0.36, sy: s * 0.24, sz: s * 0.3, turn, color: pick(ROCKS, tone) });
@@ -78,9 +79,68 @@ export function createWorldView(seed: number) {
   // Window panes and the lamp of the lighthouse: lit by nothing, so by night they glow in the colour of the garden lanterns.
   const lamp = keep(new THREE.MeshBasicMaterial({ toneMapped: false }));
   // Warm light on the ground by night. The falloff is in the vertex colours of a disc, so there is no texture and this module still runs without a document.
-  const glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  const glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: true, toneMapped: false }));
   /** Distance fog toward the sky, for the scene the group is in. The distances are for the play camera of room.ts: clear around the character, the colour of the sky where the loaded ground ends. */
-  const fog = new THREE.Fog(0, DAY_FOG, 25);
+  const fog = new THREE.Fog(0, DAY_FOG, 16);
+  const focus = { value: new THREE.Vector3() };
+  function landscape(shader: THREE.WebGLProgramParametersWithUniforms) {
+    shader.uniforms.focus = focus;
+    shader.vertexShader = 'varying vec3 site; varying float grass;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      #include <project_vertex>
+      vec4 local = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        local = instanceMatrix * local;
+      #endif
+      site = (modelMatrix * local).xyz;
+      grass = 0.;
+      #ifdef USE_INSTANCING
+        if (instanceMatrix[3].y == 0. && instanceMatrix[1].y == 1. && position.y > 0.) {
+          grass = 1.;
+          vec2 p = site.xz;
+          if (abs(p.x-8.) < .66 || abs(p.y+22.) < .66 || abs(p.x-24.) < .66 || abs(p.x-40.5) < .66)
+            gl_Position = projectionMatrix * viewMatrix * vec4(site.x, -.01, site.z, 1.);
+        }
+      #endif
+    `);
+    shader.fragmentShader = 'varying vec3 site; varying float grass; uniform vec3 focus;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec3 eye = cameraPosition - focus;
+      float t = clamp(dot(site-focus,eye)/dot(eye,eye),0.,1.);
+      float cover = length(site-focus-eye*t);
+      if (site.y > .25 && t > .08 && cover < .82 && fract(dot(gl_FragCoord.xy,vec2(.75488,.56984))) > smoothstep(.48,.82,cover)) discard;
+      vec2 p = site.xz;
+      float fleck = fract(sin(dot(floor(p*14.),vec2(35.7,12.9)))*4211.);
+      #ifdef USE_INSTANCING
+        if (site.y>.26 && grass==0.) {
+          float edge = smoothstep(.12,.92,1.-abs(dot(normalize(cameraPosition-site),normalize(cross(dFdx(site),dFdy(site))))));
+          diffuseColor.rgb *= .86 + .32*smoothstep(.3,1.8,site.y) + .36*edge;
+        }
+      #endif
+      float shade = sin(p.x*3. + cos(p.y*2.4)) * sin(p.y*3.2 + cos(p.x*4.));
+      diffuseColor.rgb *= .94 + .14*shade + .13*fleck;
+      if (grass > 0.) diffuseColor.rgb=mix(vec3(.035,.14,.11), vec3(.38,.78,.39), grass);
+      else if (site.y < .006) {
+        #ifdef USE_INSTANCING
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.048,.29,.26), .46 + .17*shade);
+          diffuseColor.rgb *= .94 + .19*sin(p.x*12. + p.y*16. + fleck*7.);
+        #else
+          p.x += .01*sin(14.*p.y);
+          vec2 tile = vec2(2.5,2.)*p;
+          tile.x += .5*mod(floor(tile.y),2.);
+          vec2 edge = abs(fract(tile)-.5);
+          float seam = smoothstep(.45,.50,max(edge.x,edge.y));
+          diffuseColor.rgb *= .84 + .16*cos(dot(floor(tile),vec2(9.,17.))) - .37*seam;
+        #endif
+      }
+    `).replace('#include <fog_fragment>', `
+      #include <fog_fragment>
+      #ifdef USE_FOG
+        float haze = smoothstep(fogNear, fogFar, vFogDepth);
+        gl_FragColor.rgb += vec3(.115,.09,.15) * sin(haze*3.14159);
+      #endif
+    `);
+  }
+  matte.onBeforeCompile = landscape;
 
   function pack(items: Item[]): Part {
     const matrices = new Float32Array(items.length * 16), colors = new Float32Array(items.length * 3);
@@ -119,12 +179,42 @@ export function createWorldView(seed: number) {
     mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
   }
 
-  // The streamed land. The cones and the trunks have no bottom: the play camera looks down on them.
+  function meadow() {
+    const r = PATCH / 2, blades = [-r,0,-r, -r,0,r, r,0,-r, r,0,-r, -r,0,r, r,0,r];
+    for (let tuft = 0; tuft < 28; tuft++) {
+      const x = (tuft * .618 % 1 - .5) * PATCH, z = (tuft * .374 % 1 - .5) * PATCH;
+      for (let i = -1; i <= 1; i++) {
+        const h = .07 + .082 * ((tuft * 7 + i + 1) % 9) / 8;
+        blades.push(x + .026, 0, z, x - .025, 0, z, x + i * h * .8, h, z - h * .34);
+      }
+    }
+    const patch = new THREE.BufferGeometry();
+    patch.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
+    patch.computeVertexNormals();
+    return patch;
+  }
+  function canopy(pine: boolean) {
+    const n = pine ? 8 : 7;
+    const positions = [0, pine ? .16 : -.8, 0, 0, 1, 0], faces: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = i * 2 * Math.PI / n;
+      const outer = 1 + .14 * Math.sin(4 * a), inner = pine ? .45 : .86 + .12 * Math.cos(3 * a);
+      positions.push(outer * Math.sin(a), (pine ? .04 : -.32) + .13 * Math.sin(3 * a), outer * Math.cos(a),
+        inner * Math.sin(a + .39), (pine ? .32 : .41) + .08 * Math.cos(3 * a), inner * Math.cos(a + .39));
+      const b = 2 + 2 * i, c = 2 + 2 * ((i + 1) % n);
+      faces.push(0,c,b, b,c,b+1, b+1,c,c+1, b+1,c+1,1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(faces);
+    geo.computeVertexNormals();
+    return geo;
+  }
   const batches: Record<Shape, Batch> = {
-    ground: batch(new THREE.PlaneGeometry(PATCH, PATCH).rotateX(-Math.PI / 2), matte, WINDOW * PER_CHUNK.ground),
+    ground: batch(meadow(), matte, WINDOW * PER_CHUNK.ground),
     trunk: batch(new THREE.CylinderGeometry(0.06, 0.09, 1, 5, 1, true).translate(0, 0.5, 0), matte, WINDOW * PER_CHUNK.trunk),
-    cone: batch(new THREE.ConeGeometry(1, 1, 6, 1, true).translate(0, 0.5, 0), matte, WINDOW * PER_CHUNK.cone),
-    blob: batch(new THREE.IcosahedronGeometry(1, 0), matte, WINDOW * PER_CHUNK.blob),
+    cone: batch(canopy(true), matte, WINDOW * PER_CHUNK.cone),
+    blob: batch(canopy(false), matte, WINDOW * PER_CHUNK.blob),
     rock: batch(new THREE.DodecahedronGeometry(1, 0), matte, WINDOW * PER_CHUNK.rock),
     water: batch(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), water, WINDOW * PER_CHUNK.water),
   };
@@ -266,8 +356,26 @@ export function createWorldView(seed: number) {
     group.add(mesh);
     return mesh;
   };
-  fixed(unit, boxes);
-  fixed(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), roofs);
+  for (let i = 0; i < 8; i++) {
+    const x = 8 + (i % 2 ? 1 : -1) * .71, z = 10.8 + i * 1.77;
+    box(x, .33, z, .055, .66, .055, DARK);
+    box(x, .68, z, .27, .04, .27, WOOD);
+    pane(x, .83, z, .174, .27, .174, 1.2);
+    roof(x, .97, z, .32, .13, .32, '#963d37');
+    for (const side of [-1,1]) box(x + side * .097, .82, z - .091, .02, .3, .02, WOOD);
+  }
+  const cap = new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0);
+  const architecture = mergeGeometries([...boxes, ...roofs].map((item, i) => {
+    const geo = (i < boxes.length ? unit : cap).clone().scale(item.sx, item.sy, item.sz).translate(item.x, item.y, item.z);
+    const tint = new Float32Array(geo.attributes.position.count * 3);
+    color.set(item.color);
+    for (let j = 0; j < tint.length; j += 3) color.toArray(tint, j);
+    return geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+  }));
+  const masonry = keep(matte.clone());
+  masonry.vertexColors = true;
+  masonry.onBeforeCompile = landscape;
+  group.add(new THREE.Mesh(keep(architecture), masonry));
   fixed(unit, panes, lamp);
   // The middle of the disc is the first vertex: it holds the warmth of a lantern, and the rim holds none.
   const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), warmth = new Float32Array(disc.getAttribute('position').count * 3);
@@ -292,6 +400,7 @@ export function createWorldView(seed: number) {
 
     /** Follows the resident window around the character at (x, z): a chunk that left it is released at once, a new one is attached nearest first, at most limit per call. Returns how many still wait. */
     sync(chunks: ReadonlyMap<string, ChunkDescriptor>, x: number, z: number, limit = 1) {
+      focus.value.set(x, 1, -z);
       for (const key of attached) if (!chunks.has(key)) release(key);
       if (attached.size === chunks.size) return 0;
       const off = (chunk: ChunkDescriptor) => Math.hypot((chunk.cx + 0.5) * CHUNK - x, (chunk.cz + 0.5) * CHUNK - z);
@@ -304,6 +413,7 @@ export function createWorldView(seed: number) {
       const palette = PALETTE[light ? 'light' : 'dark'];
       matte.color.set(palette.tint);
       if (!light) matte.color.lerp(color.set(palette.sky[1]), NIGHT.dim);
+      masonry.color.copy(matte.color);
       water.color.set(palette.water);
       lamp.color.set(palette.bulb);
       fog.color.set(palette.sky[1]);
