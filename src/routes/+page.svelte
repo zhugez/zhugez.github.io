@@ -1,15 +1,35 @@
 <script lang="ts">
   import Profile from '../components/Profile.svelte';
   import '../styles/global.css';
+
+  const canonical = 'https://lyngocvu.tech/';
+  const title = 'Ly Ngoc Vu (ZhugeZ) · Studio 808';
+  const description = 'Explore ZhugeZ’s portfolio and step inside Studio 808, an interactive 3D room with a turntable, piano and harbor view.';
+  const image = `${canonical}media/studio-808-share.jpg`;
+  const imageAlt = 'Studio 808 by ZhugeZ: a 3D room with a wine-red sofa, cobalt workstation, vinyl records and a harbor sunset.';
 </script>
 
 <svelte:head>
-  <title>Ly Ngoc Vu · zhugez</title>
-  <link rel="canonical" href="https://lyngocvu.tech/" />
-  <meta property="og:url" content="https://lyngocvu.tech/" />
-  <meta property="og:title" content="Ly Ngoc Vu · zhugez" />
+  <title>{title}</title>
+  <link rel="canonical" href={canonical} />
+  <meta name="description" content={description} />
+
   <meta property="og:type" content="website" />
-  <meta name="description" content="Designer, developer and music lover. Explore ZhugeZ's artworks and interactive 3D studio." />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:site_name" content="ZhugeZ" />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:image" content={image} />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content={imageAlt} />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={title} />
+  <meta name="twitter:description" content={description} />
+  <meta name="twitter:image" content={image} />
+  <meta name="twitter:image:alt" content={imageAlt} />
 </svelte:head>
 
 <Profile />
