@@ -130,7 +130,8 @@
                     <p>Data Saver is on.</p>
                     <button type="button" class="studio-load" onclick={() => runtime.openStudio('explore')}>Load 3D studio</button>
                   {:else}
-                    <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : state.mounted ? 'The 3D studio loads as you get close.' : 'The interactive studio needs JavaScript.'}</p>
+                    <p role="status">{state.studioStatus === 'error' ? 'The 3D studio is unavailable.' : state.studioStatus === 'loading' ? 'Loading the 3D studio…' : 'The 3D studio loads as you get close.'}</p>
+                    <noscript><p>The interactive studio needs JavaScript.</p></noscript>
                     {#if state.studioStatus === 'error'}
                       <a href="#sec-works">Browse artworks instead <span aria-hidden="true">↓</span></a>
                     {/if}

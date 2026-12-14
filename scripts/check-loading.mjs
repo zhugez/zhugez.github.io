@@ -153,7 +153,8 @@ try {
   await open('pass', url + '?noscript');
   assert.equal(await evaluate(`document.scripts.length`), 0);
   assert.equal(await evaluate(shown), true, 'SSR content is immediately visible without JavaScript');
-  assert.match(await evaluate(`document.querySelector('.studio-placeholder [role=status]').textContent`), /needs JavaScript/);
+  assert.doesNotMatch(await evaluate(`document.querySelector('.studio-placeholder [role=status]').textContent`), /needs JavaScript/);
+  assert.match(await evaluate(`document.querySelector('.studio-placeholder noscript').textContent`), /needs JavaScript/);
   assert.ok(!requested('/models/studio-room.glb'));
 
   console.log('PASS: SSR-first standalone portfolio, intentional greeting, delayed and failed 3D preview, pending RPG/Walk entry, reduced-motion mobile, Data Saver opt-in, and no-script navigation.');
