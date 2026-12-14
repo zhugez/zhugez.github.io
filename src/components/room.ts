@@ -568,15 +568,12 @@ function mountRoomScene(host: HTMLElement, opts: Opts, restart: () => void, lowQ
       house.home.visible = exploring && !nav.away && !activity;
       if (house.home.visible) house.show(overview, nav.upstairs, eye);
     }
-    const ceiling = model?.getObjectByName('studio_ceiling');
-    if (ceiling) ceiling.visible = view() === interior && eye.y < 2.65;
-    const left = model?.getObjectByName('wall_left');
-    const right = model?.getObjectByName('wall_right');
+    if (!loft) return;
+    loft.roof.visible = view() === interior && eye.y < 2.65;
     // A wall between the camera and the character outside the room steps aside.
-    const back = model?.getObjectByName('wall_back');
-    if (left) left.visible = !!overview || eye.x >= ROOM.x0 && !(exploring && nav.x < ROOM.x0);
-    if (right) right.visible = !!overview || eye.x <= ROOM.x1 && !(exploring && nav.x > ROOM.x1);
-    if (back) back.visible = !!overview || !(exploring && nav.z < ROOM.z0);
+    loft.left.visible = !!overview || eye.x >= ROOM.x0 && !(exploring && nav.x < ROOM.x0);
+    loft.right.visible = !!overview || eye.x <= ROOM.x1 && !(exploring && nav.x > ROOM.x1);
+    loft.back.visible = !!overview || !(exploring && nav.z < ROOM.z0);
   }
 
   function resize() {

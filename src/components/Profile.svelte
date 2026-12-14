@@ -3,12 +3,21 @@
   import Rise from './Rise.svelte';
   import PlaybackIcon from './PlaybackIcon.svelte';
   import Modal from './Modal.svelte';
-  import { ProfileRuntime, createProfileState, STUDIO_STOPS, STEPS, type ProfileProps } from './profile-runtime';
+  import { ProfileRuntime, createProfileState, GEAR, STUDIO_STOPS, STEPS, type ProfileProps } from './profile-runtime';
   let props: ProfileProps = $props();
   const state = $state(createProfileState());
   const runtime = new ProfileRuntime(state, () => props);
-  const v = $derived(runtime.view());
-  const style = (value: string | Record<string, string | number>) => typeof value === 'string' ? value : Object.entries(value).map(([key, value]) => key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()) + ':' + value).join(';');
+  const works = $derived(state.mounted ? window.ARISE_WORKS || [] : []);
+  const modalSrc = $derived(state.modalIndex == null ? '' : works[state.modalIndex]);
+  const musicOpen = $derived(state.musicOpen && !state.panelOpen);
+  const cur = $derived(state.vinyl?.cur ?? 0);
+  const dur = $derived(state.vinyl?.dur ?? 0);
+  const curLabel = $derived(runtime.fmt(cur));
+  const durLabel = $derived(runtime.fmt(dur));
+  const live = $derived(!!state.vinyl?.playing);
+  const playerAction = $derived(live ? 'Pause' : 'Play');
+  const themeButton = (selected: boolean) => "font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600;cursor:pointer;border-radius:10px;padding:8px 0;flex:1;transition:.15s;" +
+    (selected ? 'border:1px solid var(--accent);background:var(--accent-soft);color:var(--t1)' : 'border:1px solid var(--bd);background:transparent;color:var(--t2)');
   $effect(() => runtime._applyTheme(runtime._page));
   onMount(() => { runtime.mount(); return () => runtime.dispose(); });
 </script>
@@ -18,7 +27,7 @@
         <p class="copy-status" role="status">{state.copyStatus}</p>
 
         <audio {@attach (element) => { untrack(() => runtime.sfxRef(element)); }} src="media/konichiwa.mp3" preload="auto"></audio>
-        {#if v.boot < 2}<div class={'boot' + (v.boot ? ' out' : '')}><div class="boot-ui">
+        {#if state.boot < 2}<div class={'boot' + (state.boot ? ' out' : '')}><div class="boot-ui">
             <progress max="100" value="0" aria-label="Loading the page and the studio"></progress>
             <div class="boot-bar" aria-hidden="true"><span class="boot-fill"></span><span class="boot-tip"><span class="wob">✦</span></span></div>
             <p class="boot-row"><span class="boot-step" role="status">Starting up</span><span class="boot-pct" aria-hidden="true">0%</span></p>
@@ -44,14 +53,14 @@
           </nav>
           <div class="hero-main">
           <div class="hero-copy">
-          <h1 class={'hero-word' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '')}>Zhuge<span class="word-z">Z</span></h1>
+          <h1 class={'hero-word' + (state.boot === 0 ? ' intro' : '') + (state.boot < 2 ? ' greet' : '')}>Zhuge<span class="word-z">Z</span></h1>
           <p class="hero-role">Designer, developer<br /><em>&amp; music lover.</em></p>
           <p class="hero-note">Turning ideas into things<br />you can see, hear and use.</p>
           <div class="hero-actions"><a class="hero-primary" href="#sec-music">Explore the studio <span aria-hidden="true">↓</span></a><a class="hero-secondary" href="#sec-about">Meet the maker <span aria-hidden="true">↓</span></a></div>
           <div class="hero-id">
             <div class="hero-who">
                   <div style="position:relative;flex:none;">
-                    <div style={style(v.ringStyle)}>
+                    <div style="width:64px;height:64px;border-radius:50%;padding:3px;background:conic-gradient(from 0deg,var(--accent),var(--accent2),var(--accent));box-shadow:0 6px 20px rgba(0,0,0,.4),0 0 22px hsla({state.hue},80%,65%,.45);animation:pf-spin 7s linear infinite">
                       <div style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--card);border:3px solid var(--card);animation:pf-spinr 7s linear infinite;">
                         <img src="media/avatar.webp" alt="avatar" style="width:100%;height:100%;object-fit:cover;display:block;" />
                       </div>
@@ -60,10 +69,10 @@
                   </div>
                 <div>
                   <div style="display:flex;align-items:center;gap:8px;">
-                    <span style={style(v.nameStyle)}>{v.artistName}</span>
+                    <span style="font-family:'Zen Kaku Gothic New',sans-serif;font-weight:900;font-size:1.375rem;line-height:1;color:var(--t1)">{props.artistName ?? 'Ly Ngoc Vu'}</span>
                   <span style="font-size:0.8125rem;color:var(--accent);display:inline-block;animation:pf-twinkle 2.6s ease-in-out infinite;">✦</span>
                   </div>
-                <button type="button" class="handle-copy" style="display:block;padding:0;border:0;background:none;font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--t2);margin-top:6px;cursor:pointer;" onclick={runtime.onCopy} title="Copy handle">{v.handle} · <span style="color:var(--t4);">#0001</span></button>
+                <button type="button" class="handle-copy" style="display:block;padding:0;border:0;background:none;font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--t2);margin-top:6px;cursor:pointer;" onclick={runtime.onCopy} title="Copy handle">{props.handle ?? '@zhugez'} · <span style="color:var(--t4);">#0001</span></button>
                 </div>
             </div>
                 <div class="hero-badges" style="flex-wrap:wrap;gap:6px;">
@@ -74,8 +83,8 @@
                 </div>
                 <div class="glass" style="display:inline-flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:7px 11px;">
                   <span style="font-size:0.75rem;">🎨</span>
-                  <span style="font-size:0.75rem;color:var(--t2);">{v.statusText}</span>
-                  <span style={style(v.cursorStyle)}></span>
+                  <span style="font-size:0.75rem;color:var(--t2);">{state.typed}</span>
+                  <span style="display:inline-block;width:7px;height:13px;background:var(--accent);border-radius:1px;animation:pf-blink 1.1s steps(1) infinite"></span>
                 </div>
                 <div class="hero-joined" style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t3);">Joined since 2024</div>
           </div>
@@ -98,10 +107,10 @@
           </section>
           </div>
 
-          <button type="button" aria-label="Greet Encore" class={'mascot' + (v.boot === 0 ? ' intro' : '') + (v.boot < 2 ? ' greet' : '') + (v.live ? ' dance' : '')} onclick={runtime.onMascot}>
+          <button type="button" aria-label="Greet Encore" class={'mascot' + (state.boot === 0 ? ' intro' : '') + (state.boot < 2 ? ' greet' : '') + (live ? ' dance' : '')} onclick={runtime.onMascot}>
             <span class="mascot-bob">
-              <span class={'mascot-pop' + (v.poke ? (v.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
-              <span class="say">{v.say}</span>
+              <span class={'mascot-pop' + (state.poke ? (state.poke % 2 ? ' pa' : ' pb') : '')}><span class="mascot-3d" {@attach (element) => { untrack(() => runtime.mascotRef(element)); }}></span><img src="media/mascot-3d.webp" alt="mascot" /></span>
+              <span class="say">{state.boot < 2 ? 'konichiwa~ ✦' : state.say}</span>
             </span>
           </button>
         </header>
@@ -114,10 +123,10 @@
               <span class="works-hint"><span class="spotlight-hint">Move your light. Find the colour.</span><span class="enlarge-hint">Select an artwork to enlarge.</span></span>
             </div>
             <div class="works-row">
-              {#each v.works as w, i}<button type="button" class="work-cell" onclick={w.open} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={'Enlarge artwork ' + w.n}>
-                  <img class="work-base" src={w.src} alt="" />
-                  <img class="work-color" src={w.src} alt="" aria-hidden="true" />
-                  <span class="work-idx" aria-hidden="true">{w.n}</span>
+              {#each works as src, i}{@const number = String(i + 1).padStart(2, '0')}<button type="button" class="work-cell" onclick={() => state.modalIndex = i} onpointerenter={runtime.onWorkPointer} onpointermove={runtime.onWorkPointer} onpointerleave={runtime.onWorkLeave} onpointercancel={runtime.onWorkLeave} aria-label={'Enlarge artwork ' + number}>
+                  <img class="work-base" src={src} alt="" />
+                  <img class="work-color" src={src} alt="" aria-hidden="true" />
+                  <span class="work-idx" aria-hidden="true">{number}</span>
                 </button>{/each}
             </div>
 
@@ -151,7 +160,7 @@
                 <span style="display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:#ffd79a;background:rgba(255,207,107,.1);border:1px solid rgba(255,207,107,.24);padding:4px 11px;border-radius:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></svg>Cyber</span>
               </div>
               <div style="font-family:'JetBrains Mono',monospace;font-size:0.8125rem;color:var(--accent2);margin-bottom:8px;">&gt; currently shipping side projects...</div>
-              <p style="margin:0;font-size:0.875rem;line-height:1.7;color:var(--t2);">{v.aboutText}</p>
+              <p style="margin:0;font-size:0.875rem;line-height:1.7;color:var(--t2);">{props.aboutText ?? 'Designer, developer & music lover — building web apps, AI tools and audio, with a soft spot for cybersec. Turning ideas into things you can see, hear and use.'}</p>
               <p style="margin:10px 0 0;font-size:0.875rem;line-height:1.7;color:var(--t2);">dm me if you want to talk about <span style="color:var(--accent);font-weight:600;">design, music, code or AI</span> :)</p>
             </div>
 
@@ -264,60 +273,60 @@
           <span style="display:flex;align-items:center;gap:3px;"><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">⌘</kbd><kbd style="font-family:inherit;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;font-size:0.6875rem;color:var(--t3);">K</kbd></span>
         </button>
 
-        <aside class={'music-badge' + (v.live ? ' is-playing' : '')} style={style('--track-progress:' + v.frac * 100 + '%')} aria-label="Music controls" hidden={!v.vinyl || v.boot < 2 || !!v.modalSrc || v.gearOpen || v.paletteOpen}>
-          <button type="button" class="music-record" onclick={runtime.toggleMusicBadge} aria-expanded={v.musicOpen} aria-controls="music-options" aria-label="Vinyl player" title={v.musicOpen ? 'Hide player' : 'Show player'}>
+        <aside class={'music-badge' + (live ? ' is-playing' : '')} style="--track-progress:{dur ? Math.min(1, cur / dur) * 100 : 0}%" aria-label="Music controls" hidden={!state.vinyl || state.boot < 2 || !!modalSrc || state.gearOpen || state.paletteOpen}>
+          <button type="button" class="music-record" onclick={runtime.toggleMusicBadge} aria-expanded={musicOpen} aria-controls="music-options" aria-label="Vinyl player" title={musicOpen ? 'Hide player' : 'Show player'}>
             <span class="music-disc" aria-hidden="true"></span>
           </button>
-          <div class="music-options" id="music-options" hidden={!v.musicOpen}>
+          <div class="music-options" id="music-options" hidden={!musicOpen}>
             <div class="music-track">
-              <strong>{v.title}</strong>
-              <span class="music-where">{v.vinyl?.where}</span>
-              <span class="music-status">{v.vinyl?.status}</span>
+              <strong>{state.vinyl?.title ?? ''}</strong>
+              <span class="music-where">{state.vinyl?.where}</span>
+              <span class="music-status">{state.vinyl?.status}</span>
             </div>
             <div class="music-scrub">
-              <span class="vinyl-time">{v.curLabel}</span>
-              <input type="range" class="music-seek vinyl-range" aria-label="Seek" aria-valuetext={v.curLabel + ' of ' + v.durLabel} min={0} max={v.dur || 1} step="0.1" value={v.cur} disabled={!v.dur} oninput={runtime.onSeek} />
-              <span class="vinyl-time">{v.durLabel}</span>
+              <span class="vinyl-time">{curLabel}</span>
+              <input type="range" class="music-seek vinyl-range" aria-label="Seek" aria-valuetext={curLabel + ' of ' + durLabel} min={0} max={dur || 1} step="0.1" value={cur} disabled={!dur} oninput={runtime.onSeek} />
+              <span class="vinyl-time">{durLabel}</span>
             </div>
             <div class="music-transport">
               <button type="button" class="vinyl-btn" onclick={runtime.onPrev} aria-label="Previous track" title="Previous track"><PlaybackIcon name="prev" /></button>
-              <button type="button" class="vinyl-btn vinyl-play music-play" onclick={runtime.onPlayer} aria-label={v.playerAction} title={v.playerAction}><PlaybackIcon name={v.live ? 'pause' : 'play'} /></button>
+              <button type="button" class="vinyl-btn vinyl-play music-play" onclick={runtime.onPlayer} aria-label={playerAction} title={playerAction}><PlaybackIcon name={live ? 'pause' : 'play'} /></button>
               <button type="button" class="vinyl-btn" onclick={runtime.onNext} aria-label="Next track" title="Next track"><PlaybackIcon name="next" /></button>
               <button type="button" class="vinyl-btn music-flip" onclick={runtime.onFlip} aria-label="Flip the record" title="Flip the record"><PlaybackIcon name="flip" /></button>
-              <button type="button" class="vinyl-btn music-mute" onclick={runtime.onMute} aria-label="Mute" title="Mute" aria-pressed={!!v.vinyl?.muted}><PlaybackIcon name={v.vinyl?.muted ? 'muted' : 'volume'} /></button>
+              <button type="button" class="vinyl-btn music-mute" onclick={runtime.onMute} aria-label="Mute" title="Mute" aria-pressed={!!state.vinyl?.muted}><PlaybackIcon name={state.vinyl?.muted ? 'muted' : 'volume'} /></button>
             </div>
             <button type="button" class="music-studio" onclick={runtime.goToTurntable}>Open the studio</button>
           </div>
         </aside>
 
         <div class="theme-dock" style="position:fixed;right:18px;bottom:18px;z-index:55;display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
-          {#if v.panelOpen}<div id="theme-panel" class="glass-strong" role="group" aria-label="Theme and accent" style="border:1px solid var(--bd);border-radius:16px;padding:14px;box-shadow:0 16px 40px rgba(0,0,0,.4);width:206px;">
+          {#if state.panelOpen}<div id="theme-panel" class="glass-strong" role="group" aria-label="Theme and accent" style="border:1px solid var(--bd);border-radius:16px;padding:14px;box-shadow:0 16px 40px rgba(0,0,0,.4);width:206px;">
               <div style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;letter-spacing:.12em;color:var(--t3);text-transform:uppercase;margin-bottom:9px;">theme</div>
               <div style="display:flex;gap:8px;margin-bottom:15px;">
-                <button type="button" onclick={runtime.setDark} aria-pressed={state.theme === 'dark'} style={style(v.darkBtnStyle)}>☾ Dark</button>
-                <button type="button" onclick={runtime.setLight} aria-pressed={state.theme === 'light'} style={style(v.lightBtnStyle)}>☀ Light</button>
+                <button type="button" onclick={runtime.setDark} aria-pressed={state.theme === 'dark'} style={themeButton(state.theme === 'dark')}>☾ Dark</button>
+                <button type="button" onclick={runtime.setLight} aria-pressed={state.theme === 'light'} style={themeButton(state.theme === 'light')}>☀ Light</button>
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;"><span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;letter-spacing:.12em;color:var(--t3);text-transform:uppercase;">accent</span><span style="display:flex;align-items:center;gap:6px;"><span style="width:15px;height:15px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);"></span><span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t2);">{v.hueLabel}</span></span></div>
-              <input class="accent-hue" type="range" min="0" max="360" value={v.hue} oninput={runtime.onHue} aria-label="Accent hue" aria-valuetext={v.hueLabel} />
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;"><span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;letter-spacing:.12em;color:var(--t3);text-transform:uppercase;">accent</span><span style="display:flex;align-items:center;gap:6px;"><span style="width:15px;height:15px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);"></span><span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t2);">{state.hue + '°'}</span></span></div>
+              <input class="accent-hue" type="range" min="0" max="360" value={state.hue} oninput={runtime.onHue} aria-label="Accent hue" aria-valuetext={state.hue + '°'} />
             </div>{/if}
-          <button type="button" class="mag glass-strong" onclick={runtime.togglePanel} aria-label="Theme settings" aria-controls="theme-panel" aria-expanded={v.panelOpen} style="width:50px;height:50px;border-radius:50%;border:1px solid var(--bd);cursor:pointer;color:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .15s;" data-style-hover="transform:scale(1.08) rotate(8deg);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></button>
+          <button type="button" class="mag glass-strong" onclick={runtime.togglePanel} aria-label="Theme settings" aria-controls="theme-panel" aria-expanded={state.panelOpen} style="width:50px;height:50px;border-radius:50%;border:1px solid var(--bd);cursor:pointer;color:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .15s;" data-style-hover="transform:scale(1.08) rotate(8deg);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></button>
         </div>
 
-        {#if v.modalSrc}<Modal close={() => runtime.closeModal()} label="Work detail" style="position:fixed;inset:0;z-index:60;background:rgba(5,9,8,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:64px clamp(16px,3vw,40px) 24px;cursor:zoom-out;overscroll-behavior:contain;">
-            <img src={v.modalSrc} alt="artwork" style="display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 20px 40px rgba(0,0,0,.65));" />
+        {#if modalSrc}<Modal close={() => runtime.closeModal()} label="Work detail" style="position:fixed;inset:0;z-index:60;background:rgba(5,9,8,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:64px clamp(16px,3vw,40px) 24px;cursor:zoom-out;overscroll-behavior:contain;">
+            <img src={modalSrc} alt="artwork" style="display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 20px 40px rgba(0,0,0,.65));" />
             <button type="button" onclick={runtime.closeModal} aria-label="Close artwork" style="position:absolute;top:12px;right:16px;width:44px;height:44px;display:grid;place-items:center;border:1px solid #ffffff50;border-radius:50%;background:#0e1426;color:#fff;cursor:pointer;">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
             </button>
           </Modal>{/if}
 
-        {#if v.gearOpen}<Modal close={() => runtime.closeGear()} label="Gear and setup" style="position:fixed;inset:0;z-index:62;background:rgba(5,9,8,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:24px;">
+        {#if state.gearOpen}<Modal close={() => runtime.closeGear()} label="Gear and setup" style="position:fixed;inset:0;z-index:62;background:rgba(5,9,8,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:24px;">
             <div class="glass-strong" style="width:100%;max-width:min(94vw,920px);max-height:90vh;border:1px solid var(--bd);border-radius:16px;box-shadow:0 30px 90px rgba(0,0,0,.65),0 0 60px var(--accent-soft,color-mix(in srgb,var(--accent) 30%,transparent));">
               <div class="glass-strong" style="position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid var(--bd);z-index:1;">
                 <div style="display:flex;align-items:center;gap:8px;"><span style="width:4px;height:14px;border-radius:2px;background:linear-gradient(var(--accent),var(--accent2));"></span><span style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;letter-spacing:.14em;color:var(--t2);text-transform:uppercase;">gear & setup</span></div>
                 <button type="button" {@attach (element) => { untrack(() => runtime.gearCloseRef(element)); }} onclick={runtime.closeGear} aria-label="Close" style="width:44px;height:44px;border-radius:10px;border:1px solid var(--bd);background:var(--glass-chip);color:var(--t2);cursor:pointer;font-size:0.9375rem;line-height:1;display:flex;align-items:center;justify-content:center;">✕</button>
               </div>
               <div class="gear-grid" style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,1fr);grid-auto-columns:192px;gap:12px;overflow-x:auto;overflow-y:hidden;padding:16px 18px 20px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;">
-                {#each v.gear as g, i}<div style="scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:12px;padding:13px 14px;">
+                {#each GEAR as g, i}<div style="scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;background:var(--glass-chip);border:1px solid var(--bd2);border-radius:12px;padding:13px 14px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                       <div style="flex:none;width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,transparent);display:flex;align-items:center;justify-content:center;font-size:1.25rem;">{g.ic}</div>
                       {#if g.url}<a href={g.url} target="_blank" rel="noopener" onclick={runtime.stop} style="color:var(--accent2);text-decoration:none;font-size:0.8125rem;">↗</a>{/if}
@@ -332,7 +341,7 @@
             </div>
           </Modal>{/if}
 
-        {#if v.paletteOpen}<Modal close={() => runtime.closePalette()} label="Command palette" style="position:fixed;inset:0;z-index:80;background:rgba(5,9,8,.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:flex-start;justify-content:center;padding:14vh 20px 20px;">
+        {#if state.paletteOpen}<Modal close={() => runtime.closePalette()} label="Command palette" style="position:fixed;inset:0;z-index:80;background:rgba(5,9,8,.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:flex-start;justify-content:center;padding:14vh 20px 20px;">
             <div class="glass-strong" style="width:100%;max-width:560px;border:1px solid var(--bd);border-radius:16px;box-shadow:0 30px 90px rgba(0,0,0,.65),0 0 60px var(--accent-soft,color-mix(in srgb,var(--accent) 30%,transparent));overflow:hidden;">
               <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--bd);">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
@@ -340,12 +349,12 @@
                 <span style="font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);border:1px solid var(--bd);border-radius:6px;padding:2px 6px;">esc</span>
               </div>
               <div style="max-height:46vh;overflow:auto;padding:8px;">
-                {#each v.paletteList as cmd, i}<button type="button" class="cmd-row" onclick={cmd.run} style={style(cmd.rowStyle) + ";width:100%;background:transparent;text-align:left;font:inherit;"}>
+                {#each runtime._filtered() as cmd, i}<button type="button" class="cmd-row" onclick={(event) => { event.stopPropagation(); cmd.run(); }} style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;cursor:pointer;border:1px solid {i === state.paletteIdx ? 'var(--accent)' : 'transparent'};width:100%;background:transparent;text-align:left;font:inherit;">
                     <span style="flex:none;width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:0.875rem;background:var(--accent-soft,color-mix(in srgb,var(--accent) 16%,transparent));color:var(--accent2);">{cmd.icon}</span>
                     <span style="flex:1;min-width:0;font-size:0.875rem;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{cmd.label}</span>
                     <span style="flex:none;font-family:'JetBrains Mono',monospace;font-size:0.6875rem;color:var(--t4);">{cmd.hint}</span>
-                  </button>{/each}
-                {#if v.paletteEmpty}<div style="padding:18px 12px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--t4);">no matches</div>{/if}
+                  </button>{:else}
+                <div style="padding:18px 12px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--t4);">no matches</div>{/each}
               </div>
               <div style="display:flex;align-items:center;gap:14px;padding:9px 14px;border-top:1px solid var(--bd);font-family:'JetBrains Mono',monospace;font-size:0.625rem;color:var(--t4);">
                 <span>↑↓ navigate</span><span>↵ select</span><span>esc close</span>

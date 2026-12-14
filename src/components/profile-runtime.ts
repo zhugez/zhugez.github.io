@@ -11,7 +11,7 @@ const LOAD_PARTS = Object.keys(LOAD) as LoadPart[];
 // From this time on the loading screen offers a way in, in ms from navigation start.
 const ENTER_MS = 8000;
 
-const GEAR = [
+export const GEAR = [
   { ic: '🖱️', name: 'ATK Blazing Sky X1 Ultimate', desc: 'Wireless mouse · PAW3950 8K', variation: 'X1 Ultimate · White', img: '', url: 'https://shopee.vn/-S%E1%BA%B4N-GIAO-Chu%E1%BB%99t-kh%C3%B4ng-d%C3%A2y-ATK-Blazing-Sky-X1-Ultra-X1-Promax-X1-Pro-X1-SE-PAW3950-8K-(T%E1%BA%B7ng-k%C3%A8m-dongle-8K)-i.113486214.27651954149' },
   { ic: '⌨️', name: 'ATK ACE68 Air', desc: 'Mechanical keyboard', variation: 'White', img: '', url: '' },
   { ic: '🎧', name: 'EPZ TP35 PRO', desc: 'Portable DAC/AMP · CS43198 ×2 · mic support', variation: 'Silver', img: '', url: '' },
@@ -536,51 +536,4 @@ export class ProfileRuntime {
   onNext = () => this._deck()?.skip(1);
   onFlip = () => this._deck()?.flip();
   onMute = () => this._deck()?.mute();
-
-  view() {
-
-    const vinyl = this.state.vinyl;
-    const cur = vinyl?.cur ?? 0, dur = vinyl?.dur ?? 0;
-    const frac = dur ? Math.min(1, cur / dur) : 0;
-    const hue = this.state.hue, boot = this.state.boot;
-    const h2 = (hue + 28) % 360;
-    const acc = {
-      c: 'var(--accent)', c2: 'var(--accent2)',
-      soft: 'hsla(' + hue + ',72%,68%,.18)', glow: 'hsla(' + hue + ',80%,65%,.45)'
-    };
-    const pal = { p: acc.c, ring: 'conic-gradient(from 0deg,' + acc.c + ',' + acc.c2 + ',' + acc.c + ')' };
-    const rawWorks = (this.state.mounted && window.ARISE_WORKS) || [];
-    const works = rawWorks.map((src: string, i: number) => ({ src, n: String(i + 1).padStart(2, '0'), open: () => this.setState({ modalIndex: i }) }));
-    const modalSrc = (this.state.modalIndex != null && rawWorks[this.state.modalIndex]) || '';
-    const gear = GEAR;
-    const artistName = this.props.artistName ?? 'Ly Ngoc Vu';
-    const handle = this.props.handle ?? '@zhugez';
-    const statusText = this.state.typed;
-    const aboutText = this.props.aboutText ?? 'Designer, developer & music lover — building web apps, AI tools and audio, with a soft spot for cybersec. Turning ideas into things you can see, hear and use.';
-    const ringStyle = { width: '64px', height: '64px', borderRadius: '50%', padding: '3px', background: pal.ring, boxShadow: '0 6px 20px rgba(0,0,0,.4),0 0 22px ' + acc.glow, animation: 'pf-spin 7s linear infinite' };
-    const nameStyle = { fontFamily: "'Zen Kaku Gothic New',sans-serif", fontWeight: 900, fontSize: '1.375rem', lineHeight: 1, color: 'var(--t1)' };
-    const say = boot < 2 ? 'konichiwa~ ✦' : this.state.say, poke = this.state.poke;
-    const cursorStyle = { display: 'inline-block', width: '7px', height: '13px', background: pal.p, borderRadius: '1px', animation: 'pf-blink 1.1s steps(1) infinite' };
-    const hueLabel = hue + '°';
-    const musicOpen = this.state.musicOpen && !this.state.panelOpen;
-    const curLabel = this.fmt(cur), durLabel = this.fmt(dur);
-    const live = !!vinyl?.playing;
-    const title = vinyl?.title ?? '';
-    const playerAction = live ? 'Pause' : 'Play';
-    const panelOpen = this.state.panelOpen, gearOpen = this.state.gearOpen, paletteOpen = this.state.paletteOpen;
-    const btnFlex = { fontFamily: "'JetBrains Mono',monospace", fontSize: '12px', fontWeight: 600, cursor: 'pointer', borderRadius: '10px', padding: '8px 0', flex: 1, transition: '.15s' };
-    const darkBtnStyle = Object.assign({}, btnFlex, this.state.theme === 'dark' ? { border: '1px solid ' + acc.c, background: acc.soft, color: 'var(--t1)' } : { border: '1px solid var(--bd)', background: 'transparent', color: 'var(--t2)' });
-    const lightBtnStyle = Object.assign({}, btnFlex, this.state.theme === 'light' ? { border: '1px solid ' + acc.c, background: acc.soft, color: 'var(--t1)' } : { border: '1px solid var(--bd)', background: 'transparent', color: 'var(--t2)' });
-    const pIdx = this.state.paletteIdx || 0;
-    const baseRow = 'display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;cursor:pointer;border:1px solid transparent;';
-    const onRow = baseRow + 'background:var(--accent-soft,color-mix(in srgb,var(--accent) 16%,transparent));border-color:var(--accent);';
-    const paletteList = this._filtered().map((c, i) => ({
-      label: c.label, hint: c.hint, icon: c.icon,
-      rowStyle: i === pIdx ? onRow : baseRow,
-      run: (ev: any) => { if (ev && ev.stopPropagation) ev.stopPropagation(); if (c.run) c.run(); }
-    }));
-    const paletteEmpty = this.state.paletteOpen && this._filtered().length === 0;
-
-    return { vinyl, cur, dur, frac, hue, boot, h2, acc, pal, rawWorks, works, modalSrc, gear, artistName, handle, statusText, aboutText, ringStyle, nameStyle, say, poke, cursorStyle, hueLabel, musicOpen, curLabel, durLabel, live, title, playerAction, panelOpen, gearOpen, paletteOpen, btnFlex, darkBtnStyle, lightBtnStyle, pIdx, baseRow, onRow, paletteList, paletteEmpty };
-  }
 }

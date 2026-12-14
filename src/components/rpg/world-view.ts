@@ -292,7 +292,8 @@ export function createWorldView(seed: number) {
 
     /** Follows the resident window around the character at (x, z): a chunk that left it is released at once, a new one is attached nearest first, at most limit per call. Returns how many still wait. */
     sync(chunks: ReadonlyMap<string, ChunkDescriptor>, x: number, z: number, limit = 1) {
-      for (const key of [...attached]) if (!chunks.has(key)) release(key);
+      for (const key of attached) if (!chunks.has(key)) release(key);
+      if (attached.size === chunks.size) return 0;
       const off = (chunk: ChunkDescriptor) => Math.hypot((chunk.cx + 0.5) * CHUNK - x, (chunk.cz + 0.5) * CHUNK - z);
       const waiting = [...chunks.values()].filter((chunk) => !attached.has(chunkKey(chunk.cx, chunk.cz))).sort((a, b) => off(a) - off(b));
       waiting.slice(0, limit).forEach(attach);
