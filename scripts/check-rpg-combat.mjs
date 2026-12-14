@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { step } from '../src/components/collide.ts';
 import { DUMMY } from '../src/components/rpg/world.ts';
-import { ARTS, KITS, SLOTS, arts, createCombat, tick, TICK, GUARD_WINDOW, GUARD_COOLDOWN } from '../src/components/rpg/combat.ts';
+import { ARTS, KITS, SLOTS, arts, createCombat, tick, TICK, comboLinks, GUARD_WINDOW, GUARD_COOLDOWN } from '../src/components/rpg/combat.ts';
 
 const origin = { x: 0, z: 0 };
 const bug = (id, x = 0, z = 0.7, hp = 2) => ({ id, x, z, hp });
@@ -51,6 +51,50 @@ function run(state, ticks, env = world, input = () => ({})) {
   return { state, frames, events: frames.flatMap((frame) => frame.events) };
 }
 
+// Bloody Roar-inspired routes: mixed buttons, hit-confirm, a short input
+// buffer and genuine recovery cancels, all on the same fixed clock.
+{
+  const target = createCombat(origin, [bug('target', 0, .7, 30)]);
+  const jab = tick(target, { attack: true }, peaceful).state;
+  assert.deepEqual(comboLinks(jab.player), [], 'no cancel before the last basic active tick');
+  const early = tick(jab, { art: 'gale' }, peaceful).state;
+  assert.equal(early.player.queuedArt?.art, 'gale');
+  const gale = run(early, 2, peaceful).state;
+  assert.equal(gale.player.cast?.art, 'gale');
+  assert.equal(gale.player.cast?.age, 0);
+  assert.equal(gale.player.comboHits, 1);
+  assert.equal(gale.player.attackCooldown, 0, 'accepted link cancels the old recovery');
+  assert.equal(gale.player.cooldown.gale, SLOTS.gale.cooldown);
+  const galeHit = run(gale, 7, peaceful).state;
+  assert.equal(galeHit.player.comboHits, 2);
+  assert.deepEqual(comboLinks(galeHit.player), []);
+  const spiral = run(tick(galeHit, { art: 'spiral' }, peaceful).state, 1, peaceful).state;
+  assert.equal(spiral.player.cast?.art, 'spiral');
+  const spun = run(spiral, 20, peaceful).state;
+  assert.equal(spun.player.comboHits, 5, 'all three Spiral contacts happen before an R cancel');
+  assert.deepEqual(comboLinks(spun.player), ['nova']);
+  const finish = tick(spun, { art: 'nova' }, peaceful).state;
+  assert.equal(finish.player.cast?.linked, true);
+  const impact = run(finish, 20, peaceful);
+  assert.equal(eventsOf(impact.events, 'hit')[0]?.damage, 6);
+  assert.equal(impact.state.player.comboHits, 6);
+  assert.equal(impact.state.player.cooldown.nova, SLOTS.nova.cooldown - 20);
+
+  const double = run(jab, 12, peaceful, i => ({ attack: i === 12 })).state;
+  const confirm = run(double, 3, peaceful).state;
+  assert.deepEqual(comboLinks(confirm.player), ['gale', 'bloom']);
+  const bloom = tick(confirm, { art: 'bloom' }, peaceful).state;
+  assert.equal(bloom.player.cast?.art, 'bloom');
+  assert.deepEqual(comboLinks(run(bloom, 15, peaceful).state.player), ['spiral', 'nova']);
+
+  const miss = tick(createCombat(origin), { attack: true }, peaceful).state;
+  assert.equal(run(miss, 10, peaceful, i => ({ art: i === 1 ? 'gale' : undefined })).state.player.cast, undefined);
+  assert.equal(tick(galeHit, { art: 'nova' }, peaceful).state.player.cast.art, 'gale', 'unlisted transitions cannot cancel');
+  assert.equal(run(gale, 10, peaceful, i => ({ art: i === 1 ? 'spiral' : undefined })).state.player.cast.art, 'gale', 'buffer has a deadline');
+  assert.equal(tick(early, { weapon: 'staff' }, peaceful).state.player.queuedArt, undefined);
+  assert.equal(tick(early, { dodge: true }, peaceful).state.player.queuedArt, undefined);
+  assert.deepEqual(comboLinks(tick({ ...confirm, player: { ...confirm.player, cooldown: { ...confirm.player.cooldown, bloom: 10 } } }, {}, peaceful).state.player), ['gale']);
+}
 // Each loadout has one set of authored contacts, including while equipment
 // changes mid-cast. Check damage, healing, line of sight and shared cooldowns.
 for (const weapon of ['unarmed', 'staff', 'nunchaku']) {

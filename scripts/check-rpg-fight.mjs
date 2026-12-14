@@ -556,8 +556,8 @@ for (const [code, move, duration] of [['Digit1','gale',17], ['Digit2','bloom',26
   assert.equal(stage.dataset.cast, move);
   assert.ok(scene.getObjectByName('rpg_swing').visible);
   assert.equal(feature.key(code, true, false), true);
-  frames(ctx.shared.action.impact);
-  assert.ok(scene.getObjectByName('training_guardian').material.emissive.r > 0, move);
+  until(() => scene.getObjectByName('training_guardian').material.emissive.r > 0,
+    ctx.shared.action.impact + 2, move + ' reaches the dummy');
   if (move === 'nova') {
     const mesh = scene.getObjectByName('rpg_swing'), full = mesh.geometry.drawRange.count;
     ctx.shared.lean = true;

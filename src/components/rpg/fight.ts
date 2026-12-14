@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { createCues } from './cues.ts';
 import { trainingGuardian } from './guardians.ts';
 import type { RoomContext } from '../room-feature.ts';
-import { KITS, SLOTS, arts, type Art, TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
+import { KITS, SLOTS, arts, comboLinks, type Art, TICK, createCombat, type CombatState, type CombatWorld } from './combat.ts';
 import { HIT_LABEL_LIFETIME, createCombatView } from './combat-view.ts';
 import { advance, createCombatWorld, createEncounters, type EncounterEvent } from './encounters.ts';
 import type { createMainland } from './mainland.ts';
@@ -78,6 +78,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
   function pause() {
     acc = 0;
     art = undefined;
+    if (state?.player.queuedArt) state = { ...state, player: { ...state.player, queuedArt: undefined } };
     previous = null;
     buffer = 0;
     if (shared) {
@@ -123,7 +124,9 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     if (attack && was.attackCooldown > 1 && was.attackCooldown <= 4) buffer = 4;
     if (!art && !dodge && !guard && (buffer || shared?.chaining) && was.attackCooldown <= 1 && !was.cast) attack = true;
     buffer = dodge || guard || art || was.cast || was.attackCooldown <= 1 ? 0 : Math.max(0, buffer - 1);
-    const casting = art && !was.cast && was.cooldown[art] <= 1 && !was.dodgeTicks && was.attackCooldown <= 1;
+    const intent = art ?? was.queuedArt?.art, weapon = shared?.weapon ?? 'unarmed';
+    const casting = intent && ((weapon === 'unarmed' && comboLinks(was).includes(intent))
+      || (art && !was.cast && was.cooldown[art] <= 1 && !was.dodgeTicks && was.attackCooldown <= 1));
     if (casting || guard) nav.cancel();
     else if (!was.cast && !was.guardTicks && (vx || vz)) {
       nav.cancel();
@@ -137,15 +140,15 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
     const held = walk ? undefined : Math.atan2(facing.x, -facing.y);
     // Soft aim turns the character only in the tick a swing from a standstill begins (combat.ts): off its cooldown, and with no dodge beginning. A dodge and a press the cooldown turns down keep the facing; in the middle of a dodge the tick takes no facing at all.
     const swings = attack && !walk && was.attackCooldown <= 1 && !(dodge && was.dodgeCooldown <= 1);
-    const weapon = shared?.weapon ?? 'unarmed';
     const kit = KITS[weapon];
-    const aimReach = art ? kit.moves[art].range : kit.reach + AIM_REACH - KITS.unarmed.reach;
+    const aimReach = intent ? kit.moves[intent].range : kit.reach + AIM_REACH - KITS.unarmed.reach;
     const aim = swings || casting ? softAim(state!, held ?? was.facing, losBlocked, aimReach) : held;
     const result = encounters.tick(state!, { walk, facing: aim, attack, dodge, guard, art, weapon }, save.peaceful, save.bench);
     art = undefined;
     attack = dodge = guard = false;
     state = result.state;
     const { player } = state;
+    if (player.cast?.age === 0) nav.cancel();
     // Every sweep the player tried is committed, also one that went nowhere: that is how a blocked route ends. An idle tick commits nothing.
     if (walk || was.dodgeTicks > 0 || result.events.some((event) => event.type === 'dodge')) {
       walking = nav.commit(player.x, -player.z);
@@ -318,7 +321,7 @@ export function createFight(ctx: Context, mainland: ReturnType<typeof createMain
       view.frame(state, drawn, ctx.still(), shared?.smooth ? previous : null, this.fraction, clock + this.fraction * TICK, shared?.lean);
       drawn.length = 0;
       const { player, enemies } = state;
-      return !suspended && (attack || shared?.chaining || dodge || guard || !!art || !!player.cast || arts.some((name) => player.cooldown[name] > 0) || player.chainWindow > 0 || player.counter > 0 || player.attackCooldown > 0 || player.guardCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
+      return !suspended && (attack || shared?.chaining || dodge || guard || !!art || !!player.cast || arts.some((name) => player.cooldown[name] > 0) || player.chainWindow > 0 || player.counter > 0 || player.attackCooldown > 0 || player.linkTicks > 0 || player.guardCooldown > 0 || player.dodgeCooldown > 0 || player.immunity > 0
         || enemies.some((bug) => bug.phase !== 'idle') || view.hitLabels.some((label) => label.age < HIT_LABEL_LIFETIME));
     },
 

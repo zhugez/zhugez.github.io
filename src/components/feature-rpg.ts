@@ -16,7 +16,7 @@ import { mantle } from './rpg/guardians.ts';
 import { rectDistance } from './collide.ts';
 import { DUMMY, TRAIL, TRAIL_WIDTH } from './rpg/world.ts';
 import { weaponNames } from './rpg/loadout.ts';
-import { arts, beatAt, KITS, SLOTS, DODGE_TICKS, GUARD_WINDOW, GUARD_COOLDOWN, TAE_COMBO, RECOIL, TICK } from './rpg/combat.ts';
+import { arts, beatAt, comboLinks, KITS, SLOTS, DODGE_TICKS, GUARD_WINDOW, GUARD_COOLDOWN, TAE_COMBO, RECOIL, TICK } from './rpg/combat.ts';
 import { createFight } from './rpg/fight.ts';
 import { projectHitLabel } from './rpg/combat-view.ts';
 
@@ -291,7 +291,7 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     const target = fight.target;
     const active = KITS[state.player.weapon], kit = KITS[equipped()];
     const { player } = state;
-    const combo = move ? active.moves[move].title : player.guardTicks ? 'Makgi · Guard'
+    const combo = move ? (move === 'nova' && player.cast?.linked ? 'Linked ' : '') + active.moves[move].title : player.guardTicks ? 'Makgi · Guard'
       : player.counter ? 'Counter ready · J'
       : player.chain ? (player.weapon === 'unarmed' ? TAE_COMBO[player.chain - 1] : active.pulse) + '  ' + '◆'.repeat(player.chain) : '';
     if (!guardButton.hidden) {
@@ -305,7 +305,10 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
         guardButton.setAttribute('aria-label', ready ? 'Makgi · Block · L' : 'Makgi · Block · recharging');
       }
     }
-    if (chain.textContent !== combo) chain.textContent = combo;
+    const links = equipped() === 'unarmed' ? comboLinks(player) : [];
+    const caption = [combo, equipped() === 'unarmed' && player.comboHits > 1 ? `${player.comboHits} hits` : '',
+      links.length ? 'Next: ' + links.map(art => SLOTS[art].key).join(' / ') : ''].filter(Boolean).join(' · ');
+    if (chain.textContent !== caption) chain.textContent = caption;
     const { hp, maxHp: most } = state.player, text = `HP ${hp}/${most}`;
     if (hpText.textContent !== text) {
       hpText.textContent = text;
@@ -313,6 +316,8 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
     }
     incoming.hidden = !state.enemies.some((bug) => bug.phase === 'telegraph');
     for (const { art, button, label } of skills) {
+      const linked = links.includes(art);
+      if ((button.dataset.link === 'yes') !== linked) button.dataset.link = linked ? 'yes' : '';
       const remaining = state.player.cooldown[art], wait = Math.ceil(remaining * TICK);
       const { name, title } = kit.moves[art];
       if (remaining || changed || label.textContent !== name)
@@ -411,6 +416,11 @@ export function rpgFeature(ctx: RoomContext): PlayFeature {
       ...(weapon === 'unarmed' ? [
         el('p', '', 'J · ' + TAE_COMBO.join(' → ')),
         el('p', '', 'L · Makgi. Time a block against the flashing moth attack, then press J to counter.'),
+        el('h4', '', 'Combo routes'),
+        el('p', '', 'J → 1 → 3 → R · Gale Spiral'),
+        el('p', '', 'J → J → 2 → 3 or R · Bloom Branch'),
+        el('p', '', 'L → J → R · Starfall Counter (after a successful block)'),
+        el('p', '', 'Land each move and follow the highlighted key. Press a little early to queue it. Linked Starfall lands faster and deals +1 damage.'),
       ] : []),
       ...arts.map((art) => {
         const { title, effect } = kit.moves[art];

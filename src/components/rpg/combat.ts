@@ -50,6 +50,25 @@ export const KITS: Record<Weapon, Kit> = {
     },
   },
 };
+type LinkSource = Art | 'lead' | 'double' | 'finish';
+const ROUTES: Record<LinkSource, readonly Art[]> = {
+  lead: ['gale'], double: ['gale', 'bloom'], finish: ['nova'],
+  gale: ['spiral'], bloom: ['spiral', 'nova'], spiral: ['nova'], nova: [],
+};
+const BASIC_LINKS = [null, 'lead', 'double', 'finish'] as const;
+const LINK_BUFFER = 7;
+function linkSource(player: Player): LinkSource | null {
+  return player.cast?.art ?? BASIC_LINKS[player.chain] ?? null;
+}
+
+/** Follow-ups cancel recovery only after the authored contact, and never on whiff. */
+export function comboLinks(player: Player): readonly Art[] {
+  if (!player.link || !player.linkTicks || player.guardTicks || player.dodgeTicks || player.recoil) return [];
+  if (player.cast && player.cast.age < ARTS[player.cast.art].hits.at(-1)! + 2) return [];
+  if (player.attackCooldown > KITS.unarmed.duration - ATTACK_ACTIVE) return [];
+  return ROUTES[player.link].filter(art => player.cooldown[art] <= 1);
+}
+
 export const ARTS = KITS.unarmed.moves;
 
 /** The nearest authored contact, including the fraction of an interpolated tick. */
@@ -106,7 +125,7 @@ type Player = Point & {
   swingId: number;
   swingFacing: number;
   swingHit: boolean;
-  cast?: { art: Art; age: number };
+  cast?: { art: Art; age: number; linked?: boolean };
   cooldown: Record<Art, number>;
   recoil: number;
   practiceHit: number;
@@ -114,6 +133,10 @@ type Player = Point & {
   chain: number;
   chainWindow: number;
   counter: number;
+  link: LinkSource | null;
+  linkTicks: number;
+  comboHits: number;
+  queuedArt?: { art: Art; ticks: number };
   guardTicks: number;
   guardCooldown: number;
   dodgeFacing: number;
@@ -172,7 +195,7 @@ export function createCombat(
   return {
     player: {
       x, z, hp: maxHp, maxHp, facing, weapon: 'unarmed', swingId: 0, swingFacing: facing, swingHit: false, attackCooldown: 0,
-      chain: 0, chainWindow: 0, counter: 0,
+      chain: 0, chainWindow: 0, counter: 0, link: null, linkTicks: 0, comboHits: 0,
       cooldown: { gale: 0, bloom: 0, spiral: 0, nova: 0 }, recoil: 0, practiceHit: 0,
       guardTicks: 0, guardCooldown: 0, dodgeFacing: facing, dodgeTicks: 0, dodgeCooldown: 0, immunity: 0,
     },
@@ -239,17 +262,29 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
 
   player.chainWindow = down(player.chainWindow);
   player.counter = down(player.counter);
+  player.linkTicks = down(player.linkTicks);
+  if (!unarmed || !player.linkTicks) {
+    player.link = null;
+    player.comboHits = 0;
+  }
+  if (!unarmed || player.queuedArt?.ticks === 1) player.queuedArt = undefined;
+  else if (player.queuedArt) player.queuedArt = { ...player.queuedArt, ticks: player.queuedArt.ticks - 1 };
   if (!player.chainWindow) player.chain = 0;
   player.practiceHit = down(player.practiceHit);
   player.recoil = down(player.recoil);
   player.cooldown = { ...player.cooldown };
   for (const art of arts) player.cooldown[art] = down(player.cooldown[art]);
   if (player.cast) {
-    const { art, age } = player.cast;
-    player.cast = age + 1 < KITS[player.weapon].moves[art].end ? { art, age: age + 1 } : undefined;
+    const { art, age, linked } = player.cast;
+    const impact = ARTS.nova.hits[0];
+    const next = art === 'nova' && linked && age < impact ? Math.min(impact, age + 2) : age + 1;
+    player.cast = next < KITS[player.weapon].moves[art].end ? { ...player.cast, age: next } : undefined;
   }
   if (unarmed && input.guard && !input.dodge && !player.guardCooldown && !player.cast
       && !player.attackCooldown && !player.dodgeTicks && !player.recoil) {
+    player.link = null;
+    player.comboHits = player.linkTicks = 0;
+    player.queuedArt = undefined;
     player.guardTicks = GUARD_WINDOW;
     player.guardCooldown = GUARD_COOLDOWN;
   }
@@ -259,6 +294,9 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   if (!player.cast && !player.dodgeTicks) player.facing = facing ?? (walking ? Math.atan2(walk.x, walk.z) : player.facing);
   if (!player.cast && input.dodge && !player.dodgeCooldown) {
     player.guardTicks = 0;
+    player.link = null;
+    player.comboHits = player.linkTicks = 0;
+    player.queuedArt = undefined;
     player.dodgeFacing = walking ? Math.atan2(walk.x, walk.z) : player.facing;
     player.dodgeCooldown = DODGE_COOLDOWN;
     player.dodgeTicks = DODGE_TICKS;
@@ -268,11 +306,28 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     }
     events.push({ type: 'dodge' });
   }
-  if (input.art && !player.guardTicks && !player.cast && !player.dodgeTicks && !player.attackCooldown && !player.cooldown[input.art]) {
+  // An early press may be held briefly through the contact or the final beat.
+  // Wrong branches, cooldowns, and missed hits never cancel recovery.
+  const source = linkSource(player);
+  if (input.art) {
+    player.queuedArt = unarmed && player.weapon === 'unarmed' && source
+      && (player.cast || player.attackCooldown) && ROUTES[source].includes(input.art)
+      && !player.cooldown[input.art] ? { art: input.art, ticks: LINK_BUFFER } : undefined;
+  }
+  const pick = input.art ?? player.queuedArt?.art;
+  const linked = unarmed && pick !== undefined && comboLinks(player).includes(pick);
+  if (pick && !player.guardTicks && !player.dodgeTicks && !player.cooldown[pick]
+      && (linked || (input.art && !player.cast && !player.attackCooldown))) {
     player.weapon = input.weapon ?? 'unarmed';
-    player.cast = { art: input.art, age: 0 };
+    player.cast = { art: pick, age: 0, ...(linked && { linked }) };
+    player.attackCooldown = 0;
     player.chainWindow = player.chain = 0;
-    player.cooldown[input.art] = SLOTS[input.art].cooldown;
+    player.link = null;
+    if (!linked) player.comboHits = 0;
+    // The chain count survives the startup, but the old follow-up window does not.
+    player.linkTicks = KITS[player.weapon].moves[pick].end + 10;
+    player.queuedArt = undefined;
+    player.cooldown[pick] = SLOTS[pick].cooldown;
     player.swingFacing = player.facing;
   }
   const cast = player.cast;
@@ -294,6 +349,9 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
       player.chain = player.counter ? 3 : player.chain % 3 + 1;
       player.counter = 0;
       player.chainWindow = 27;
+      if (!player.link || player.chain === 1) player.comboHits = 0;
+      player.link = null;
+      player.linkTicks = 25;
     }
     player.swingId++;
     player.swingFacing = player.facing;
@@ -302,7 +360,7 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
   const duration = KITS[player.weapon].duration;
   const lastActive = duration - ATTACK_ACTIVE + 1;
   if (pulse || player.attackCooldown >= lastActive) {
-    const damage = pulse?.damage ?? (player.chain === 3 ? 2 : 1);
+    const damage = pulse ? pulse.damage + Number(cast?.art === 'nova' && !!cast.linked) : player.chain === 3 ? 2 : 1;
     const connects = (target: Point) => {
       if (!pulse) return inAttackArc(player, target) && !world.losBlocked(player, target);
       const d = distance(player, target);
@@ -312,6 +370,11 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
     };
     const hit = ({ id, x, z, hp }: BugSpawn) => {
       events.push({ type: 'hit', enemyId: id, swingId: player.swingId, hp, at: { x, z }, ...(damage > 1 && { damage }) });
+      if (!player.swingHit && unarmed && player.weapon === 'unarmed') {
+        player.comboHits++;
+        player.link = linkSource(player);
+        player.linkTicks = cast ? spell!.end - cast.age + 10 : 24;
+      }
       player.swingHit = true;
     };
     if (world.practice && (pulse || player.attackCooldown === duration) && connects(DUMMY)) {
@@ -327,7 +390,11 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
       else setPhase(enemy, 'stagger', events, damage > 1 ? 10 : STAGGER_TICKS);
     }
     if (pulse && cast?.art === 'bloom' && player.swingHit) player.hp = Math.min(player.maxHp, player.hp + 1);
-    if ((pulse || player.attackCooldown === lastActive) && !player.swingHit) events.push({ type: 'miss', swingId: player.swingId });
+    if ((pulse || player.attackCooldown === lastActive) && !player.swingHit) {
+      events.push({ type: 'miss', swingId: player.swingId });
+      player.link = null;
+      player.comboHits = 0;
+    }
   }
 
   let strikeSlotOccupied = enemies.some((enemy) => enemy.phase === 'telegraph' || enemy.phase === 'strike');
@@ -386,6 +453,10 @@ export function tick(state: CombatState, input: CombatInput, world: CombatWorld)
               break;
             }
             player.chainWindow = player.chain = player.counter = 0;
+            player.link = null;
+            player.linkTicks = player.comboHits = 0;
+            player.queuedArt = undefined;
+            if (player.weapon === 'unarmed') player.cast = undefined;
             player.hp--;
             player.recoil = RECOIL;
             player.immunity = HIT_IMMUNITY;

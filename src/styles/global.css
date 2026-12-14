@@ -834,3 +834,6 @@ body:has(.room-stage[data-deck=more]) .music-float{bottom:340px;}
 @media (max-width:700px){
   .room-stage .room-rpg-actions[data-kit=unarmed]:not([hidden]){grid-template-columns:repeat(4,clamp(46px,13vw,56px));}
 }
+
+.room-rpg-actions button[data-link=yes]{box-shadow:0 0 0 2px #fff7d1,inset 0 0 0 3px #172036;}
+@media (forced-colors:active){.room-rpg-actions button[data-link=yes]{outline:2px solid Highlight;}}
